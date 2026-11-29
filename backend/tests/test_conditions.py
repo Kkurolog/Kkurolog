@@ -41,6 +41,14 @@ ALL_UNI = set(UNIVERSITY)
         ("대학생활이 재미있지 않았어?", ALL_UNI, set()),
         ("돈 없이 창업한 선배", {"startup"}, set()),  # '없이'는 '돈'에 붙었다
         ("창업 후 진학", {"startup"} | ALL_UNI, set()),
+        # '실패'는 제외가 아니다: 그 길을 가려던 선배라 찾는 길로 둔다 ("못 간"은 그대로 제외)
+        ("대학에 못 붙어서 재수한 선배", ALL_UNI, set()),
+        ("대학 못 붙은 선배", ALL_UNI, set()),
+        ("대학에 떨어져서 다시 준비한 선배", ALL_UNI, set()),
+        ("대학에 떨어지고 나서 뭐 했어?", ALL_UNI, set()),
+        ("대학 불합격 후에 어떻게 했어?", ALL_UNI, set()),
+        ("수능 못 붙어서 재수했어", {"exam_prep"}, set()),
+        ("대학 못 간 선배", set(), ALL_UNI),
     ],
 )
 def test_parse_conditions(text, include, exclude):

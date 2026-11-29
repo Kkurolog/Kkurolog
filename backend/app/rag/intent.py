@@ -818,6 +818,9 @@ exclude_career_paths, exclude_career_fields (부정 표현)
   "대학 안 가고 개발자로 일하는 선배" → career_paths ["employment"], career_fields ["dev_it"],
       exclude_career_paths ["domestic_university", "overseas_university", "alternative_university"]
 - 뺀 것이 없으면 둘 다 빈 목록. 학생 자신의 상황("나는 대학 안 갈 거야")만 있어도 그 길을 뺀 것으로 본다.
+- '실패'는 뺀 것이 아니다. "못 붙다", "떨어지다", "불합격"은 그 길을 가려던 선배이므로 career_paths 에 둔다.
+  예: "대학에 못 붙어서 재수한 선배" → career_paths ["domestic_university", "exam_prep"], exclude_career_paths []
+  ("대학 못 간"은 가지 않은 것이라 뺀 것이다)
 
 user_context
 - 학생이 스스로 밝힌 정보만 20자 이내로 요약한다. 나이·학년·관심 분야·현재 상황만.
