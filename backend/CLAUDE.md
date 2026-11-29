@@ -13,6 +13,10 @@ backend/
 │  │  ├─ answer.py       # 답변 생성 로직. 지금은 demo, 나중에 실제 RAG로 교체할 곳
 │  │  ├─ mentors.py      # 멘토 목록(동의한 멘토만) + 추천. MAIL_ENABLED=true 면 Supabase mentors, 아니면 demo JSON
 │  │  └─ contact.py      # 첫 연락 전달. MAIL_ENABLED=true 면 app/mail 로 실제 메일, 아니면 로그만
+│  ├─ asklog/            # 질문 기록: /ask 의 질문·답변을 이름 없이 Supabase ask_logs 에 저장 (docs/DATA.md 7장)
+│  │  ├─ config.py       # 환경변수 (ASK_LOG_ENABLED 기본 켜짐, ASK_LOG_RETENTION_DAYS 기본 0 = 자동 삭제 꺼짐)
+│  │  ├─ store.py        # Supabase 쓰기. 키가 없으면 저장을 건너뜀. 테스트는 가짜로 바꿔 끼움
+│  │  └─ recorder.py     # 요청·응답·처리 과정 → 표 한 줄, 답변을 보낸 뒤 백그라운드 저장
 │  └─ mail/              # 멘토 문의 메일 (Supabase + 메일 웹앱). 설계: apps-script/docs/SUPABASE_PLAN.md
 │     ├─ config.py       # 환경변수 (MAIL_ENABLED 등)
 │     ├─ store.py        # Supabase 읽기·쓰기 (REST API, httpx). 테스트는 가짜로 바꿔 끼움
@@ -47,7 +51,7 @@ backend/
 | 주소 | 요청 | 응답 |
 |---|---|---|
 | `GET /health` | - | `{"status": "ok"}` |
-| `POST /ask` | `{question, previous_question?, previous_answer?, seen_source_ids?, safety_notice_shown?, crisis_notice_shown?, more_hint_shown?}` (대화 맥락은 선택, 저장 안 함) | `{answer, sources[], has_enough_evidence}` (형식 고정) |
+| `POST /ask` | `{question, previous_question?, previous_answer?, seen_source_ids?, safety_notice_shown?, crisis_notice_shown?, more_hint_shown?}` (대화 맥락은 선택이고 따로 저장하지 않음. 질문과 답변은 이름 없이 `ask_logs`에 저장) | `{answer, sources[], has_enough_evidence, …, log_id}` (형식 고정. `log_id` = 질문 기록 번호, 저장하지 않았으면 null) |
 | `GET /mentors` | - | `Mentor[]` (동의한 멘토만. `email`, `consent` 필드 없음) |
 | `POST /mentors/recommend` | `{question}` | `{recommendations: [{mentor, reason}], is_fallback}` 최대 3명, 연락 가능한 멘토만 |
 | `POST /contact-requests` | `{mentor_id, sender_name, reply_email, subject, message}` | 201 `{status: "delivered", message}` / 404 없는 멘토 / 409 연락 불가 / 422 입력 오류 / (MAIL_ENABLED) 429 너무 자주·503 발송 실패·502 연결 문제 (`detail`에 학생용 문구) |
@@ -76,6 +80,14 @@ pytest                           # 테스트
 - 관리자 API(`/admin/*`)는 `MAIL_ENABLED=true`와 `ADMIN_PASSWORD`(12자 이상)가 있어야 동작한다. 단 인터뷰 넣기(`/admin/imports/*`)는 `MAIL_ENABLED`와 상관없이 `SUPABASE_URL`·`SUPABASE_KEY`·`ANTHROPIC_API_KEY`·`OPENAI_API_KEY`(+ `requirements-rag.txt`)가 필요하다. 응답에 학생·멘토 메일이 들어 있으니 학생용 API 에 섞지 않는다.
 - 관리자 응답의 시각은 모두 한국 시간(`+09:00`)이다 (`admin/models.py`의 `KstDatetime`). 새 시각 필드도 이 타입을 쓴다.
 - 운영 구조·인수인계: `apps-script/README.md`, `apps-script/docs/HANDOVER.md`
+
+## 질문 기록 (ask_logs)
+- `/ask`(main.py)가 답변을 돌려준 뒤 `asklog/recorder.py`로 한 줄을 저장한다. 위기 정규식·인사·demo·고정 문구·검색 답변·일시 오류가 모두 기록된다 (429는 기록하지 않음).
+- 기록 실패가 답변을 막으면 안 된다. 실패는 서버 로그에 오류 종류만 남긴다. **질문 글·답변 글을 로그에 찍지 않는다.**
+- 저장하지 않는 것: IP, `X-Client-Id`, 이름·메일, `previous_*`·`seen_source_ids` 같은 요청 보조 값. 기록 함수에 `Request` 객체를 넘기지 않는다.
+- pipeline 은 처리 과정(`RagAnswer.trace`: 어느 길로 끝났는지, 검색 결과, 단계별 시간, 토큰 수)을 결과에 붙인다. 응답에는 나가지 않는다. 새 분기를 만들면 `trace.route`·`trace.fixed_reply`도 채운다.
+- 학생에게 하는 저장 안내(`rag/intent.py`의 `ABOUT["privacy"]`, `ABOUT["privacy_who"]`)는 실제 동작과 같아야 한다. 저장 방식을 바꾸면 문구와 `tests/test_intent.py`를 같이 고친다.
+- 테스트는 `tests/conftest.py`가 Supabase 키를 지워서 진짜 표에 쓰지 않는다. 기록 테스트(`test_ask_log.py`)는 가짜 저장소를 끼우고, 지어낸 질문만 쓴다.
 
 ## 규칙
 - 응답 형식(`schemas.py`)을 바꾸면 `frontend/src/lib/api.ts`도 같이 바꾼다.

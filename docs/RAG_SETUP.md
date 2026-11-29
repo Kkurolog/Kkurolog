@@ -83,6 +83,9 @@ Render 대시보드 → 서비스 → Environment에 아래를 넣는다. **fron
 | `FRONTEND_ORIGINS` | Vercel 주소 |
 | `TRUST_PROXY_HEADERS` | `true` (IP별 호출 제한이 제대로 동작하려면 필요) |
 | `PYTHON_VERSION` | `3.11` 이상 (예: `3.12.8`) |
+| `ASK_LOG_ENABLED` | 넣지 않아도 된다 (기본 `true`). 질문·답변을 이름 없이 `ask_logs`에 저장한다. 끄려면 `false` (docs/DATA.md 7장) |
+
+질문 기록을 쓰려면 Supabase에 `ask_logs` 표가 있어야 한다: `cd scripts && python run_sql.py ../supabase/migrations/0005_ask_logs.sql`. 표가 없어도 답변은 정상으로 나가고, Render 로그에 "질문 기록 저장 실패"만 남는다.
 
 배포 후 로그에 학생 IP가 제대로 찍히는지 한 번 확인한다 (`TRUSTED_PROXY_COUNT`, 기본 1).
 

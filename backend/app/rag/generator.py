@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from app.rag.intent import IntentResult
-from app.rag.models import Chunk, GeneratorOutput
+from app.rag.models import Chunk, GeneratorOutput, usage_from
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -383,11 +383,13 @@ class ClaudeGenerator:
         if response.stop_reason == "refusal":
             # 거절은 대부분 민감한 내용 때문이다. 미성년자 서비스라 보수적으로 위기 안내로 처리한다.
             logger.warning("Claude refusal: %s", getattr(response, "stop_details", None))
-            return GeneratorOutput(answer_type="safety", answer="", used_chunk_ids=[])
+            return GeneratorOutput(answer_type="safety", usage=usage_from(response, self._model))
         if response.stop_reason == "max_tokens":
             raise RuntimeError("Claude 답변이 max_tokens 에서 잘렸어요.")
 
         texts = [b.text for b in response.content if getattr(b, "type", None) == "text"]
         if not texts:
             raise RuntimeError("Claude 응답에 text 블록이 없어요.")
-        return GeneratorOutput.model_validate(json.loads(texts[-1]))
+        output = GeneratorOutput.model_validate(json.loads(texts[-1]))
+        output.usage = usage_from(response, self._model)  # 토큰 수 (질문 기록용)
+        return output

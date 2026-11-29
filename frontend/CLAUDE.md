@@ -41,7 +41,7 @@ frontend/src/
    ├─ tags.ts             # 태그 code → 한글 이름 (docs/TAGS.md 와 같게)
    ├─ avatar.ts           # 선배 아바타 번호(avatar-1~7) → 그림 주소 (public/avatars/avatar-01~07.svg)
    ├─ types.ts            # 채팅 메시지 타입 (ChatMessage)
-   └─ useChat.ts          # 대화 상태 (ChatProvider + useChat 훅). 대화 기록은 이 브라우저 localStorage 에만 저장(최대 30개). 자기소개·인사는 온보딩 답변
+   └─ useChat.ts          # 대화 상태 (ChatProvider + useChat 훅). 대화 목록은 이 브라우저 localStorage 에만 저장(최대 30개). 질문·답변 자체는 backend 가 이름 없이 저장한다(입력창 아래 한 줄로 안내). 자기소개·인사는 온보딩 답변
 ```
 - 새 학생 페이지는 `app/(student)/폴더명/page.tsx`로 만든다 (예: `app/(student)/mentors/page.tsx` → `/mentors`). 관리자 페이지는 `app/admin/` 아래.
 - `next.config`의 `cacheComponents`가 켜져 있다. 주소를 읽는 훅(`usePathname`·`useSearchParams`·`useParams`)을 쓰는 클라이언트 컴포넌트는 `<Suspense>`로 감싼다. 안 감싸면 `npm run build`가 멈춘다 (특히 `[id]` 같은 동적 주소).

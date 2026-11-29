@@ -28,6 +28,7 @@ import re
 
 from app import config
 from app.rag.intent import INTRO_MESSAGE, fast_path_intent
+from app.rag.models import AnswerTrace
 from app.schemas import AnswerType, AskResponse, Source
 
 logger = logging.getLogger("uvicorn.error")
@@ -189,7 +190,7 @@ def _rag_answer(
     crisis_notice_shown: bool = False,
     more_hint_shown: bool = False,
     previous_source_ids: list[str] | None = None,
-) -> AskResponse:
+) -> tuple[AskResponse, AnswerTrace]:
     from app.rag.adapter import to_ask_response
 
     try:
@@ -198,20 +199,19 @@ def _rag_answer(
         logger.exception("RAG 파이프라인을 만들지 못했어요 (requirements-rag.txt 설치, API 키를 확인하세요)")
         answer = _special_answer("no_evidence", TEMPORARY_ERROR_MESSAGE)
         answer.temporary_error = True  # '자료가 없다'가 아니라 '잠깐 문제가 생겼다'로 화면에 보이게 한다
-        return answer
+        return answer, AnswerTrace(route="error", fixed_reply="temporary_error")
     # pipeline.answer 는 스스로 오류를 처리한다
-    return to_ask_response(
-        pipeline.answer(
-            question,
-            previous_question=previous_question,
-            previous_answer=previous_answer,
-            seen_source_ids=seen_source_ids,
-            safety_notice_shown=safety_notice_shown,
-            crisis_notice_shown=crisis_notice_shown,
-            more_hint_shown=more_hint_shown,
-            previous_source_ids=previous_source_ids,
-        )
+    result = pipeline.answer(
+        question,
+        previous_question=previous_question,
+        previous_answer=previous_answer,
+        seen_source_ids=seen_source_ids,
+        safety_notice_shown=safety_notice_shown,
+        crisis_notice_shown=crisis_notice_shown,
+        more_hint_shown=more_hint_shown,
+        previous_source_ids=previous_source_ids,
     )
+    return to_ask_response(result), result.trace or AnswerTrace()
 
 
 def make_answer(
@@ -224,15 +224,42 @@ def make_answer(
     more_hint_shown: bool = False,
     previous_source_ids: list[str] | None = None,
 ) -> AskResponse:
+    """answer_with_trace 의 답변만 (처리 과정이 필요 없는 곳에서 쓴다)."""
+    return answer_with_trace(
+        question,
+        previous_question,
+        previous_answer,
+        seen_source_ids,
+        safety_notice_shown,
+        crisis_notice_shown,
+        more_hint_shown,
+        previous_source_ids,
+    )[0]
+
+
+def answer_with_trace(
+    question: str,
+    previous_question: str | None = None,
+    previous_answer: str | None = None,
+    seen_source_ids: list[str] | None = None,
+    safety_notice_shown: bool = False,
+    crisis_notice_shown: bool = False,
+    more_hint_shown: bool = False,
+    previous_source_ids: list[str] | None = None,
+) -> tuple[AskResponse, AnswerTrace]:
     """
-    질문을 받아 답변을 돌려준다.
+    질문을 받아 (답변, 처리 과정)을 돌려준다. 처리 과정(AnswerTrace)은 질문 기록(app/asklog)에만 쓴다.
     previous_question·previous_answer: 같은 대화의 바로 앞 질문과 그 답 (없으면 None).
-    이어지는 질문을 이해하고 같은 답을 되풀이하지 않는 데만 쓰고 저장하지 않는다.
+    이어지는 질문을 이해하고 같은 답을 되풀이하지 않는 데만 쓴다. 이 값들은 따로 저장하지 않는다
+    (질문과 답변 자체는 main.py 의 /ask 가 이름 없이 ask_logs 에 저장한다).
     seen_source_ids: 이 대화에서 이미 보여 준 글 번호. "다른 선배 얘기도 들려줘"일 때 그 글을 빼고 찾는다.
     """
 
-    if looks_like_crisis(question):  # main.py 에서도 먼저 거르지만, 다른 곳에서 불러도 안전하게 한 번 더
-        return safety_answer(crisis_notice_shown)
+    if looks_like_crisis(question):  # 위기 신호는 횟수 제한·RAG 보다 먼저 (main.py 는 이 경우 횟수 제한을 건너뛴다)
+        trace = AnswerTrace(
+            route="crisis_regex", emotional_state="T0", fixed_reply="safety_short" if crisis_notice_shown else "safety"
+        )
+        return safety_answer(crisis_notice_shown), trace
 
     if config.RAG_ENABLED:
         return _rag_answer(
@@ -249,17 +276,18 @@ def make_answer(
     # ---- 아래는 demo 답변 ----
     # 인사만 온 경우: demo 에서도 꾸로록 소개로 답한다 (LLM 없이 빠른 경로만. 자세한 건 app/rag/intent.py)
     if fast_path_intent(question) is not None:
-        return AskResponse(
+        intro = AskResponse(
             answer=INTRO_MESSAGE, sources=[], has_enough_evidence=True, answer_type="off_topic", intent="greeting"
         )
+        return intro, AnswerTrace(route="demo", fixed_reply="greeting")
 
     if any(word in question for word in OFF_TOPIC_KEYWORDS):
-        return _special_answer("off_topic", OFF_TOPIC_MESSAGE)
+        return _special_answer("off_topic", OFF_TOPIC_MESSAGE), AnswerTrace(route="demo", fixed_reply="off_topic")
 
     if any(word in question for word in NO_EVIDENCE_KEYWORDS):
-        return _special_answer("no_evidence", NO_EVIDENCE_MESSAGE)
+        return _special_answer("no_evidence", NO_EVIDENCE_MESSAGE), AnswerTrace(route="demo", fixed_reply="no_evidence")
 
-    return AskResponse(
+    demo = AskResponse(
         answer=(
             "[demo 답변] 대학을 바로 가지 않은 선배들은 '내가 무엇을 하고 싶은지 직접 확인해 보고 싶어서'라고 "
             "많이 이야기했어요. 일을 해 본 뒤 배우고 싶은 것이 분명해져 진학을 다시 고민한 경우도 있었어요. "
@@ -269,3 +297,4 @@ def make_answer(
         has_enough_evidence=True,
         answer_type="answer",
     )
+    return demo, AnswerTrace(route="demo", fixed_reply="demo_answer")
