@@ -20,6 +20,15 @@ from app.mail.store import StoreError, base_rest_url
 
 TIMEOUT_SECONDS = 10
 
+# 관리자 목록에서 읽는 칸 (답변 글·검색 결과·설정값은 상세에서만 읽는다)
+LIST_COLUMNS = (
+    "id,created_at,question,is_follow_up,answer_type,route,fixed_reply,topic_indirect,temporary_error,"
+    "no_more,sensitive,rating,rating_reason,total_ms"
+)
+# '답하지 못한 질문' = 근거 부족 + 주제를 직접 다루지 못함 + 싫어요 + 일시 오류 (하나라도 해당).
+# DB 함수 ask_logs_summary 의 unanswered 와 같은 조건이어야 한다 (supabase/migrations/0006)
+UNANSWERED_FILTER = "(answer_type.eq.no_evidence,topic_indirect.is.true,rating.eq.down,temporary_error.is.true)"
+
 
 class SupabaseAskLogStore:
     def __init__(self, url: str, key: str, client: httpx.Client | None = None) -> None:
@@ -28,7 +37,14 @@ class SupabaseAskLogStore:
         self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
 
     def _request(
-        self, method: str, path: str, *, params: dict[str, str] | None = None, json: Any = None, prefer: str | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | list[tuple[str, str]] | None = None,
+        json: Any = None,
+        prefer: str | None = None,
+        with_count: bool = False,
     ) -> Any:
         headers = dict(self._headers)
         if prefer:
@@ -45,7 +61,12 @@ class SupabaseAskLogStore:
             except ValueError:
                 pass
             raise StoreError(f"Supabase 오류 {response.status_code} {code} ({method} {path})", code)
-        return response.json() if response.content else None
+        data = response.json() if response.content else None
+        if with_count:
+            # Prefer: count=exact 일 때 Content-Range: 0-9/57 → 전체 57건
+            total = response.headers.get("Content-Range", "*/0").rsplit("/", 1)[-1]
+            return data or [], int(total) if total.isdigit() else len(data or [])
+        return data
 
     def insert(self, row: dict) -> None:
         """기록 한 줄을 넣는다."""
@@ -71,6 +92,52 @@ class SupabaseAskLogStore:
             prefer="return=representation",
         ) or []
         return bool(rows)
+
+    # ------------------------------------------------------------------ 관리자 화면 '학생 질문' (읽기 전용)
+    def list_logs(
+        self,
+        *,
+        since: str | None,
+        answer_type: str | None,
+        rating: str | None,
+        unanswered: bool,
+        include_sensitive: bool,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[dict], int]:
+        """
+        기록 목록 (최신순) + 조건에 맞는 전체 건수. 목록에 필요한 칸만 읽는다 (답변 글·검색 결과는 상세에서).
+        demo 줄(RAG 를 끈 채 로컬에서 한 테스트)은 언제나 뺀다.
+        since: 이 시각(ISO) 이후만 / unanswered: 답하지 못한 질문만 / include_sensitive: 민감 기록도 포함할지
+        """
+        params: list[tuple[str, str]] = [
+            ("select", LIST_COLUMNS),
+            ("route", "neq.demo"),
+            ("order", "created_at.desc,id.desc"),
+            ("offset", str(offset)),
+            ("limit", str(limit)),
+        ]
+        if since:
+            params.append(("created_at", f"gte.{since}"))
+        if answer_type:
+            params.append(("answer_type", f"eq.{answer_type}"))
+        if rating:
+            params.append(("rating", f"eq.{rating}"))
+        if unanswered:
+            params.append(("or", UNANSWERED_FILTER))
+        if not include_sensitive:
+            params.append(("sensitive", "is.false"))
+        return self._request("GET", "ask_logs", params=params, prefer="count=exact", with_count=True)
+
+    def get_log(self, log_id: str) -> dict | None:
+        """기록 한 줄 전체 (관리자 상세)."""
+        rows = self._request("GET", "ask_logs", params={"select": "*", "id": f"eq.{log_id}"}) or []
+        return rows[0] if rows else None
+
+    def summary(self, days: int | None) -> dict:
+        """요약 숫자 (DB 함수 ask_logs_summary, supabase/migrations/0006). days 가 None 이면 전체 기간."""
+        result = self._request("POST", "rpc/ask_logs_summary", json={"p_days": days})
+        return result if isinstance(result, dict) else {}
 
     # ------------------------------------------------------------------ 보관 기간
     def purge(self, days: int) -> int:

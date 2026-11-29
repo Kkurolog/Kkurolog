@@ -151,6 +151,97 @@ class MentorUpdate(BaseModel):
         return None if isinstance(value, str) and not value.strip() else value
 
 
+# ---------------------------------------------------------------- 학생 질문 (ask_logs, 보기 전용)
+QuestionAnswerType = Literal["answer", "no_evidence", "off_topic", "safety"]
+QuestionRating = Literal["up", "down"]
+
+
+class QuestionItem(BaseModel):
+    """질문 기록 한 줄 (목록용). 이름 없이 저장된 기록이라 누가 물었는지는 어디에도 없다."""
+
+    id: str
+    created_at: KstDatetime
+    # 질문 글. 민감 기록(sensitive)은 목록에서 가린다 → null. 상세를 열어야 보인다
+    question: str | None
+    is_follow_up: bool = False          # 앞 질문에 이어지는 질문이었는지
+    answer_type: QuestionAnswerType
+    route: str = ""                     # 어느 길로 끝났나 (search, fixed, emotional, crisis_regex, mentor, error …)
+    fixed_reply: str | None = None      # 고정 문구로 답했으면 그 종류 (safety, T1, greeting, about:privacy, no_evidence …)
+    topic_indirect: bool = False        # 주제를 직접 다룬 글이 없어 가까운 이야기로 답함
+    temporary_error: bool = False       # 일시 오류 안내가 나감
+    no_more: bool = False               # 이어지는 질문에 더 전할 이야기가 없었음
+    sensitive: bool = False             # 위기 안내 또는 감정을 받아 주는 답변이 나간 줄
+    rating: QuestionRating | None = None
+    rating_reason: str | None = None
+    total_ms: int | None = None
+
+
+class QuestionPage(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    items: list[QuestionItem]
+
+
+class RetrievedPost(BaseModel):
+    """답변 모델에게 전달된 글 하나. 실명·원문 없이 글 번호와 별명만."""
+
+    source_id: str
+    nicknames: list[str] = Field(default_factory=list)  # 그 글의 선배 별명 (실명 아님)
+    score: float | None = None          # 질문과의 유사도 (그 글에서 가장 높은 조각)
+    tagged: bool = False                # 질문이 찾는 길·분야 태그가 맞는 선배의 글인지
+    used: bool = False                  # 답변에 실제로 쓰였는지
+
+
+class QuestionDetail(QuestionItem):
+    """질문 기록 한 줄 전체. question 은 민감 기록이어도 여기서는 그대로 보여 준다."""
+
+    standalone_question: str | None = None   # 이어지는 질문을 고쳐 쓴 것
+    answer: str | None = None                # 모델이 쓴 답변 글 (고정 문구면 null → fixed_reply 를 본다)
+    intent: str | None = None
+    about_aspect: str | None = None
+    question_type: str | None = None
+    answer_format: str | None = None
+    emotional_state: str | None = None
+    user_context: str | None = None          # 학생이 스스로 밝힌 상황 요약
+    posts: list[RetrievedPost] = Field(default_factory=list)   # 전달된 글 (점수 높은 순이 아니라 전달한 순서)
+    hits: int | None = None                  # 검색에 걸린 조각 수
+    tag_search: bool = False                 # 태그 검색을 썼는지
+    career_paths: list[str] = Field(default_factory=list)      # 질문에서 뽑힌 길 태그 (code)
+    career_fields: list[str] = Field(default_factory=list)     # 질문에서 뽑힌 분야 태그 (code)
+    used_source_ids: list[str] = Field(default_factory=list)
+    used_chunk_ids: list[str] = Field(default_factory=list)
+    timings: dict[str, int] = Field(default_factory=dict)      # 단계별 ms: intent, retrieve, context, generate, total
+    answer_model: str | None = None
+    intent_model: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    settings: dict = Field(default_factory=dict)               # 그때의 설정값 (top_k, max_posts …)
+    rated_at: KstDatetime | None = None
+
+
+class QuestionSummary(BaseModel):
+    """기간 안의 요약 숫자. demo 줄은 빼고 센다 (supabase/migrations/0006_ask_logs_summary.sql)."""
+
+    days: int | None                    # 최근 며칠인지 (null = 전체 기간)
+    total: int                          # 질문 수 (모든 종류)
+    searched: int                       # 선배 글을 찾은 질문 수 = 비율의 분모 (answer + no_evidence, 일시 오류 포함)
+    answered: int                       # 선배 이야기로 답한 수
+    no_evidence: int                    # 근거 부족 수 (일시 오류 제외)
+    temporary_error: int                # 일시 오류 수
+    topic_indirect: int                 # 주제를 직접 다루지 못한 답변 수
+    unanswered: int                     # 답하지 못한 질문 수 (근거 부족 + 주제 간접 + 싫어요 + 일시 오류)
+    answered_rate: float | None         # answered / searched (0~1). searched 가 0 이면 null
+    no_evidence_rate: float | None      # no_evidence / searched
+    thumbs_up: int
+    thumbs_down: int
+    crisis: int                         # 위기 안내 건수
+    sensitive: int                      # 민감 기록 수
+    median_ms: int | None               # 선배 이야기로 답한 질문의 응답 시간 중앙값 (ms)
+    input_tokens: int
+    output_tokens: int
+
+
 # ---------------------------------------------------------------- 설정
 class SettingItem(BaseModel):
     key: str

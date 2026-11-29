@@ -155,5 +155,41 @@
 
 `ImportItem`: `{id, filename, status, error, summary: {people, chunks, confirmed, pii} | null, source_id, created_at, updated_at, analyzed_at, published_at}`
 
+## 8. 학생 질문 (질문 기록, 보기 전용)
+설명: docs/DATA.md 7장. 구현: backend/app/admin/questions.py, 형식: backend/app/admin/models.py의 `Question*`.
+필요한 환경변수: `SUPABASE_URL`, `SUPABASE_KEY`. 없으면 503. `MAIL_ENABLED`와는 상관없습니다. 수정·삭제 주소는 없습니다.
+
+- 학생이 꾸로록에게 한 질문과 답변을 **이름 없이** 저장한 기록입니다. 누가 물었는지는 응답 어디에도 없습니다. 그래도 학생의 말이므로 화면을 밖에 공유하지 않습니다.
+- RAG를 끈 채(demo 모드) 로컬에서 테스트로 한 질문(`route = demo`)은 목록·요약에서 빠집니다.
+
+| 주소 | 하는 일 |
+|---|---|
+| `GET /admin/questions/summary?days=7` | 요약 숫자 `QuestionSummary` |
+| `GET /admin/questions?days=&answer_type=&rating=&unanswered=&include_sensitive=&page=&page_size=` | `{total, page, page_size, items: QuestionItem[]}` (최신순) |
+| `GET /admin/questions/{id}` | 기록 하나 `QuestionDetail` / 404 없는 기록 / 422 번호 형식 오류 |
+
+| 쿼리 | 뜻 |
+|---|---|
+| `days` | `7` 최근 7일 / `30` 최근 30일 / 생략 전체 기간 (다른 값은 422) |
+| `answer_type` | `answer` 선배 이야기로 답함 / `no_evidence` 근거 부족 / `off_topic` 안내 문구 / `safety` 위기 안내 / 생략 전체 |
+| `rating` | `down` 싫어요만 / `up` 좋아요만 / 생략 전체 |
+| `unanswered` | `true`면 **답하지 못한 질문**만 = 근거 부족 + 주제를 직접 다루지 못함(`topic_indirect`) + 싫어요 + 일시 오류 (하나라도 해당) |
+| `include_sensitive` | `true`면 민감 기록도 포함. 기본은 빼고 줍니다 |
+| `page`, `page_size` | 1부터, 1~100 (기본 20) |
+
+`QuestionItem`: `{id, created_at, question, is_follow_up, answer_type, route, fixed_reply, topic_indirect, temporary_error, no_more, sensitive, rating, rating_reason, total_ms}`
+- **민감 기록(`sensitive: true`, 위기·감정 안내가 나간 줄)은 목록에서 `question`이 `null`로 옵니다.** 상세(`/{id}`)를 열어야 글이 보입니다.
+- `fixed_reply`: 고정 문구로 답했으면 그 종류 (`safety`, `T1`, `greeting`, `about:privacy`, `no_evidence` …). 고정 문구는 글을 다시 저장하지 않습니다.
+
+`QuestionDetail`: `QuestionItem` + `{standalone_question, answer, intent, about_aspect, question_type, answer_format, emotional_state, user_context, posts, hits, tag_search, career_paths, career_fields, used_source_ids, used_chunk_ids, timings, answer_model, intent_model, input_tokens, output_tokens, settings, rated_at}`
+- `posts`: 답변 모델에게 전달된 글 `{source_id, nicknames, score, tagged, used}[]`. 선배는 **별명과 글 번호**로만 나옵니다 (실명·원문 없음). `used`는 답변에 실제로 쓰였는지.
+- `timings`: 단계별 시간(ms) `{intent, retrieve, context, generate, total}`. `settings`: 그때의 설정값.
+
+`QuestionSummary`: `{days, total, searched, answered, no_evidence, temporary_error, topic_indirect, unanswered, answered_rate, no_evidence_rate, thumbs_up, thumbs_down, crisis, sensitive, median_ms, input_tokens, output_tokens}`
+- `searched` = 선배 글을 찾은 질문 수(`answer` + `no_evidence`, 일시 오류 포함). **비율의 분모**입니다. 인사·꾸로록 소개·잡담·위기 안내는 넣지 않습니다.
+- `answered_rate` = `answered / searched`, `no_evidence_rate` = `no_evidence / searched` (0~1, 분모가 0이면 null).
+- `median_ms` = 선배 이야기로 답한 질문의 응답 시간 중앙값. `unanswered` = 답하지 못한 질문 수 (목록의 `unanswered=true` 건수와 같은 규칙).
+- 계산은 DB 함수 `ask_logs_summary`가 합니다 (`supabase/migrations/0006_ask_logs_summary.sql`).
+
 ## CORS
 백엔드는 `FRONTEND_ORIGINS`에 있는 주소에서 오는 `GET`, `POST`, `PATCH`, `PUT`, `DELETE` 요청만 받습니다 (`PUT`은 인터뷰 넣기, `DELETE`는 인터뷰 넣기·멘토 삭제). 관리자 페이지가 학생 사이트와 다른 주소라면 `FRONTEND_ORIGINS`에 추가합니다.

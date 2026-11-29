@@ -19,6 +19,7 @@ frontend/src/
 │  │  ├─ review/          # 예전 확인 필요 목록 주소 → "/admin/inquiries?status=review" 로 보냄
 │  │  ├─ mentors/         # 멘토 목록 + 추가·수정 창 (화면에서 삭제는 하지 않음)
 │  │  ├─ imports/         # 인터뷰 넣기: txt 올리기 + 파일 목록, [id]/ 는 파일별 검토 화면 (원문 | 글 정보·개인정보·사람·조각)
+│  │  ├─ questions/       # 학생 질문 (보기 전용): 기간(7일·30일·전체) → 요약 숫자 타일 8개 → 탭(답하지 못한 질문·전체·싫어요) + 답변 종류 + '민감 기록 보기' → 표 → 줄을 누르면 상세 창. 민감 기록은 목록에서 글이 가려져 있다
 │  │  └─ settings/        # 메일 설정 (탭 6개)
 │  └─ globals.css         # 전체 공통 스타일 + 디자인 토큰(색·글꼴, @theme) + paper-lines(노트 줄 바탕)
 ├─ components/
@@ -34,7 +35,7 @@ frontend/src/
 │  ├─ ContactModal.tsx    # 멘토에게 메일 쓰기 창 (작성 → 전송 중 → 완료, 닫기 확인)
 │  ├─ ConfirmDialog.tsx   # 확인 창 ("새 채팅을 시작할까요?", "작성을 그만둘까요?")
 │  ├─ icons.tsx           # 선 아이콘 모음 (이모지 대신 사용)
-│  └─ admin/              # 관리자 화면 조각: AdminShell(틀·사이드바), AdminLogin, InquiryDetailModal(문의 상세 창, 메일 쓰기 창과 같은 톤), ReviewTable(확인 필요 표), MentorFormModal, ImportReview(인터뷰 검토), ui(표·pill·쪽 번호)
+│  └─ admin/              # 관리자 화면 조각: AdminShell(틀·사이드바), AdminLogin, InquiryDetailModal(문의 상세 창, 메일 쓰기 창과 같은 톤), QuestionDetailModal(학생 질문 상세 창: 답변·평가·전달된 글·시간·토큰), ReviewTable(확인 필요 표), MentorFormModal, ImportReview(인터뷰 검토), ui(표·pill·쪽 번호)
 └─ lib/
    ├─ api.ts              # backend 호출 함수 + 응답 타입 (backend/app/schemas.py와 맞춤)
    ├─ adminApi.ts         # 관리자 API 호출 + 타입 (backend/app/admin/models.py와 맞춤). token 은 sessionStorage, 401 이면 로그아웃
@@ -61,7 +62,7 @@ frontend/src/
 ## 관리자 화면 규칙
 - 비밀번호는 코드·`.env`·Vercel 환경변수(특히 `NEXT_PUBLIC_`)에 넣지 않는다. 화면에서 입력받아 `POST /admin/login` 으로 보내기만 한다.
 - token 은 `sessionStorage` 에만 두고 요청마다 `Authorization: Bearer` 로 보낸다. 401 이면 token 을 지우고 로그인 창('다시 로그인해 주세요.')으로.
-- 학생(미성년자) 이름·메일은 필요한 곳에만 보여주고 `console.log` 로 찍지 않는다.
+- 학생(미성년자) 이름·메일은 필요한 곳에만 보여주고 `console.log` 로 찍지 않는다. 학생 질문 기록(이름 없이 저장된 질문·답변)도 마찬가지로 찍지 않고, 브라우저 저장소에 남기지 않는다.
 - 학생용 사이드바(NavBar)는 `/admin` 에서 스스로 숨는다. 학생 화면에 `/admin` 링크를 두지 않는다.
 - 진짜 보안은 backend(`require_admin`)가 지킨다. 화면에서 막는 건 보여주기만이다.
 

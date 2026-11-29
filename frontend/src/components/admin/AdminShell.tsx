@@ -11,7 +11,7 @@ import { usePathname } from "next/navigation";
 import { createContext, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { fetchReview, getToken, logout, subscribeAuth } from "@/lib/adminApi";
 import Logo from "../Logo";
-import { InboxIcon, LogoutIcon, MailIcon, SidebarIcon, UploadIcon, UserIcon } from "../icons";
+import { InboxIcon, LogoutIcon, MailIcon, QuestionBubbleIcon, SidebarIcon, UploadIcon, UserIcon } from "../icons";
 import AdminLogin from "./AdminLogin";
 
 type AdminContextValue = {
@@ -32,6 +32,7 @@ export function useAdmin() {
 
 const MENU = [
   { href: "/admin/inquiries", label: "문의 목록", Icon: InboxIcon, badge: true }, // 배지 = 확인 필요 답장 수 (문의 목록의 '확인 필요' 필터)
+  { href: "/admin/questions", label: "학생 질문", Icon: QuestionBubbleIcon }, // 이름 없이 저장된 질문·답변 기록 (보기 전용)
   { href: "/admin/mentors", label: "멘토 목록", Icon: UserIcon },
   { href: "/admin/imports", label: "인터뷰 넣기", Icon: UploadIcon },
   { href: "/admin/settings", label: "메일 설정", Icon: MailIcon },
