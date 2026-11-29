@@ -6,10 +6,12 @@
 //     3) 그 외 → 글(문단) + 아래에 '출처 · …' 링크 (누르면 오른쪽에 출처 패널이 열린다)
 //   예시 질문(followUps)이 있으면 답변 아래에 버튼으로 그린다.
 // - 근거가 부족하면(hasEnoughEvidence=false) 안내 문구와 함께 이 경험을 가진 선배(멘토)를 보여준다.
+// - 선배 이야기로 답했거나 근거가 부족했던 답변 맨 아래에는 작은 좋아요·싫어요 버튼이 붙는다 (AnswerFeedback).
 import Link from "next/link";
-import type { Mentor, MentorRecommendation, Source } from "@/lib/api";
+import type { FeedbackRating, FeedbackReason, Mentor, MentorRecommendation, Source } from "@/lib/api";
 import type { ChatMessage } from "@/lib/types";
 import AnswerCards, { SourceLinks, formatSourceDate } from "./AnswerCards";
+import AnswerFeedback from "./AnswerFeedback";
 import { MiniKkuro } from "./Kkuro";
 import MentorCard from "./MentorCard";
 
@@ -20,6 +22,7 @@ type Props = {
   isLatest?: boolean; // 가장 최근 메시지인지 (방금 도착한 답변에는 '찾았다!' 꾸로록이 빼꼼 나온다)
   onAsk?: (question: string) => void; // 예시 질문 버튼을 눌렀을 때 (그 질문을 바로 보낸다)
   askDisabled?: boolean; // 답변을 기다리는 동안에는 예시 질문 버튼을 누를 수 없다
+  onRate?: (messageId: string, rating: FeedbackRating, reason?: FeedbackReason) => void; // 좋아요·싫어요를 눌렀을 때
 };
 
 // 꾸로록 자신에 대한 설명(왜·누가 만들었는지 등) 아래에 붙이는 안내. 선배 글이 아니라 꾸로록이 하는 말이라는 표시다.
@@ -80,6 +83,7 @@ export default function ChatMessageView({
   isLatest = false,
   onAsk,
   askDisabled = false,
+  onRate,
 }: Props) {
   if (message.role === "user") {
     return (
@@ -98,6 +102,11 @@ export default function ChatMessageView({
       </p>
     );
   }
+
+  // 답변 맨 아래의 좋아요·싫어요. 보여 줄 답변인지는 AnswerFeedback 이 스스로 판단한다 (아니면 아무것도 그리지 않는다)
+  const feedback = onRate && (
+    <AnswerFeedback message={message} onRate={(rating, reason) => onRate(message.id, rating, reason)} />
+  );
 
   // 근거 부족: 지어내지 않고, 선배에게 직접 묻도록 안내한다.
   // 서버 쪽 문제(temporaryError)로 답하지 못한 경우는 "자료가 없다"고 하지 않는다. 자료는 있는데 잠깐 못 찾은 것이다.
@@ -125,6 +134,7 @@ export default function ChatMessageView({
           </p>
         )}
         <MentorGrid mentors={message.mentors} onContact={onContact} />
+        {feedback}
       </div>
     );
   }
@@ -234,6 +244,8 @@ export default function ChatMessageView({
           ))}
         </ul>
       )}
+
+      {feedback}
     </div>
   );
 }

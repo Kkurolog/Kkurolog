@@ -12,8 +12,8 @@
 "use client";
 
 import { createContext, createElement, useContext, useEffect, useRef, useState } from "react";
-import { askQuestion, recommendMentors } from "./api";
-import type { AskContext } from "./api";
+import { askQuestion, recommendMentors, sendFeedback } from "./api";
+import type { AskContext, FeedbackRating, FeedbackReason } from "./api";
 import type { AssistantMessage, ChatMessage, Conversation } from "./types";
 
 const STORAGE_KEY = "kkurolog-chats-v1"; // 대화 기록을 저장하는 브라우저 저장소 이름 (형식이 바뀌면 v2 로)
@@ -91,6 +91,8 @@ async function buildReply(question: string, context: AskContext): Promise<Assist
       preface: result.preface ?? null,
       temporaryError: result.temporary_error ?? false,
       mentors,
+      answerType: result.answer_type,
+      logId: result.log_id ?? null,
     };
   } catch (err) {
     return {
@@ -206,6 +208,34 @@ function useChatState() {
     setPendingIds((prev) => prev.filter((p) => p !== id));
   }
 
+  // 답변 하나의 평가 상태를 고친다 (어느 대화에 있든 찾아서. 대화 순서는 바꾸지 않는다)
+  function patchMessage(messageId: string, changes: Partial<AssistantMessage>) {
+    mutate((list) =>
+      list.map((c) =>
+        c.messages.some((m) => m.id === messageId)
+          ? { ...c, messages: c.messages.map((m) => (m.id === messageId && m.role === "assistant" ? { ...m, ...changes } : m)) }
+          : c,
+      ),
+    );
+  }
+
+  // 답변 평가 (좋아요·싫어요). 누르는 즉시 화면에 표시하고 backend 에 보낸다.
+  // - 한 번 누른 평가는 바꿀 수 없다. 싫어요를 누른 뒤 이유를 고르면 이유만 덧붙여 한 번 더 보낸다
+  // - 저장에 실패해도 대화는 그대로 이어진다 (버튼 자리에 짧은 안내만 남긴다)
+  async function rate(messageId: string, rating: FeedbackRating, reason?: FeedbackReason) {
+    const target = messages.find((m) => m.id === messageId);
+    if (!target || target.role !== "assistant" || !target.logId) return;
+    const addingReason = target.rating === "down" && rating === "down" && Boolean(reason);
+    if (target.rating && !addingReason) return; // 이미 평가한 답변
+    patchMessage(messageId, { rating, ratingReason: reason ?? null });
+    try {
+      await sendFeedback(target.logId, rating, reason);
+    } catch {
+      // 이유만 덧붙이다 실패한 경우에는 싫어요가 이미 저장돼 있으므로 알리지 않는다
+      if (!addingReason) patchMessage(messageId, { ratingFailed: true });
+    }
+  }
+
   // 새 채팅: 지금 대화는 기록에 남겨 두고 빈 화면으로
   function startNew() {
     setCurrentId(null);
@@ -230,7 +260,7 @@ function useChatState() {
     if (conversationId === currentId) setCurrentId(null);
   }
 
-  return { conversations, currentId, messages, loading, ask, startNew, goHome, homeVersion, open, remove };
+  return { conversations, currentId, messages, loading, ask, rate, startNew, goHome, homeVersion, open, remove };
 }
 
 type ChatState = ReturnType<typeof useChatState>;

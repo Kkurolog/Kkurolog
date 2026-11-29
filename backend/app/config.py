@@ -55,6 +55,17 @@ RATE_LIMIT_IP_PER_DAY = _int_env("RATE_LIMIT_IP_PER_DAY", 1500)
 RATE_LIMIT_GLOBAL_PER_DAY = _int_env("RATE_LIMIT_GLOBAL_PER_DAY", 2000)
 
 # ---------------------------------------------------------------------------
+# /ask/feedback (좋아요·싫어요) 호출 횟수 제한
+# ---------------------------------------------------------------------------
+# 답변 하나에 많아야 2번(싫어요 + 이유) 부른다. 하루 질문 30개 × 2 = 60번이 정상 사용의 최대라서 그보다 조금 넉넉하게 둔다.
+# IP·전체 상한은 /ask 의 2배 (학교 와이파이 한 IP 에서 모두가 평가해도 막히지 않게).
+FEEDBACK_LIMIT_CLIENT_PER_MINUTE = _int_env("FEEDBACK_LIMIT_CLIENT_PER_MINUTE", 20)
+FEEDBACK_LIMIT_CLIENT_PER_DAY = _int_env("FEEDBACK_LIMIT_CLIENT_PER_DAY", 100)
+FEEDBACK_LIMIT_IP_PER_MINUTE = _int_env("FEEDBACK_LIMIT_IP_PER_MINUTE", 240)
+FEEDBACK_LIMIT_IP_PER_DAY = _int_env("FEEDBACK_LIMIT_IP_PER_DAY", 3000)
+FEEDBACK_LIMIT_GLOBAL_PER_DAY = _int_env("FEEDBACK_LIMIT_GLOBAL_PER_DAY", 4000)
+
+# ---------------------------------------------------------------------------
 # 실제 RAG 사용 여부
 # ---------------------------------------------------------------------------
 # false(기본): /ask 는 demo 답변을 돌려준다. API 키가 없어도 된다.

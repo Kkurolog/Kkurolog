@@ -153,9 +153,15 @@ sources (글) 1 ──< chunks (조각) >── 1 people (인물)
 | 검색 | `retrieval`, `used_source_ids`, `used_chunk_ids` | 전달된 글 번호·점수·별명, 태그 검색 여부와 뽑힌 태그 / 답변에 실제로 쓴 글·조각 번호 |
 | 시간·비용 | `total_ms`, `timings`, `answer_model`, `intent_model`, `input_tokens`, `output_tokens`, `usage` | 전체·단계별 시간(ms), 모델 이름, 토큰 수 |
 | 설정 | `settings` | 그때의 top_k, max_posts, 유사도 하한, 태그 자리 수, 모델 |
-| 평가 | `rating`, `rating_reason`, `rated_at` | 좋아요/싫어요 (다음 단계에서 채운다) |
+| 평가 | `rating`, `rating_reason`, `rated_at` | 학생이 답변 아래에서 누른 좋아요(`up`)·싫어요(`down`), 싫어요의 이유, 누른 시각. 누르지 않았으면 비어 있다 |
 
 **민감 기록 (`sensitive = true`)**: 위기 안내(T0) 또는 감정을 받아 주는 답변(T1·T2·T3, "조금 더 이야기할래요" 버튼)이 나간 줄. 저장은 똑같이 하고, 관리자 화면이 목록에서 글을 가려 보여 주는 데 쓴다. T4(감정 낱말이 붙은 진로 고민 → 선배 이야기로 답함)와 T5("상담도 해 줘?")는 민감이 아니다.
+
+**평가 (좋아요·싫어요)**: `POST /ask/feedback`이 새 줄을 만들지 않고 그 답변의 줄에 적는다 (`backend/app/asklog/feedback.py`).
+- 버튼은 선배 이야기로 답한 경우(`answer`)와 근거 부족(`no_evidence`)에만 보인다. 위기·감정 안내, 인사·소개, 일시 오류에는 없고, 번호를 직접 보내도 받지 않는다.
+- 답변을 받은 뒤 24시간 안에만 받는다. 화면에서는 한 번 누르면 바꿀 수 없다.
+- 싫어요의 이유(`rating_reason`)는 고르는 값 4개뿐이다: `not_relevant` 질문과 안 맞아요 / `too_shallow` 내용이 부족해요 / `hard_to_read` 이해하기 어려워요 / `seems_wrong` 틀린 것 같아요. 자유 입력은 없다. 고르지 않으면 비어 있다.
+- 누가 눌렀는지는 남기지 않는다.
 
 **저장하지 않는 것**: IP, 브라우저 익명 ID(`X-Client-Id`), 이름·메일, 요청에 딸려 오는 앞 질문·앞 답변(`previous_*`)과 이미 본 글 번호. 대화를 묶는 번호도 없어 한 학생의 질문들을 이어 볼 수 없다. 조각 원문·글 제목·실명도 넣지 않는다 (글 번호와 별명만).
 

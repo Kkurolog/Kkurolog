@@ -14,11 +14,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.asklog import recorder as ask_log
 
+from app.asklog.feedback import save_feedback
 from app.schemas import (
     AskRequest,
     AskResponse,
     ContactRequest,
     ContactResponse,
+    FeedbackRequest,
+    FeedbackResponse,
     Mentor,
     RecommendRequest,
     RecommendResponse,
@@ -26,7 +29,7 @@ from app.schemas import (
 from app.admin.imports import router as admin_imports_router
 from app.admin.router import router as admin_router
 from app.mail.router import router as mail_router
-from app.rate_limit import limit_ask
+from app.rate_limit import limit_ask, limit_feedback
 from app.services.answer import answer_with_trace, looks_like_crisis
 from app.services.contact import deliver_contact_request
 from app.services.mentors import get_mentor, list_mentors, recommend_mentors
@@ -88,6 +91,19 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
     total_ms = round((time.perf_counter() - started) * 1000)
     response.log_id = ask_log.schedule(background, request.question, response, trace, total_ms)
     return response
+
+
+@app.post("/ask/feedback", response_model=FeedbackResponse)
+def ask_feedback(request: FeedbackRequest, http_request: Request) -> FeedbackResponse:
+    """
+    답변 아래 좋아요·싫어요를 그 답변의 기록(ask_logs)에 적는다. 다시 보내면 덮어쓴다 (싫어요 → 싫어요 + 이유).
+    - 값이 틀리면 422 (rating 은 up/down, reason 은 정해진 4개, 좋아요에는 reason 없음)
+    - 너무 자주 부르면 429 (/ask 와 같은 방식, 카운터는 따로)
+    - 없는 기록 404 / 평가를 받지 않는 답변(위기·감정·고정 문구·일시 오류) 409 / 24시간 지난 기록 410 / DB 문제 502
+    """
+    limit_feedback(http_request)
+    save_feedback(str(request.log_id), request.rating, request.reason)
+    return FeedbackResponse(status="saved")
 
 
 @app.get("/mentors", response_model=list[Mentor])

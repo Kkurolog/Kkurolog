@@ -27,6 +27,7 @@ frontend/src/
 │  ├─ Kkuro.tsx           # 꾸로록 캐릭터 '빼꼼 꾸로록' 눈·작은 돔. 표정: 기본/듣는 중/생각 중/찾았다!/거꾸로
 │  ├─ QuestionForm.tsx    # 질문 입력창 + 보내기 (Enter 보내기, Shift+Enter 줄바꿈)
 │  ├─ ChatMessageView.tsx # 채팅 메시지 하나 (질문 말풍선 / 답변 글 + 출처 링크 / 근거 부족 시 추천 멘토)
+│  ├─ AnswerFeedback.tsx  # 답변 아래 작은 좋아요·싫어요 (선배 이야기·근거 부족 답변에만, log_id 가 있을 때만). 싫어요를 누르면 이유 4개. 한 번 누르면 고정
 │  ├─ GuidePage.tsx       # 메인 화면 오른쪽 아래 접힌 귀퉁이 → 넘기면 나오는 사용 가이드
 │  ├─ SourcePanel.tsx     # 출처 링크를 누르면 오른쪽에 열리는 인터뷰 출처 패널
 │  ├─ MentorCard.tsx      # 멘토 카드 하나 (아바타·이름·메일 버튼·소개·키워드)
