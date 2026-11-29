@@ -45,10 +45,6 @@ const SUGGESTED_QUESTIONS = [
 
 const TYPING_SPEED_MS = 45; // 추천 질문을 한 글자씩 쓰는 간격
 
-// 입력창 아래에 작게 보여 주는 안내. backend 가 질문과 답변을 이름 없이 저장하기 때문에(backend/app/asklog),
-// 첫 질문을 보내기 전(메인 화면)과 대화 중 모두 보여 준다. 실제 동작이 바뀌면 문구도 같이 고친다.
-const LOG_NOTICE = "질문과 답변은 서비스 품질 향상을 위해 이름 없이 이용될 수 있어요.";
-
 // 대화 전 화면 아래쪽의 꾸로록 캐릭터("빼꼼 꾸로록"): 노란 돔 + 큰 눈 두 개.
 // - 기본: 정면을 보며 가끔 깜빡인다
 // - 듣는 중: 입력창에 초점이 있거나 글을 쓰는 동안 눈동자가 입력창의 글 끝을 따라간다
@@ -240,11 +236,6 @@ export default function Home() {
                 placeholder={narrow ? "자기소개를 부탁해 보세요!" : "처음이라면, 꾸로록에게 자기소개를 부탁해보세요!"}
               />
             </div>
-            {/* 자리를 차지하지 않게 띄워 둔다(absolute): 줄이 늘어도 아래 스티커 자리가 밀리지 않는다.
-                넓은 화면에서는 왼쪽(입력 글자 시작 위치)에 맞춘다: 가운데에 두면 가장 높이 있는 '#진로 고민' 스티커와 닿는다 */}
-            <p className="absolute inset-x-0 top-full z-20 mt-1.5 px-2 text-center text-xs leading-4 text-muted lg:pl-7 lg:text-left">
-              {LOG_NOTICE}
-            </p>
             <Stickers tucked={stickersTucked} />
           </div>
         </section>
@@ -297,7 +288,6 @@ export default function Home() {
               loading={loading}
               placeholder={narrow ? "선배들에게 물어보세요" : "선배들의 고민, 실패, 선택에 대해 물어보세요."}
             />
-            <p className="mt-2 text-center text-xs leading-relaxed text-muted">{LOG_NOTICE}</p>
           </div>
         </div>
       </main>
