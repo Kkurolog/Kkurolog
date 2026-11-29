@@ -218,3 +218,14 @@ export function ThumbDownIcon({ className }: IconProps) {
     </Svg>
   );
 }
+
+// 학생 질문 (말풍선 + 물음표)
+export function QuestionBubbleIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M20 12.2a7.6 7.6 0 0 1-11 6.8L4 20l1.1-4.4A7.6 7.6 0 1 1 20 12.2z" />
+      <path d="M10.3 10.2a2 2 0 0 1 3.8.8c0 1.2-1.9 1.7-1.9 2.8" />
+      <path d="M12.2 16.2h.01" />
+    </Svg>
+  );
+}

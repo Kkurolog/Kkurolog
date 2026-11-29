@@ -424,3 +424,170 @@ export function reasonLabel(reason: string | null): string {
   if (!reason) return "—";
   return REASON_LABEL[reason] ?? reason;
 }
+
+// ---------------------------------------------------------------- 학생 질문 (질문 기록 ask_logs, 보기 전용)
+// 타입은 backend/app/admin/models.py 의 Question* 과 같은 모양이다.
+// 이름 없이 저장된 기록이라 누가 물었는지는 어디에도 없다. 그래도 학생의 말이므로 console.log 로 찍지 않는다.
+export type QuestionAnswerType = "answer" | "no_evidence" | "off_topic" | "safety";
+export type QuestionRating = "up" | "down";
+
+export type QuestionItem = {
+  id: string;
+  created_at: string; // 한국 시간 (ISO)
+  question: string | null; // 민감 기록은 목록에서 null (상세를 열어야 보인다)
+  is_follow_up: boolean; // 앞 질문에 이어지는 질문이었는지
+  answer_type: QuestionAnswerType;
+  route: string; // 어느 길로 끝났나 (search, fixed, emotional, crisis_regex …)
+  fixed_reply: string | null; // 고정 문구로 답했으면 그 종류
+  topic_indirect: boolean; // 주제를 직접 다룬 글이 없어 가까운 이야기로 답함
+  temporary_error: boolean; // 일시 오류 안내가 나감
+  no_more: boolean; // 이어지는 질문에 더 전할 이야기가 없었음
+  sensitive: boolean; // 위기 안내 또는 감정을 받아 주는 답변이 나간 줄
+  rating: QuestionRating | null;
+  rating_reason: string | null;
+  total_ms: number | null;
+};
+
+// 답변 모델에게 전달된 글 하나 (실명·원문 없이 글 번호와 별명만)
+export type RetrievedPost = {
+  source_id: string;
+  nicknames: string[];
+  score: number | null;
+  tagged: boolean; // 질문이 찾는 길·분야 태그가 맞는 선배의 글인지
+  used: boolean; // 답변에 실제로 쓰였는지
+};
+
+export type QuestionDetail = Omit<QuestionItem, "question"> & {
+  question: string; // 상세에서는 민감 기록도 그대로 보인다
+  standalone_question: string | null; // 이어지는 질문을 고쳐 쓴 것
+  answer: string | null; // 모델이 쓴 답변 글 (고정 문구면 null)
+  intent: string | null;
+  about_aspect: string | null;
+  question_type: string | null;
+  answer_format: string | null;
+  emotional_state: string | null;
+  user_context: string | null; // 학생이 스스로 밝힌 상황 요약
+  posts: RetrievedPost[];
+  hits: number | null; // 검색에 걸린 조각 수
+  tag_search: boolean;
+  career_paths: string[]; // 질문에서 뽑힌 길 태그 (code)
+  career_fields: string[];
+  used_source_ids: string[];
+  used_chunk_ids: string[];
+  timings: Record<string, number>; // 단계별 ms: intent, retrieve, context, generate, total
+  answer_model: string | null;
+  intent_model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  settings: Record<string, string | number | boolean | null>;
+  rated_at: string | null;
+};
+
+export type QuestionSummary = {
+  days: number | null; // null = 전체 기간
+  total: number; // 질문 수 (모든 종류)
+  searched: number; // 선배 글을 찾은 질문 수 = 비율의 분모
+  answered: number;
+  no_evidence: number; // 일시 오류 제외
+  temporary_error: number;
+  topic_indirect: number;
+  unanswered: number; // 답하지 못한 질문 수
+  answered_rate: number | null; // 0~1. 분모가 0 이면 null
+  no_evidence_rate: number | null;
+  thumbs_up: number;
+  thumbs_down: number;
+  crisis: number;
+  sensitive: number;
+  median_ms: number | null; // 선배 이야기로 답한 질문의 응답 시간 중앙값
+  input_tokens: number;
+  output_tokens: number;
+};
+
+export type QuestionDays = 7 | 30 | null; // null = 전체 기간
+
+export function fetchQuestions(
+  opts: {
+    days?: QuestionDays;
+    answerType?: QuestionAnswerType | null;
+    rating?: QuestionRating | null;
+    unanswered?: boolean;
+    includeSensitive?: boolean;
+    page?: number;
+    pageSize?: number;
+  } = {},
+) {
+  return request<Paged<QuestionItem>>(
+    `/admin/questions${query({
+      days: opts.days ?? undefined,
+      answer_type: opts.answerType ?? undefined,
+      rating: opts.rating ?? undefined,
+      unanswered: opts.unanswered || undefined,
+      include_sensitive: opts.includeSensitive || undefined,
+      page: opts.page ?? 1,
+      page_size: opts.pageSize ?? PAGE_SIZE,
+    })}`,
+  );
+}
+
+export function fetchQuestion(id: string) {
+  return request<QuestionDetail>(`/admin/questions/${encodeURIComponent(id)}`);
+}
+
+export function fetchQuestionSummary(days: QuestionDays) {
+  return request<QuestionSummary>(`/admin/questions/summary${query({ days: days ?? undefined })}`);
+}
+
+export const ANSWER_TYPE_LABEL: Record<QuestionAnswerType, string> = {
+  answer: "선배 이야기로 답함",
+  no_evidence: "근거 부족",
+  off_topic: "안내 문구",
+  safety: "위기 안내",
+};
+
+// 고정 문구의 종류 (backend 가 글 대신 종류만 저장한다: app/rag/pipeline.py 의 trace.fixed_reply)
+const FIXED_REPLY_LABEL: Record<string, string> = {
+  safety: "위기 안내 (전체 문구)",
+  safety_short: "위기 안내 (번호만 짧게)",
+  T1: "감정 안내: 오래 힘든 마음 (T1, 상담 번호 포함)",
+  T2: "감정 안내: 오늘의 감정 (T2)",
+  T3: "감정 안내: 힘들지만 해 보겠다는 마음 (T3)",
+  T5: "고민 상담도 해 주냐는 질문 (T5)",
+  listen: "“편하게 적어 주세요” 안내",
+  greeting: "인사에 꾸로록 소개",
+  smalltalk: "잡담 안내",
+  unclear: "되묻기 (막연한 고민)",
+  mentor: "멘토 안내",
+  mentor_pointed: "멘토 안내 (답변 속 선배를 가리킴)",
+  off_topic: "진로와 무관한 질문 안내",
+  no_evidence: "근거 부족 안내",
+  no_more: "“여기까지예요” 안내 (이어지는 질문)",
+  temporary_error: "일시 오류 안내",
+};
+
+const ABOUT_ASPECT_LABEL: Record<string, string> = {
+  what: "무엇을 할 수 있는지",
+  name: "이름의 뜻",
+  why: "왜 만들었는지",
+  story: "어떻게 시작됐는지",
+  survey: "학생 설문",
+  difference: "다른 AI와 다른 점",
+  goal: "바라는 것",
+  stage: "지금 어느 단계인지",
+  who: "누가 만들었는지",
+  data: "어떤 자료를 쓰는지",
+  trust: "믿어도 되는지",
+  privacy: "질문이 저장되는지",
+  privacy_who: "누가 보는지",
+};
+
+export function fixedReplyLabel(kind: string | null): string {
+  if (!kind) return "—";
+  if (kind.startsWith("about:")) return `꾸로록 소개: ${ABOUT_ASPECT_LABEL[kind.slice(6)] ?? kind.slice(6)}`;
+  return FIXED_REPLY_LABEL[kind] ?? kind;
+}
+
+// 걸린 시간 표시. 예: 17,800ms → "17.8초"
+export function formatSeconds(ms: number | null | undefined): string {
+  if (ms == null) return "—";
+  return `${(ms / 1000).toFixed(1)}초`;
+}

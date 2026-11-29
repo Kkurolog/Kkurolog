@@ -27,6 +27,7 @@ from app.schemas import (
     RecommendResponse,
 )
 from app.admin.imports import router as admin_imports_router
+from app.admin.questions import router as admin_questions_router
 from app.admin.router import router as admin_router
 from app.mail.router import router as mail_router
 from app.rate_limit import limit_ask, limit_feedback
@@ -54,6 +55,8 @@ app.include_router(mail_router)
 app.include_router(admin_router)
 # 관리자 '인터뷰 넣기': /admin/imports/* (app/admin/imports.py, txt 업로드 → AI 초안 → 검토 → 공개)
 app.include_router(admin_imports_router)
+# 관리자 '학생 질문': /admin/questions/* (app/admin/questions.py, 질문 기록 보기 전용)
+app.include_router(admin_questions_router)
 
 
 @app.get("/health")

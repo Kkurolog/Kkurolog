@@ -16,8 +16,9 @@ export function AdminPage({ children }: { children: React.ReactNode }) {
 export function PageTitle({ children, sub, action }: { children: React.ReactNode; sub?: string; action?: React.ReactNode }) {
   return (
     <div className="mb-6 flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="font-display text-[30px] leading-10 text-brand md:text-[36px] md:leading-[48px]">{children}</h1>
+      {/* 좁은 화면에서 제목과 버튼이 한 줄에 안 들어가면 버튼이 아랫줄로 내려간다 (제목이 두 줄로 쪼개지지 않게) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="shrink-0 font-display text-[30px] leading-10 text-brand md:text-[36px] md:leading-[48px]">{children}</h1>
         {action}
       </div>
       {sub && <p className="text-[13px] text-muted">{sub}</p>}

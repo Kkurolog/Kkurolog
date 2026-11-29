@@ -34,7 +34,8 @@ backend/
 │     ├─ auth.py         # 공용 비밀번호(ADMIN_PASSWORD) 로그인 → 12시간 로그인 표, 10분 10회 시도 제한
 │     ├─ models.py       # 관리자 요청·응답 형식 (학생용 schemas.py 와 분리)
 │     ├─ router.py       # 문의 목록·상세, 확인필요 목록, 멘토 목록·추가·수정·삭제(문의 기록 없는 멘토만), 설정 보기·수정
-│     └─ imports.py      # 인터뷰 넣기 /admin/imports/* (txt 업로드 → AI 초안 → 검토 → 공개)
+│     ├─ imports.py      # 인터뷰 넣기 /admin/imports/* (txt 업로드 → AI 초안 → 검토 → 공개)
+│     └─ questions.py    # 학생 질문 /admin/questions/* (질문 기록 목록·상세·요약. 보기 전용, 민감 기록은 목록에서 글을 가림)
 │  └─ ingest/            # 인터뷰 넣기 규칙·AI·저장 (설명: docs/DATA.md 6장)
 │     ├─ tags.py         # 쓸 수 있는 태그 (docs/TAGS.md 와 같게)
 │     ├─ models.py       # 초안(draft)·요청·응답 형식
@@ -61,6 +62,7 @@ backend/
 | `POST /internal/mail/reminders` | Apps Script 전용. 헤더 `X-Kkurolog-Mail-Secret` | `{summary}` |
 | `POST /admin/login` 외 `/admin/*` | 관리자 페이지 전용. `Authorization: Bearer <token>` | apps-script/docs/ADMIN_API.md |
 | `/admin/imports/*` | 인터뷰 넣기 (txt 업로드·AI 초안·검토·공개). 관리자 로그인 필요 | apps-script/docs/ADMIN_API.md 7장 |
+| `GET /admin/questions`, `/admin/questions/summary`, `/admin/questions/{id}` | 학생 질문 기록 보기 (목록·요약·상세). 관리자 로그인 필요. 수정·삭제 없음 | apps-script/docs/ADMIN_API.md 8장 |
 
 ## 실행
 ```bash
@@ -79,7 +81,7 @@ pytest                           # 테스트
   Supabase `mentors` 테이블에 데이터가 있어야 멘토 목록이 보인다.
 - 테스트는 `tests/conftest.py`가 메일 관련 환경변수를 지워서 항상 demo로 돈다. 메일 테스트(`test_mail_*.py`)는 가짜 저장소·가짜 메일을 끼운다. 진짜 메일·DB는 부르지 않는다.
 - 멘토 이메일·학생 이메일은 로그에 그대로 남기지 않는다 (`mask_email`).
-- 관리자 API(`/admin/*`)는 `MAIL_ENABLED=true`와 `ADMIN_PASSWORD`(12자 이상)가 있어야 동작한다. 단 인터뷰 넣기(`/admin/imports/*`)는 `MAIL_ENABLED`와 상관없이 `SUPABASE_URL`·`SUPABASE_KEY`·`ANTHROPIC_API_KEY`·`OPENAI_API_KEY`(+ `requirements-rag.txt`)가 필요하다. 응답에 학생·멘토 메일이 들어 있으니 학생용 API 에 섞지 않는다.
+- 관리자 API(`/admin/*`)는 `MAIL_ENABLED=true`와 `ADMIN_PASSWORD`(12자 이상)가 있어야 동작한다. 학생 질문(`/admin/questions/*`)은 `MAIL_ENABLED`와 상관없이 `SUPABASE_URL`·`SUPABASE_KEY`만 있으면 된다. 인터뷰 넣기(`/admin/imports/*`)도 `MAIL_ENABLED`와 상관없이 `SUPABASE_URL`·`SUPABASE_KEY`·`ANTHROPIC_API_KEY`·`OPENAI_API_KEY`(+ `requirements-rag.txt`)가 필요하다. 응답에 학생·멘토 메일이 들어 있으니 학생용 API 에 섞지 않는다.
 - 관리자 응답의 시각은 모두 한국 시간(`+09:00`)이다 (`admin/models.py`의 `KstDatetime`). 새 시각 필드도 이 타입을 쓴다.
 - 운영 구조·인수인계: `apps-script/README.md`, `apps-script/docs/HANDOVER.md`
 
@@ -90,6 +92,7 @@ pytest                           # 테스트
 - pipeline 은 처리 과정(`RagAnswer.trace`: 어느 길로 끝났는지, 검색 결과, 단계별 시간, 토큰 수)을 결과에 붙인다. 응답에는 나가지 않는다. 새 분기를 만들면 `trace.route`·`trace.fixed_reply`도 채운다.
 - 학생에게 하는 저장 안내(`rag/intent.py`의 `ABOUT["privacy"]`, `ABOUT["privacy_who"]`)는 실제 동작과 같아야 한다. 저장 방식을 바꾸면 문구와 `tests/test_intent.py`를 같이 고친다.
 - 좋아요·싫어요(`POST /ask/feedback`, `asklog/feedback.py`)는 새 줄을 만들지 않고 그 답변의 줄에 `rating`·`rating_reason`·`rated_at`을 적는다. 다시 보내면 덮어쓴다 (화면은 한 번 누르면 고정). 이유는 고르는 값만 받고 자유 입력은 받지 않는다. 호출 횟수 제한은 `/ask`와 같은 방식이되 카운터가 따로다 (`rate_limit.limit_feedback`, 수치는 `config.py`의 `FEEDBACK_LIMIT_*`).
+- 관리자 '학생 질문'(`admin/questions.py`)은 기록을 **보기만** 한다. `MAIL_ENABLED`와 상관없이 Supabase 키와 `ADMIN_PASSWORD`만 있으면 동작한다. 민감 기록(`sensitive`)은 목록 응답에서 질문 글을 지워서 주고(`question: null`), 상세에서만 보여 준다. demo 줄(`route = demo`)은 목록·요약에서 뺀다. 요약 숫자는 DB 함수 `ask_logs_summary`(`supabase/migrations/0006`)가 계산한다. '답하지 못한 질문'의 조건은 `asklog/store.py`의 `UNANSWERED_FILTER`와 그 DB 함수 두 곳에 있으니 바꿀 때 같이 바꾼다.
 - 테스트는 `tests/conftest.py`가 Supabase 키를 지워서 진짜 표에 쓰지 않는다. 기록 테스트(`test_ask_log.py`)는 가짜 저장소를 끼우고, 지어낸 질문만 쓴다.
 
 ## 규칙
