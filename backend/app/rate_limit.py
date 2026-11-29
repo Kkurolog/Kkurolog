@@ -24,6 +24,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from fastapi import HTTPException, Request
 
@@ -47,14 +48,48 @@ IP_DAILY_LIMIT_MESSAGE = (
 )
 
 
+class Limits(NamedTuple):
+    """상한 묶음. 분당 상한 0 은 '분당 제한 없음'."""
+
+    client_per_minute: int
+    client_per_day: int
+    ip_per_minute: int
+    ip_per_day: int
+    global_per_day: int
+
+
+def ask_limits() -> Limits:
+    """/ask 의 상한 (app/config.py)."""
+    return Limits(
+        config.RATE_LIMIT_CLIENT_PER_MINUTE,
+        config.RATE_LIMIT_CLIENT_PER_DAY,
+        config.RATE_LIMIT_IP_PER_MINUTE,
+        config.RATE_LIMIT_IP_PER_DAY,
+        config.RATE_LIMIT_GLOBAL_PER_DAY,
+    )
+
+
+def feedback_limits() -> Limits:
+    """/ask/feedback(좋아요·싫어요)의 상한 (app/config.py). /ask 와 따로 센다."""
+    return Limits(
+        config.FEEDBACK_LIMIT_CLIENT_PER_MINUTE,
+        config.FEEDBACK_LIMIT_CLIENT_PER_DAY,
+        config.FEEDBACK_LIMIT_IP_PER_MINUTE,
+        config.FEEDBACK_LIMIT_IP_PER_DAY,
+        config.FEEDBACK_LIMIT_GLOBAL_PER_DAY,
+    )
+
+
 class RateLimiter:
     """
     대상(익명 ID, IP, 전체)마다 최근 60초 동안의 요청 시각과 오늘 횟수를 기억한다.
     clock 은 테스트에서 시간을 직접 움직이려고 바꿔 끼울 수 있게 했다.
     """
 
-    def __init__(self, clock=time.time) -> None:
+    def __init__(self, clock=time.time, limits=None) -> None:
         self._clock = clock
+        # 상한을 돌려주는 함수 (요청마다 읽는다 → .env·테스트에서 바꾼 값이 바로 적용된다). 기본은 /ask 의 상한
+        self._limits = limits or ask_limits
         self._lock = threading.Lock()  # FastAPI 가 요청을 동시에 처리할 수 있어서 잠금을 건다
         self._recent: dict[str, deque[float]] = {}  # 대상 → 최근 60초 안의 요청 시각들
         self._today: dict[str, int] = {}  # 대상 → 오늘 횟수
@@ -73,16 +108,16 @@ class RateLimiter:
         (하나라도 막히면 아무것도 세지 않는다 → 막힌 요청이 다른 카운터를 깎지 않는다)
         """
         now = self._clock()
+        limits = self._limits()
 
         # (대상, 60초 상한, 하루 상한, 60초 상한 문구, 하루 상한 문구). 60초 상한 0 은 '분당 제한 없음'
         rules: list[tuple[str, int, int, str, str]] = [
-            ("global", 0, config.RATE_LIMIT_GLOBAL_PER_DAY, LIMIT_MESSAGE, GLOBAL_LIMIT_MESSAGE),
-            (f"ip:{ip}", config.RATE_LIMIT_IP_PER_MINUTE, config.RATE_LIMIT_IP_PER_DAY,
-             IP_LIMIT_MESSAGE, IP_DAILY_LIMIT_MESSAGE),
+            ("global", 0, limits.global_per_day, LIMIT_MESSAGE, GLOBAL_LIMIT_MESSAGE),
+            (f"ip:{ip}", limits.ip_per_minute, limits.ip_per_day, IP_LIMIT_MESSAGE, IP_DAILY_LIMIT_MESSAGE),
         ]
         if client_id:
             rules.append(
-                (f"client:{client_id}", config.RATE_LIMIT_CLIENT_PER_MINUTE, config.RATE_LIMIT_CLIENT_PER_DAY,
+                (f"client:{client_id}", limits.client_per_minute, limits.client_per_day,
                  LIMIT_MESSAGE, DAILY_LIMIT_MESSAGE)
             )
 
@@ -155,3 +190,17 @@ ask_limiter = RateLimiter()
 def limit_ask(request: Request) -> None:
     """/ask 라우트 안에서 부른다 (입력 검사·위기 신호 검사 다음). 제한을 넘으면 429."""
     ask_limiter.check_and_count(client_id(request), client_ip(request))
+
+
+# 좋아요·싫어요는 유료 API 를 부르지 않지만 DB 에 쓰기 때문에, 반복 호출을 막으려고 같은 방식으로 센다.
+# /ask 와 카운터를 따로 둔다 (평가를 눌렀다고 질문 횟수가 줄면 안 된다).
+feedback_limiter = RateLimiter(limits=feedback_limits)
+FEEDBACK_LIMIT_MESSAGE = "잠시 후 다시 시도해 주세요."
+
+
+def limit_feedback(request: Request) -> None:
+    """/ask/feedback 라우트 안에서 부른다. 제한을 넘으면 429 (문구는 질문용이 아니라 짧은 안내 하나로 통일)."""
+    try:
+        feedback_limiter.check_and_count(client_id(request), client_ip(request))
+    except HTTPException as err:
+        raise HTTPException(status_code=429, detail=FEEDBACK_LIMIT_MESSAGE, headers=err.headers) from None

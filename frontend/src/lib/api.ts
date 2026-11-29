@@ -188,6 +188,42 @@ export async function askQuestion(question: string, context: AskContext = {}): P
   return res.json();
 }
 
+// ---- 답변 평가 (좋아요·싫어요). backend/app/schemas.py 의 FeedbackRequest 와 맞춘다 ----
+export type FeedbackRating = "up" | "down";
+export type FeedbackReason = "not_relevant" | "too_shallow" | "hard_to_read" | "seems_wrong";
+
+// 싫어요를 눌렀을 때 고를 수 있는 이유 (자유 입력은 없다). 값(code)을 바꾸려면 backend 와 DB(ask_logs.rating_reason)도 같이 바꾼다
+export const FEEDBACK_REASONS: { code: FeedbackReason; label: string }[] = [
+  { code: "not_relevant", label: "질문과 안 맞아요" },
+  { code: "too_shallow", label: "내용이 부족해요" },
+  { code: "hard_to_read", label: "이해하기 어려워요" },
+  { code: "seems_wrong", label: "틀린 것 같아요" },
+];
+
+const FEEDBACK_RETRY_MS = 2000;
+
+// 답변 하나에 대한 평가를 보낸다. logId = /ask 응답의 log_id. 누가 눌렀는지는 보내지 않는다.
+// 실패하면 오류를 던진다 (부르는 쪽이 조용히 넘어간다. 평가 때문에 대화가 막히면 안 된다).
+export async function sendFeedback(logId: string, rating: FeedbackRating, reason?: FeedbackReason): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const clientId = getClientId(); // 호출 횟수를 세는 데만 쓴다 (기록에는 남지 않는다)
+  if (clientId) headers["X-Client-Id"] = clientId;
+  const send = () =>
+    fetch(`${API_URL}/ask/feedback`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ log_id: logId, rating, ...(reason ? { reason } : {}) }),
+    });
+
+  let res = await send();
+  if (res.status === 404) {
+    // backend 는 답변을 보낸 '뒤에' 기록을 저장한다. 답변을 받자마자 누르면 아직 저장 전일 수 있어 한 번만 다시 보낸다
+    await new Promise((resolve) => setTimeout(resolve, FEEDBACK_RETRY_MS));
+    res = await send();
+  }
+  if (!res.ok) throw new Error(`평가 저장 실패 (${res.status})`);
+}
+
 // 멘토 프로필 (공개해도 되는 필드만. 이메일은 backend가 절대 보내지 않는다)
 export type Mentor = {
   id: string;

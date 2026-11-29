@@ -27,12 +27,14 @@ class SupabaseAskLogStore:
         self._headers = {"apikey": key, "Authorization": f"Bearer {key}"}
         self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
 
-    def _request(self, method: str, path: str, *, json: Any = None, prefer: str | None = None) -> Any:
+    def _request(
+        self, method: str, path: str, *, params: dict[str, str] | None = None, json: Any = None, prefer: str | None = None
+    ) -> Any:
         headers = dict(self._headers)
         if prefer:
             headers["Prefer"] = prefer
         try:
-            response = self._client.request(method, f"{self._base}/{path}", json=json, headers=headers)
+            response = self._client.request(method, f"{self._base}/{path}", params=params, json=json, headers=headers)
         except httpx.HTTPError as err:
             raise StoreError(f"Supabase 연결 실패: {type(err).__name__} ({method} {path})") from None
         if response.status_code >= 400:
@@ -49,6 +51,28 @@ class SupabaseAskLogStore:
         """기록 한 줄을 넣는다."""
         self._request("POST", "ask_logs", json=row, prefer="return=minimal")
 
+    # ------------------------------------------------------------------ 좋아요·싫어요
+    def get_for_feedback(self, log_id: str) -> dict | None:
+        """평가를 받아도 되는 기록인지 판단하는 데 필요한 칸만 읽는다 (질문·답변 글은 읽지 않는다)."""
+        rows = self._request(
+            "GET",
+            "ask_logs",
+            params={"select": "id,created_at,answer_type,temporary_error,sensitive", "id": f"eq.{log_id}"},
+        ) or []
+        return rows[0] if rows else None
+
+    def set_rating(self, log_id: str, rating: str, reason: str | None, rated_at: str) -> bool:
+        """평가를 적는다 (다시 보내면 덮어쓴다). 적었으면 True, 그 사이 기록이 사라졌으면 False."""
+        rows = self._request(
+            "PATCH",
+            "ask_logs",
+            params={"id": f"eq.{log_id}"},
+            json={"rating": rating, "rating_reason": reason, "rated_at": rated_at},
+            prefer="return=representation",
+        ) or []
+        return bool(rows)
+
+    # ------------------------------------------------------------------ 보관 기간
     def purge(self, days: int) -> int:
         """days 일보다 오래된 기록을 지우고 지운 개수를 돌려준다 (DB 함수 purge_ask_logs)."""
         result = self._request("POST", "rpc/purge_ask_logs", json={"p_days": days})

@@ -4,7 +4,7 @@ import pytest
 
 from app import config
 from app.admin.auth import login_limiter
-from app.rate_limit import ask_limiter
+from app.rate_limit import ask_limiter, feedback_limiter
 from app.services import answer as answer_service
 
 
@@ -22,11 +22,11 @@ def rag_off_by_default(monkeypatch):
 @pytest.fixture(autouse=True)
 def reset_rate_limit():
     """테스트마다 호출 횟수 카운터를 0으로 되돌린다. (앞 테스트의 호출이 뒤 테스트를 막지 않게)"""
-    ask_limiter.reset()
-    login_limiter.reset()
+    for limiter in (ask_limiter, feedback_limiter, login_limiter):
+        limiter.reset()
     yield
-    ask_limiter.reset()
-    login_limiter.reset()
+    for limiter in (ask_limiter, feedback_limiter, login_limiter):
+        limiter.reset()
 
 
 @pytest.fixture(autouse=True)

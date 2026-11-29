@@ -116,7 +116,7 @@ function Stickers({ tucked }: { tucked: boolean }) {
 }
 
 export default function Home() {
-  const { messages, loading, ask, homeVersion, currentId } = useChat();
+  const { messages, loading, ask, rate, homeVersion, currentId } = useChat();
   // 좁은 화면(휴대폰)에서는 입력창 안내 문구를 짧게 해서 한 줄에 들어가게 한다
   const narrow = useMediaQuery("(max-width: 639px)");
   // 휴대폰 키보드가 올라오면 노란 반원·귀퉁이를 숨겨서 입력창이 가려지지 않게 한다
@@ -278,6 +278,7 @@ export default function Home() {
               onContact={(mentor) => setContact({ mentor })}
               onAsk={ask} // 예시 질문 버튼: 입력창에서 보낸 것과 똑같이 바로 보낸다
               askDisabled={loading}
+              onRate={rate} // 답변 아래 좋아요·싫어요
             />
           ))}
           {/* 생각 중: 꾸로록이 눈을 감고, 점 세 개가 통통 튀고, 시간이 지나면 문구가 바뀐다 */}

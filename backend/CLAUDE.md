@@ -16,7 +16,8 @@ backend/
 │  ├─ asklog/            # 질문 기록: /ask 의 질문·답변을 이름 없이 Supabase ask_logs 에 저장 (docs/DATA.md 7장)
 │  │  ├─ config.py       # 환경변수 (ASK_LOG_ENABLED 기본 켜짐, ASK_LOG_RETENTION_DAYS 기본 0 = 자동 삭제 꺼짐)
 │  │  ├─ store.py        # Supabase 쓰기. 키가 없으면 저장을 건너뜀. 테스트는 가짜로 바꿔 끼움
-│  │  └─ recorder.py     # 요청·응답·처리 과정 → 표 한 줄, 답변을 보낸 뒤 백그라운드 저장
+│  │  ├─ recorder.py     # 요청·응답·처리 과정 → 표 한 줄, 답변을 보낸 뒤 백그라운드 저장
+│  │  └─ feedback.py     # 좋아요·싫어요를 그 답변의 기록에 적기 (24시간 안, 선배 이야기·근거 부족 답변만)
 │  └─ mail/              # 멘토 문의 메일 (Supabase + 메일 웹앱). 설계: apps-script/docs/SUPABASE_PLAN.md
 │     ├─ config.py       # 환경변수 (MAIL_ENABLED 등)
 │     ├─ store.py        # Supabase 읽기·쓰기 (REST API, httpx). 테스트는 가짜로 바꿔 끼움
@@ -52,6 +53,7 @@ backend/
 |---|---|---|
 | `GET /health` | - | `{"status": "ok"}` |
 | `POST /ask` | `{question, previous_question?, previous_answer?, seen_source_ids?, safety_notice_shown?, crisis_notice_shown?, more_hint_shown?}` (대화 맥락은 선택이고 따로 저장하지 않음. 질문과 답변은 이름 없이 `ask_logs`에 저장) | `{answer, sources[], has_enough_evidence, …, log_id}` (형식 고정. `log_id` = 질문 기록 번호, 저장하지 않았으면 null) |
+| `POST /ask/feedback` | `{log_id, rating: "up"\|"down", reason?}` (reason 은 `not_relevant`·`too_shallow`·`hard_to_read`·`seems_wrong` 중 하나, 싫어요에만) | 200 `{status: "saved"}` / 404 없는 기록 / 409 평가를 받지 않는 답변(위기·감정·고정 문구·일시 오류) / 410 24시간 지난 기록 / 422 값 오류 / 429 너무 자주 / 502 DB 문제 |
 | `GET /mentors` | - | `Mentor[]` (동의한 멘토만. `email`, `consent` 필드 없음) |
 | `POST /mentors/recommend` | `{question}` | `{recommendations: [{mentor, reason}], is_fallback}` 최대 3명, 연락 가능한 멘토만 |
 | `POST /contact-requests` | `{mentor_id, sender_name, reply_email, subject, message}` | 201 `{status: "delivered", message}` / 404 없는 멘토 / 409 연락 불가 / 422 입력 오류 / (MAIL_ENABLED) 429 너무 자주·503 발송 실패·502 연결 문제 (`detail`에 학생용 문구) |
@@ -87,6 +89,7 @@ pytest                           # 테스트
 - 저장하지 않는 것: IP, `X-Client-Id`, 이름·메일, `previous_*`·`seen_source_ids` 같은 요청 보조 값. 기록 함수에 `Request` 객체를 넘기지 않는다.
 - pipeline 은 처리 과정(`RagAnswer.trace`: 어느 길로 끝났는지, 검색 결과, 단계별 시간, 토큰 수)을 결과에 붙인다. 응답에는 나가지 않는다. 새 분기를 만들면 `trace.route`·`trace.fixed_reply`도 채운다.
 - 학생에게 하는 저장 안내(`rag/intent.py`의 `ABOUT["privacy"]`, `ABOUT["privacy_who"]`)는 실제 동작과 같아야 한다. 저장 방식을 바꾸면 문구와 `tests/test_intent.py`를 같이 고친다.
+- 좋아요·싫어요(`POST /ask/feedback`, `asklog/feedback.py`)는 새 줄을 만들지 않고 그 답변의 줄에 `rating`·`rating_reason`·`rated_at`을 적는다. 다시 보내면 덮어쓴다 (화면은 한 번 누르면 고정). 이유는 고르는 값만 받고 자유 입력은 받지 않는다. 호출 횟수 제한은 `/ask`와 같은 방식이되 카운터가 따로다 (`rate_limit.limit_feedback`, 수치는 `config.py`의 `FEEDBACK_LIMIT_*`).
 - 테스트는 `tests/conftest.py`가 Supabase 키를 지워서 진짜 표에 쓰지 않는다. 기록 테스트(`test_ask_log.py`)는 가짜 저장소를 끼우고, 지어낸 질문만 쓴다.
 
 ## 규칙

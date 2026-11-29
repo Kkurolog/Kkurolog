@@ -8,6 +8,7 @@ API에서 주고받는 데이터의 "모양"을 정의하는 파일.
 """
 
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -238,6 +239,36 @@ class AskResponse(BaseModel):
     # [추가] 이 질문·답변을 저장한 기록의 번호 (ask_logs.id). 좋아요/싫어요를 보낼 때 이 번호를 쓴다.
     # 저장하지 않았으면(기록 꺼짐, Supabase 키 없음) null → 화면은 평가 버튼을 보이지 않는다
     log_id: str | None = Field(None, description="질문 기록 번호. 저장하지 않았으면 null")
+
+
+# ---------------------------------------------------------------------------
+# 답변 평가 (좋아요·싫어요)
+# ---------------------------------------------------------------------------
+FeedbackRating = Literal["up", "down"]
+
+# 싫어요의 이유. 고르는 값만 받는다 (자유 입력 없음). 화면 문구는 frontend/src/lib/api.ts 의 FEEDBACK_REASONS
+#   not_relevant: 질문과 안 맞아요 / too_shallow: 내용이 부족해요 / hard_to_read: 이해하기 어려워요 / seems_wrong: 틀린 것 같아요
+FeedbackReason = Literal["not_relevant", "too_shallow", "hard_to_read", "seems_wrong"]
+
+
+class FeedbackRequest(BaseModel):
+    """답변 아래 좋아요·싫어요. 누가 눌렀는지는 받지 않는다 (기록 번호만)."""
+
+    log_id: UUID = Field(..., description="평가할 답변의 기록 번호 (/ask 응답의 log_id)")
+    rating: FeedbackRating = Field(..., description="up = 좋아요, down = 싫어요")
+    reason: FeedbackReason | None = Field(None, description="싫어요의 이유 (선택). 좋아요에는 보낼 수 없다")
+
+    @model_validator(mode="after")
+    def _reason_only_for_down(self) -> "FeedbackRequest":
+        if self.rating == "up" and self.reason is not None:
+            raise ValueError("이유는 싫어요(down)일 때만 보낼 수 있어요")
+        return self
+
+
+class FeedbackResponse(BaseModel):
+    """평가 저장 결과."""
+
+    status: Literal["saved"] = Field(..., description="저장했으면 saved")
 
 
 # ---------------------------------------------------------------------------

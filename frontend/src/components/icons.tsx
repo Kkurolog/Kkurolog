@@ -198,3 +198,23 @@ export function UploadIcon({ className }: IconProps) {
     </Svg>
   );
 }
+
+// 답변이 도움이 됐어요 (엄지 위)
+export function ThumbUpIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M7 10v11" />
+      <path d="M14.5 5.9 13.6 10h5.6a2 2 0 0 1 1.9 2.6l-2.2 7A2 2 0 0 1 17 21H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h2.3a2 2 0 0 0 1.8-1.1L12 3a2.9 2.9 0 0 1 2.5 2.9z" />
+    </Svg>
+  );
+}
+
+// 답변이 아쉬워요 (엄지 아래)
+export function ThumbDownIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M17 14V3" />
+      <path d="M9.5 18.1l.9-4.1H4.8a2 2 0 0 1-1.9-2.6l2.2-7A2 2 0 0 1 7 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-2.3a2 2 0 0 0-1.8 1.1L12 21a2.9 2.9 0 0 1-2.5-2.9z" />
+    </Svg>
+  );
+}

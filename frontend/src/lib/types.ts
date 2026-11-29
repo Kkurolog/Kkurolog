@@ -1,6 +1,14 @@
 // 채팅 화면에서 쓰는 메시지·대화 타입을 한 곳에 모아둔 파일.
 // 대화 기록은 이 모양 그대로 브라우저(localStorage)에 저장한다 (lib/useChat.ts).
-import type { AboutAspect, MentorRecommendation, Source, StructuredAnswer } from "./api";
+import type {
+  AboutAspect,
+  AnswerType,
+  FeedbackRating,
+  FeedbackReason,
+  MentorRecommendation,
+  Source,
+  StructuredAnswer,
+} from "./api";
 
 // 학생이 보낸 질문
 export type UserMessage = {
@@ -30,6 +38,12 @@ export type AssistantMessage = {
   temporaryError?: boolean; // 서버 쪽 문제로 답하지 못했는지 (근거 부족과 구분해서 안내한다)
   mentors: MentorRecommendation[]; // 관련 경험을 가진 추천 멘토 (0~3명)
   isError?: boolean; // backend 호출이 실패했는지
+  // ---- 답변 평가 (좋아요·싫어요). components/AnswerFeedback.tsx 가 그린다 ----
+  answerType?: AnswerType; // 답변 종류. 선배 이야기(answer)와 근거 부족(no_evidence)에만 평가 버튼을 보여 준다
+  logId?: string | null; // backend 가 이 답변을 저장한 기록의 번호. 없으면(저장 안 함·예전 대화) 평가 버튼을 보이지 않는다
+  rating?: FeedbackRating | null; // 학생이 누른 평가. 한 번 누르면 바꿀 수 없다
+  ratingReason?: FeedbackReason | null; // 싫어요의 이유 (고르지 않았으면 없음)
+  ratingFailed?: boolean; // 평가를 저장하지 못했는지 (버튼 대신 짧은 안내만 보여 준다)
 };
 
 export type ChatMessage = UserMessage | AssistantMessage;

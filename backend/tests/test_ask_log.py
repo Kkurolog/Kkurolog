@@ -396,7 +396,7 @@ class FakeHttp:
         self.calls: list[dict] = []
         self.status, self.body = status, body
 
-    def request(self, method, url, json=None, headers=None):
+    def request(self, method, url, params=None, json=None, headers=None):
         self.calls.append({"method": method, "url": url, "json": json, "headers": headers})
         return SimpleNamespace(status_code=self.status, content=self.body, json=self._parsed)
 
