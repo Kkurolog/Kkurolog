@@ -13,7 +13,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class AskRequest(BaseModel):
-    """학생이 보내는 질문."""
+    """
+    학생이 보내는 질문.
+
+    저장: question 과 그 답변은 이름 없이 ask_logs 에 저장한다 (app/asklog, 서비스 품질을 높이는 데에만 쓴다).
+    그 밖의 값(previous_*, seen_source_ids, *_shown)은 이번 답을 만드는 데만 쓰고 따로 저장하지 않는다.
+    IP·브라우저 익명 ID·이름·메일도 저장하지 않는다.
+    """
 
     question: str = Field(
         ...,
@@ -23,9 +29,9 @@ class AskRequest(BaseModel):
         examples=["대학을 바로 가지 않고 취업한 선배들은 왜 그렇게 선택했어?"],
     )
     # [추가] 같은 대화에서 바로 앞에 한 질문. "더 자세히 알려줘" 같은 이어지는 질문을 이해하는 데만 쓴다.
-    # 서버에 저장하지 않는다. 안 보내도 된다 (그러면 질문을 따로따로 이해한다)
+    # 이 값은 따로 저장하지 않는다 (그 질문을 보냈을 때 이미 한 줄로 기록됐다). 안 보내도 된다 (그러면 질문을 따로따로 이해한다)
     previous_question: str | None = Field(None, max_length=1000, description="바로 앞 질문 (없으면 null)")
-    # [추가] 그 앞 질문에 꾸로록이 한 답(글). 이어지는 질문에 같은 답을 되풀이하지 않게 하는 데만 쓴다. 저장하지 않는다
+    # [추가] 그 앞 질문에 꾸로록이 한 답(글). 이어지는 질문에 같은 답을 되풀이하지 않게 하는 데만 쓴다. 이 값은 따로 저장하지 않는다
     previous_answer: str | None = Field(None, max_length=6000, description="바로 앞 답변 (없으면 null)")
     # [추가] 이 대화에서 이미 본 글 번호(Source.interview_id). "다른 선배 얘기도 들려줘"일 때 그 글을 빼고 찾는다. 저장하지 않는다
     seen_source_ids: list[Annotated[str, Field(max_length=40)]] = Field(
@@ -107,8 +113,10 @@ Intent = Literal["greeting", "about_service", "career_question", "mentor_request
 
 # about_service 안에서 무엇을 묻는지 (app/rag/intent.py 의 AboutAspect 와 같아야 한다)
 #   what: 뭘 할 수 있어 / why: 왜 만들었어 / who: 누가 만들었어
-#   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼
-AboutAspect = Literal["what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy"]
+#   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼 / privacy_who: 내 질문 누가 봐
+AboutAspect = Literal[
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+]
 
 
 class AnswerCard(BaseModel):
@@ -204,7 +212,11 @@ class AskResponse(BaseModel):
         ),
     )
     user_context: str | None = Field(
-        None, description="학생이 질문에서 스스로 밝힌 상황 요약 (예: '18세, 창업 준비 중'). 없으면 null. 저장하지 않는다"
+        None,
+        description=(
+            "학생이 질문에서 스스로 밝힌 상황 요약 (예: '18세, 창업 준비 중'). 없으면 null. "
+            "질문 기록(ask_logs)에 질문과 함께 저장한다"
+        ),
     )
     about_aspect: AboutAspect | None = Field(
         None,
@@ -223,6 +235,9 @@ class AskResponse(BaseModel):
             "answer 글에는 강조 기호를 넣지 않는다"
         ),
     )
+    # [추가] 이 질문·답변을 저장한 기록의 번호 (ask_logs.id). 좋아요/싫어요를 보낼 때 이 번호를 쓴다.
+    # 저장하지 않았으면(기록 꺼짐, Supabase 키 없음) null → 화면은 평가 버튼을 보이지 않는다
+    log_id: str | None = Field(None, description="질문 기록 번호. 저장하지 않았으면 null")
 
 
 # ---------------------------------------------------------------------------

@@ -38,3 +38,17 @@ def mail_disabled_by_default(monkeypatch):
     for name in ("MAIL_ENABLED", "SUPABASE_URL", "SUPABASE_KEY", "APPS_SCRIPT_URL", "APPS_SCRIPT_API_KEY",
                  "MAIL_WEBHOOK_SECRET", "ADMIN_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def ask_log_defaults(monkeypatch):
+    """
+    질문 기록(app/asklog)도 내 .env 와 상관없이 기본값으로 시작한다.
+    위에서 SUPABASE_URL·KEY 를 지웠으므로 테스트의 질문이 진짜 ask_logs 표에 들어가는 일은 없다.
+    기록을 확인하는 테스트(test_ask_log.py)는 가짜 저장소를 끼운다.
+    """
+    from app.asklog import recorder
+
+    for name in ("ASK_LOG_ENABLED", "ASK_LOG_RETENTION_DAYS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(recorder, "_last_purge_day", "")

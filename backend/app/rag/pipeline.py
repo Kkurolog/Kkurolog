@@ -15,10 +15,15 @@ RAG 본체: 질문 하나 → RagAnswer.
 오류 처리: 임베딩·검색·Claude 호출 중 어디서든 실패하면(429, 네트워크, 시간 초과, 이상한 응답 등)
   500 오류 대신 no_evidence + 안내 문구(TEMPORARY_ERROR_MESSAGE)로 답하고 failed=True 로 표시한다.
   → 프론트는 고칠 필요 없이 '멘토 찾아보기'로 이어진다. 원인은 서버 로그에 남긴다.
+
+기록: answer() 는 결과에 처리 과정(RagAnswer.trace: 어느 길로 끝났는지, 검색 결과, 단계별 시간, 토큰 수)을 붙인다.
+  학생에게 가는 응답에는 나가지 않고, 질문 기록(ask_logs, app/asklog/)과 성능 측정에만 쓴다.
 """
 
 import logging
 import re
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from app.rag.cards import (
@@ -57,7 +62,7 @@ from app.rag.messages import (
     TEMPORARY_ERROR_MESSAGE,
     looks_like_crisis,  # 위기 신호 판정은 app/services/answer.py 의 함수 하나만 쓴다
 )
-from app.rag.models import Chunk, RagAnswer, RagSource, ScoredChunk
+from app.rag.models import AnswerTrace, Chunk, RagAnswer, RagSource, ScoredChunk
 from app.rag.store import PUBLIC_VISIBILITY, VectorStore
 
 logger = logging.getLogger("uvicorn.error")
@@ -106,6 +111,12 @@ def to_source(chunk: Chunk) -> RagSource:
 MAX_MENTOR_TARGETS = 4  # 멘토 요청에서 참고할 앞 답변의 글 수 (카드 최대 4장)
 EXCLUDE_SEARCH_FACTOR = 4  # 이미 본 글을 뺄 때는 이만큼 더 넉넉히 찾는다
 
+# 질문 기록에 함께 남기는 설정값 (나중에 "이 답은 어떤 설정에서 나왔나"를 알 수 있게)
+TRACED_SETTINGS = (
+    "top_k", "max_posts", "similarity_floor", "neighbor_window", "tag_reserved_posts", "tag_top_k",
+    "tag_similarity_floor", "embedding_model", "claude_model", "claude_effort", "intent_model",
+)
+
 
 @dataclass
 class Retrieval:
@@ -114,6 +125,44 @@ class Retrieval:
     hits: list[ScoredChunk] = field(default_factory=list)  # 유사도 높은 순, chunk 중복 없음
     # 질문이 찾는 경로·분야 태그가 있는 선배의 글 (태그 검색을 하지 않았으면 비어 있다)
     tagged_sources: set[str] = field(default_factory=set)
+
+
+@contextmanager
+def timed(trace: AnswerTrace, step: str):
+    """이 안에서 걸린 시간(ms)을 trace.timings[step] 에 더한다."""
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        trace.timings[step] = trace.timings.get(step, 0) + round((time.perf_counter() - started) * 1000)
+
+
+def retrieval_record(found: Retrieval, docs: list[ContextDoc], intent: IntentResult | None, excluded_seen: bool) -> dict:
+    """검색 결과를 질문 기록용으로 줄인다: 답변 모델에게 전달된 글 번호·점수·별명만 (원문·실명은 넣지 않는다)."""
+    best: dict[str, float] = {}
+    nicknames: dict[str, list[str]] = {}
+    for h in found.hits:
+        sid = h.chunk.source_id
+        best[sid] = max(best.get(sid, 0.0), h.score)
+        if h.chunk.nickname and h.chunk.nickname not in nicknames.setdefault(sid, []):
+            nicknames[sid].append(h.chunk.nickname)
+    return {
+        "hits": len(found.hits),
+        "top_score": round(found.hits[0].score, 3) if found.hits else None,
+        "posts": [
+            {
+                "source_id": d.source_id,
+                "score": round(best.get(d.source_id, 0.0), 3),
+                "tagged": d.source_id in found.tagged_sources,
+                "nicknames": nicknames.get(d.source_id, []),
+            }
+            for d in docs
+        ],
+        "tag_search": bool(found.tagged_sources),
+        "career_paths": list(intent.career_paths) if intent else [],
+        "career_fields": list(intent.career_fields) if intent else [],
+        "excluded_seen": excluded_seen,
+    }
 
 
 def pick_posts(
@@ -294,10 +343,42 @@ class RagPipeline:
         more_hint_shown: 이 대화에서 "다른 선배 이야기도 더 있어요"를 이미 보여 줬는지. 대화당 한 번만 붙인다.
         previous_source_ids: 바로 앞 답변에 쓴 글 번호 (화면에 보인 순서). 멘토 요청에서 '그 선배와 비슷한 멘토'를 고르는 데 쓴다.
         """
+        # 처리 과정을 trace 에 적어 결과에 붙인다 (질문 기록용. 응답에는 나가지 않는다)
+        trace = AnswerTrace(settings={name: getattr(self.settings, name) for name in TRACED_SETTINGS})
+        with timed(trace, "total"):
+            result = self._answer(
+                trace,
+                question,
+                previous_question,
+                previous_answer,
+                seen_source_ids,
+                safety_notice_shown,
+                crisis_notice_shown,
+                more_hint_shown,
+                previous_source_ids,
+            )
+        result.trace = trace
+        return result
+
+    def _answer(
+        self,
+        trace: AnswerTrace,
+        question: str,
+        previous_question: str | None,
+        previous_answer: str | None,
+        seen_source_ids: list[str] | None,
+        safety_notice_shown: bool,
+        crisis_notice_shown: bool,
+        more_hint_shown: bool,
+        previous_source_ids: list[str] | None,
+    ) -> RagAnswer:
+        """answer() 의 본체. trace 에는 '어느 길로 끝났는지'와 검색·시간·토큰을 적는다."""
         meta: dict = {}
 
-        def safety() -> RagAnswer:
+        def safety(route: str) -> RagAnswer:
             # 위기 안내는 항상 고정 문구다 (모델이 쓰지 않는다). 전체 문구를 이미 보여 줬을 때만 번호만 짧게 다시 준다
+            trace.route, trace.emotional_state = route, "T0"
+            trace.fixed_reply = "safety_short" if crisis_notice_shown else "safety"
             return RagAnswer(
                 answer_type="safety",
                 answer=safety_message(crisis_notice_shown),
@@ -311,32 +392,40 @@ class RagPipeline:
 
         def no_evidence() -> RagAnswer:
             # 방금 답을 받고 이어서 물은 학생에게는 "자료가 없어요"가 아니라 "여기까지예요"로 안내한다
+            trace.fixed_reply = "no_more" if is_follow_up else "no_evidence"
             if is_follow_up:
                 return RagAnswer(answer_type="no_evidence", answer=NO_MORE_MESSAGE, no_more=True, **meta)
             return RagAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_MESSAGE, **meta)
 
         # T0 (급박한 위기): 정규식에 걸리면 모델을 부르지 않고 바로 안내한다 (모델이 실패해도 작동해야 한다)
         if looks_like_crisis(question):
-            return safety()
+            return safety("crisis_regex")
 
         # 감정 안내의 버튼을 누른 경우 (app/rag/intent.py 의 BTN_*)
         pressed = question.strip()
         if pressed in LISTEN_BUTTONS:  # 한 번 적어 달라고만 한다. 적어 준 말은 다시 단계 판정을 거친다
+            trace.route, trace.fixed_reply = "listen_button", "listen"
             return RagAnswer(answer_type="off_topic", answer=LISTEN_MESSAGE)
         if pressed in BUTTON_QUESTIONS:  # "선배들 이야기 들어볼래요" → 정해 둔 질문으로 찾는다
             question, previous_question, previous_answer = BUTTON_QUESTIONS[pressed], None, None
 
-        intent = self.analyze_intent(question, previous_question)
+        with timed(trace, "intent"):
+            intent = self.analyze_intent(question, previous_question)
+        if intent is not None and intent.usage is not None:
+            trace.usage["intent"] = intent.usage
         if intent is None and self.intent_analyzer is not None and has_emotion_word(question):
             # 분석이 실패했는데 감정 낱말이 있다 → 안전한 쪽(T1: 어른 연결 권유)으로 답한다
             intent = IntentResult(intent="unclear", emotional_state="T1")
         meta = {"intent": intent.intent, "user_context": intent.user_context} if intent else {}
+        if intent is not None:
+            trace.emotional_state = intent.emotional_state
         if intent is not None and intent.safety_concern:
             # 정규식이 놓친 돌려 말한 위기 표현("요즘 다 그만두고 싶어")도 T0 → 다른 어떤 문구보다 먼저 본다
-            return safety()
+            return safety("crisis_intent")
         # T1·T2·T3·T5: 감정을 받아 주는 고정 문구 (검색·큰 모델 호출 없음). T4 는 아래에서 선배 이야기로 답한다
         emotional = emotional_reply_for(intent, safety_notice_shown) if intent is not None else None
         if emotional is not None:
+            trace.route, trace.fixed_reply = "emotional", intent.emotional_state
             return RagAnswer(
                 answer_type="off_topic",
                 answer=emotional.text,
@@ -348,13 +437,19 @@ class RagPipeline:
         if intent is not None and intent.standalone_question:
             question = intent.standalone_question  # 이어지는 질문은 앞 질문과 합쳐 고쳐 쓴 것으로 찾고 답한다
             is_follow_up = True
+            trace.is_follow_up, trace.standalone_question = True, question
         # 멘토·프로필·연락할 선배를 찾는 말: 인터뷰 검색·답변 모델을 건너뛰고 멘토 카드를 보여 준다
         if intent is not None and intent.intent == "mentor_request":
-            return self.mentor_answer(intent, question, previous_source_ids or [], meta)
+            result = self.mentor_answer(intent, question, previous_source_ids or [], meta)
+            trace.route = "mentor"
+            trace.fixed_reply = "mentor_pointed" if result.answer == MENTOR_POINTED_MESSAGE else "mentor"
+            return result
         # 인사·서비스 소개·잡담·막연한 고민은 고정 문구로 끝낸다 (검색·큰 모델 호출 없음)
         if intent is not None:
             fixed = fixed_reply_for(intent)
             if fixed is not None:
+                trace.route = "fixed"
+                trace.fixed_reply = f"about:{fixed.about_aspect}" if fixed.about_aspect else intent.intent
                 return RagAnswer(
                     answer_type="off_topic",
                     answer=fixed.text,
@@ -369,24 +464,33 @@ class RagPipeline:
         try:
             # '다른 선배'를 찾는 말이면 이미 보여 준 글은 빼고 찾는다 ("더 자세히"는 같은 글을 다시 써야 하므로 빼지 않는다)
             wants_other = bool(is_follow_up and intent and intent.wants_other and seen)
-            found = self.retrieve(question, intent, exclude_sources=seen if wants_other else None)
+            with timed(trace, "retrieve"):  # 질문 임베딩 + 검색
+                found = self.retrieve(question, intent, exclude_sources=seen if wants_other else None)
             if not found.hits and (wants_other or not self.settings.classify_when_no_hits):
+                trace.retrieval = retrieval_record(found, [], intent, wants_other)
                 return no_evidence()
-            docs = self.build_context(found)
-            if intent is None:
-                output = self.generator.generate(question, docs)
-            elif is_follow_up and previous_answer:
-                output = self.generator.generate(question, docs, intent=intent, previous_answer=previous_answer)
-            else:
-                output = self.generator.generate(question, docs, intent=intent)
+            with timed(trace, "context"):  # 검색된 조각의 앞뒤 조각 붙이기
+                docs = self.build_context(found)
+            trace.retrieval = retrieval_record(found, docs, intent, wants_other)
+            with timed(trace, "generate"):  # 답변 모델
+                if intent is None:
+                    output = self.generator.generate(question, docs)
+                elif is_follow_up and previous_answer:
+                    output = self.generator.generate(question, docs, intent=intent, previous_answer=previous_answer)
+                else:
+                    output = self.generator.generate(question, docs, intent=intent)
+            if output.usage is not None:
+                trace.usage["answer"] = output.usage
         except Exception:
             # 학생에게는 안내 문구만, 원인(전체 오류 내용)은 서버 로그에
             logger.exception("RAG 답변 실패 → 임시 안내로 대신 답함")
+            trace.route, trace.fixed_reply = "error", "temporary_error"
             return RagAnswer(answer_type="no_evidence", answer=TEMPORARY_ERROR_MESSAGE, failed=True, **meta)
 
         if output.answer_type == "safety":
-            return safety()
+            return safety("crisis_generator")
         if output.answer_type == "off_topic":
+            trace.fixed_reply = "off_topic"
             return RagAnswer(answer_type="off_topic", answer=OFF_TOPIC_MESSAGE, **meta)
         if output.answer_type == "no_evidence" or not docs:
             return no_evidence()
@@ -427,6 +531,7 @@ class RagPipeline:
         indirect = output.topic_match == "indirect"
         # 전체 출처 = 카드(또는 정리형 문단)의 출처를 순서대로 모은 것 (같은 chunk 는 한 번만)
         all_sources = {s.chunk_id: s for s in used}
+        trace.used_chunk_ids = list(all_sources)
         return RagAnswer(
             answer_type="answer",
             answer="\n\n".join(filter(None, [preface, compose_text(structured)])),

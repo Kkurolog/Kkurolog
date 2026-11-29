@@ -80,11 +80,14 @@ export type AskResponse = {
   preface?: string | null;
   intent?: Intent | null; // [추가] 학생의 말을 어떻게 이해했는지. 분석하지 않았으면 null
   user_context?: string | null; // [추가] 학생이 질문에서 스스로 밝힌 상황 (예: "18세, 창업 준비 중"). 없으면 null
-  // [추가] 꾸로록 자신에 대한 질문(왜·누가 만들었는지, 자료, 신뢰, 질문 저장)에 고정 문구로 답했을 때 어느 측면인지.
+  // [추가] 꾸로록 자신에 대한 질문(왜·누가 만들었는지, 자료, 신뢰, 질문 저장, 누가 보는지)에 고정 문구로 답했을 때 어느 측면인지.
   // 선배 글이 아니라 꾸로록의 설명이라 sources 는 비어 있다. answer 끝에 "꾸로록이 직접 알려드리는 내용이에요."가 붙는다
   about_aspect?: AboutAspect | null;
   follow_ups?: string[]; // [추가] 다음에 물어볼 예시 질문 (about_service 일 때 2개). answer 글에도 들어 있다
   emphasis?: string | null; // [추가] answer 안에서 굵게 강조할 문장 (글자 그대로 answer 에 들어 있다). 없으면 null
+  // [추가] 이 질문·답변을 backend 가 저장한 기록의 번호. 좋아요/싫어요를 보낼 때 쓴다.
+  // 저장하지 않았으면(기록 꺼짐 등) null → 평가 버튼을 보이지 않는다
+  log_id?: string | null;
 };
 
 // [추가] backend/app/schemas.py 의 AboutAspect 와 같다
@@ -100,7 +103,8 @@ export type AboutAspect =
   | "who"
   | "data"
   | "trust"
-  | "privacy";
+  | "privacy" // 질문이 저장되는지
+  | "privacy_who"; // 질문을 누가 보는지 (직접 물었을 때만)
 
 // [추가] 1차 의도 분석 결과 (backend/app/schemas.py 의 Intent 와 같다)
 // greeting·about_service·smalltalk·unclear 는 backend 가 고정 안내 문구로 답한다 (answer_type 은 off_topic)
@@ -130,7 +134,8 @@ function getClientId(): string | null {
 // 이 시간이 지나면 기다리기를 그만두고 안내 문구를 보여준다 (화면이 끝없이 '찾는 중'으로 남지 않게)
 const ASK_TIMEOUT_MS = 180_000;
 
-// 질문과 함께 보내는 '이 대화의 맥락'. 모두 선택이고, backend 는 저장하지 않는다.
+// 질문과 함께 보내는 '이 대화의 맥락'. 모두 선택이고, 이번 답을 만드는 데만 쓴다 (backend 가 이 값들을 따로 저장하지 않는다).
+// 질문과 답변 자체는 backend 가 이름 없이 저장한다 (서비스 품질을 높이는 용도. backend/app/asklog).
 export type AskContext = {
   previousQuestion?: string | null; // 바로 앞 질문 ("더 자세히 알려줘" 같은 이어지는 질문을 이해하게)
   previousAnswer?: string | null; // 그 질문에 꾸로록이 한 답 (같은 답을 되풀이하지 않게)

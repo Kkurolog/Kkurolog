@@ -132,3 +132,46 @@ sources (글) 1 ──< chunks (조각) >── 1 people (인물)
 - 공개 등급 기본값은 L1. 졸업생 말만 조각이 되고, 인터뷰어·그 밖의 사람의 말은 조각이 되지 않는다.
 - 태그 규칙은 스크립트와 같다 (TAGS.md, 기타면 상세 칸 필수, 인물 경로 태그 1개 이상, 조각 주제 1~2개).
 - 공개한 뒤 고칠 일이 있으면 지금은 Supabase에서 직접 고친다.
+
+## 7. 학생 질문 기록 (`ask_logs`)
+
+학생이 무엇을 물었고 꾸로록이 어떻게 답했는지 **이름 없이** 남긴다. 어디서 답을 못 했는지 보고 검색·데이터·지시문을 고치기 위한 것이다 (서비스 품질 용도. AI 모델 학습에 쓰지 않는다).
+코드: `backend/app/asklog/`, 테이블: [`supabase/migrations/0005_ask_logs.sql`](../supabase/migrations/0005_ask_logs.sql), 결정: DECISIONS.md 2026-11-29.
+
+- `/ask`가 답변을 돌려준 **뒤에** 한 줄을 저장한다 (질문 1개 = 1줄). 저장이 실패해도 답변은 나간다.
+- 위기 정규식, 인사, demo 답변, 고정 문구, 검색 답변, 일시 오류가 모두 기록된다. 횟수 제한(429)으로 막힌 요청은 답변이 없어 기록하지 않는다.
+- `scripts/eval_ask.py`(성능 측정)는 `/ask`를 거치지 않아 기록에 섞이지 않는다.
+
+| 묶음 | 칸 | 설명 |
+|---|---|---|
+| 기본 | `id`, `created_at` | 기록 번호(`/ask` 응답의 `log_id`), 시각 |
+| 질문 | `question`, `is_follow_up`, `standalone_question` | 질문 글, 이어지는 질문인지, 혼자서도 뜻이 통하게 고쳐 쓴 질문 |
+| 답변 종류 | `answer_type`, `route` | `answer / no_evidence / off_topic / safety`, 어느 길로 끝났는지 (`crisis_regex`, `crisis_intent`, `crisis_generator`, `emotional`, `listen_button`, `fixed`, `mentor`, `search`, `error`, `demo`) |
+| 분석 | `intent`, `about_aspect`, `question_type`, `answer_format`, `emotional_state`, `user_context` | 의도, 질문 유형, 답의 모양, 감정 단계(T0~T5), 학생이 스스로 밝힌 상황 요약 |
+| 표시 | `topic_indirect`, `temporary_error`, `no_more`, `sensitive` | 주제를 직접 다루지 못함, 일시 오류, 더 전할 이야기 없음, 민감 기록 |
+| 답변 글 | `answer`, `fixed_reply` | 모델이 쓴 답변은 글을, 고정 문구는 **종류만** (예: `safety`, `T1`, `greeting`, `about:privacy`, `no_evidence`) |
+| 검색 | `retrieval`, `used_source_ids`, `used_chunk_ids` | 전달된 글 번호·점수·별명, 태그 검색 여부와 뽑힌 태그 / 답변에 실제로 쓴 글·조각 번호 |
+| 시간·비용 | `total_ms`, `timings`, `answer_model`, `intent_model`, `input_tokens`, `output_tokens`, `usage` | 전체·단계별 시간(ms), 모델 이름, 토큰 수 |
+| 설정 | `settings` | 그때의 top_k, max_posts, 유사도 하한, 태그 자리 수, 모델 |
+| 평가 | `rating`, `rating_reason`, `rated_at` | 좋아요/싫어요 (다음 단계에서 채운다) |
+
+**민감 기록 (`sensitive = true`)**: 위기 안내(T0) 또는 감정을 받아 주는 답변(T1·T2·T3, "조금 더 이야기할래요" 버튼)이 나간 줄. 저장은 똑같이 하고, 관리자 화면이 목록에서 글을 가려 보여 주는 데 쓴다. T4(감정 낱말이 붙은 진로 고민 → 선배 이야기로 답함)와 T5("상담도 해 줘?")는 민감이 아니다.
+
+**저장하지 않는 것**: IP, 브라우저 익명 ID(`X-Client-Id`), 이름·메일, 요청에 딸려 오는 앞 질문·앞 답변(`previous_*`)과 이미 본 글 번호. 대화를 묶는 번호도 없어 한 학생의 질문들을 이어 볼 수 없다. 조각 원문·글 제목·실명도 넣지 않는다 (글 번호와 별명만).
+
+**주의**
+- 학생 질문 글은 이 표에만 둔다. 서버 로그(Render Logs), 테스트 파일, 문서, PR 설명에 실제 학생 질문을 옮기지 않는다.
+- 질문 글 속 전화번호·메일은 가리지 않고 그대로 저장한다. 화면에서 "이름이나 연락처는 적지 않는 게 좋아요"라고 안내한다.
+- 로컬 개발에서 운영 Supabase 키로 한 질문도 같은 표에 쌓인다 (`route`가 `demo`이면 RAG를 끈 채 한 질문). 섞이기 싫으면 로컬 `.env`에 `ASK_LOG_ENABLED=false`.
+
+**환경변수** (backend)
+
+| 이름 | 기본 | 뜻 |
+|---|---|---|
+| `ASK_LOG_ENABLED` | `true` | `false`면 저장하지 않는다 (`log_id`는 null) |
+| `ASK_LOG_RETENTION_DAYS` | `0` (꺼짐) | 숫자를 넣으면 그 일수보다 오래된 기록을 하루에 한 번 지운다. 지금은 쓰지 않는다 |
+| `SUPABASE_URL`, `SUPABASE_KEY` | - | 없으면 오류 없이 저장만 건너뛴다 |
+
+오래된 기록을 직접 지우려면: `cd scripts && python run_sql.py --query "select public.purge_ask_logs(180)"` (180일보다 오래된 기록 삭제, 지운 개수가 나온다).
+
+**보안**: RLS를 켜고 정책 없음, service_role만 접근 (다른 표와 같다). 읽는 것은 관리자 로그인을 통과한 요청에서만 한다.

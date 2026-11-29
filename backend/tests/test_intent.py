@@ -219,7 +219,51 @@ def test_demo_greeting_with_question_is_not_intro():
 
 # ---- 꾸로록 자신에 대한 질문 (about_service 의 세부 측면): 고정 문구, 검색·LLM 없음 ----
 
-ASPECTS = ["what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy"]
+ASPECTS = [
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+]
+
+
+def test_every_aspect_is_known_to_schema_api_and_classifier():
+    """측면을 추가하면 응답 형식(schemas.AboutAspect)·분류 모델의 선택지(INTENT_SCHEMA)에도 있어야 한다."""
+    from typing import get_args
+
+    from app import schemas
+    from app.rag import intent as intent_module
+
+    assert sorted(get_args(schemas.AboutAspect)) == sorted(ASPECTS)
+    assert sorted(get_args(intent_module.AboutAspect)) == sorted(ASPECTS)
+    assert sorted(intent_module.INTENT_SCHEMA["properties"]["about_aspect"]["anyOf"][0]["enum"]) == sorted(ASPECTS)
+
+
+# ---- 질문 저장에 대한 안내 (실제 동작과 같아야 한다: 질문·답변을 이름 없이 저장, 운영팀이 볼 수 있음) ----
+
+
+def test_privacy_text_says_questions_are_stored_without_names():
+    text = about_message("privacy")
+    assert "이름 없이 저장" in text and "답변 품질을 높이는 데에만" in text
+    assert "누가 물었는지는 알 수 없어요" in text
+    # 예전 문구(저장하지 않는다, 아무도 못 본다)가 남아 있으면 안 된다
+    assert not [w for w in ["저장하지 않", "쌓지 않", "볼 수 없", "선생님"] if w in text]
+    # 평소 안내에는 누가 보는지를 적지 않는다 (직접 물었을 때만 privacy_who 로 답한다)
+    assert "운영팀" not in text
+    # AI 모델을 학습시키는 것이 아니므로 그렇게 읽히는 말을 쓰지 않는다
+    assert "학습" not in text and "모델 성능" not in text
+
+
+def test_who_sees_answer_is_honest():
+    text = about_message("privacy_who")
+    assert "운영팀이 확인할 수 있어요" in text  # 사실대로 답한다
+    assert not [w for w in ["아무도", "볼 수 없", "보지 않", "선생님"] if w in text]  # "아무도 안 본다"고 답하지 않는다
+    # 지켜보는 사람이 있다고 읽히면 안 된다: 급하면 어른에게 가라는 안내가 함께 나간다
+    assert "실시간으로 지켜보는 건 아니에요" in text and "믿을 수 있는 어른" in text
+
+
+def test_who_sees_question_gets_its_own_reply_through_the_pipeline():
+    p, gen, _ = pipeline_with(IntentResult(intent="about_service", about_aspect="privacy_who"))
+    res = to_ask_response(p.answer("이거 누가 봐?"))
+    assert gen.calls == [] and res.about_aspect == "privacy_who"
+    assert "운영팀이 확인할 수 있어요" in res.answer and "볼 수 없" not in res.answer
 
 
 def test_about_has_every_aspect_with_two_follow_ups():

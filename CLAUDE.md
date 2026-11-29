@@ -34,6 +34,7 @@ cd frontend && npm run dev
 - 처음 개발하는 팀원도 읽을 수 있게 변경 내용을 쉽게 설명한다.
 - 중요한 결정이 생기면 `docs/DECISIONS.md`에 한 줄 추가를 제안한다.
 - API 키, 인터뷰 원문, 개인정보는 커밋하지 않는다 (`.env`, `data/` 폴더 전체가 .gitignore에 있다).
+- 학생의 질문과 답변은 이름 없이 Supabase `ask_logs`에 저장하고 서비스 품질을 높이는 데에만 쓴다 (`backend/app/asklog/`, `docs/DATA.md` 7장). 실제 학생 질문 글은 DB에만 둔다. 서버 로그·테스트 파일·문서·PR 설명에 옮기지 않는다. IP·이름·메일처럼 누구인지 알 수 있는 정보는 기록에 넣지 않는다.
 - API 요청·응답 형식을 바꾸면 `backend/app/schemas.py`와 `frontend/src/lib/api.ts`를 함께 바꾼다.
 - 멘토 이메일 등 연락처는 어떤 API 응답에도 넣지 않는다. 참여 동의(`consent`)가 false인 멘토는 어디에도 노출하지 않는다.
 - backend를 바꾸면 `cd backend && pytest`, frontend를 바꾸면 `npm run lint && npm run build`로 확인한다.

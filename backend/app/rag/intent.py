@@ -15,7 +15,7 @@
 
 갈래별 답변 (pipeline.py 가 고른다)
   greeting / about_service / smalltalk / unclear → 아래 고정 문구 (LLM 이 쓰지 않는다)
-  about_service 는 무엇을 묻는지(about_aspect: 왜·누가 만들었는지, 자료, 신뢰, 질문 저장)에 따라 문구가 다르다 → ABOUT
+  about_service 는 무엇을 묻는지(about_aspect: 왜·누가 만들었는지, 자료, 신뢰, 질문 저장, 누가 보는지)에 따라 문구가 다르다 → ABOUT
   career_question → 검색 + 답변 생성. has_greeting 이면 답변 첫머리에 인사 한마디만 붙인다
 """
 
@@ -27,14 +27,18 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from app.rag.models import Usage, usage_from
+
 logger = logging.getLogger("uvicorn.error")
 
 Intent = Literal["greeting", "about_service", "career_question", "mentor_request", "smalltalk", "unclear"]
 
 # about_service 안에서 어느 측면을 묻는지 (새 intent 를 늘리지 않고 여기서 나눈다)
 #   what: 뭘 할 수 있어·어떻게 써 / why: 왜 만들었어 / who: 누가 만들었어
-#   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼
-AboutAspect = Literal["what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy"]
+#   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼 / privacy_who: 내 질문 누가 봐
+AboutAspect = Literal[
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+]
 
 
 # 질문이 '어떤 길을 간 선배'를 찾을 때 검색에 쓰는 태그 (docs/TAGS.md 의 code → 한글 이름).
@@ -112,7 +116,8 @@ class IntentResult(BaseModel):
     # 인터뷰 속 선배는 멘토 목록과 이어져 있지 않아서, 가리킨 선배는 글로만 만날 수 있다고 알리고 비슷한 멘토를 권한다
     points_at_shown: bool = False
     shown_index: int | None = None  # 몇 번째 선배인지 (1부터). 말하지 않았으면 None
-
+    # 이 분석에 쓴 토큰 수 (모델이 쓴 값이 아니라 호출 뒤에 붙인다). 질문 기록(ask_logs)용이라 model_dump 에는 넣지 않는다
+    usage: Usage | None = Field(None, exclude=True)
 
     @property
     def answer_format(self) -> str:
@@ -159,16 +164,23 @@ INTRO_MESSAGE = "\n\n".join(
 )
 
 # ---------------------------------------------------------------------------
-# 꾸로록 자신에 대한 질문 (about_service): 왜·누가 만들었는지, 자료 출처, 믿을 만한지, 질문이 저장되는지
+# 꾸로록 자신에 대한 질문 (about_service): 왜·누가 만들었는지, 자료 출처, 믿을 만한지, 질문이 저장되는지, 누가 보는지
 # ---------------------------------------------------------------------------
 # - 검색·LLM 으로 답하지 않는다. 제작 배경은 선배 글 안에 없고, 매번 생성하면 설명이 흔들린다.
 # - 선배가 한 말이 아니므로 출처를 붙이지 않고, 대신 ABOUT_NOTICE 를 끝에 붙인다.
 # - 말투: 높임말, 짧은 문장. 변명·사과·자랑을 하지 않는다. 기술 용어(BANNED_TECH_TERMS)를 쓰지 않는다.
 # - 팀원 개인 이름을 넣지 않는다.
 # ⚠️ 여기 적힌 것은 학생에게 하는 '사실 설명'이다. 구현이나 상황이 바뀌면 문구도 같이 고친다.
-#    특히 privacy 는 실제 동작과 다르면 안 된다 (지금: 질문을 저장하지 않음, 로그인 없음,
-#    답을 만들 때 OpenAI·Anthropic API 로 질문을 보냄, 횟수 제한은 서버 메모리에서만 셈 → app/rate_limit.py)
-#    대화 기록은 학생 브라우저(localStorage)에만 저장, 이어지는 질문을 위해 바로 앞 질문·답을 요청에 함께 보내지만 저장하지 않음).
+#    특히 privacy·privacy_who 는 실제 동작과 다르면 안 된다. 지금 동작 (2026-11-29 부터):
+#    - 질문과 답변을 이름 없이 Supabase ask_logs 에 저장한다 (app/asklog/). 쓰임은 서비스·답변 품질을 높이는 것뿐이다.
+#      학생 질문으로 AI 모델을 학습시키지 않는다. 사람이 기록을 보고 검색·데이터·지시문을 고친다.
+#    - 로그인이 없고, IP·브라우저 익명 ID·이름·메일은 저장하지 않는다 → 누가 물었는지 알 수 없다.
+#    - 운영팀이 관리자 화면에서 기록을 볼 수 있다. 평소 안내(privacy)에는 누가 보는지를 적지 않고,
+#      학생이 직접 물으면(privacy_who) 사실대로 답한다. "아무도 보지 않는다"고 답하지 않는다. '선생님'이라는 낱말은 쓰지 않는다.
+#    - 실시간으로 지켜보는 사람은 없다. 저장한다고 해서 누군가 곧 연락한다는 뜻으로 읽히는 문장을 넣지 않는다.
+#    - 답을 만들 때 OpenAI·Anthropic API 로 질문을 보낸다. 횟수 제한은 서버 메모리에서만 센다 (app/rate_limit.py).
+#    - 왼쪽 목록의 대화 기록(대화별 묶음)은 학생 브라우저(localStorage)에만 있다. 목록에서 지워도 서버의 이름 없는 기록은 남는다.
+#    - 이어지는 질문을 위해 요청에 함께 보내는 바로 앞 질문·답(previous_*)은 따로 저장하지 않는다.
 ABOUT_NOTICE = "꾸로록이 직접 알려드리는 내용이에요."
 BANNED_TECH_TERMS = ["RAG", "벡터", "임베딩", "파이프라인", "LLM", "프롬프트", "API"]
 
@@ -194,6 +206,7 @@ Q_DIFFERENCE = "다른 AI랑 뭐가 달라?"
 Q_GOAL = "꾸로록은 뭘 하고 싶어?"
 Q_STAGE = "꾸로록은 다 완성된 거야?"
 Q_WHO = "꾸로록은 누가 만들었어?"
+Q_PRIVACY = "내 질문은 저장돼?"
 
 
 class AboutEntry(BaseModel):
@@ -344,17 +357,30 @@ ABOUT: dict[str, AboutEntry] = {
     "privacy": AboutEntry(
         body="\n\n".join(
             [
-                "질문 내용은 저장하지 않아요. 로그인이 없어서 누가 물었는지도 알 수 없어요.\n"
-                "선생님도 질문을 볼 수 없어요.",
+                "질문과 답변은 이름 없이 저장되고, 꾸로록의 답변 품질을 높이는 데에만 쓰여요.\n"
+                "로그인이 없어서 누가 물었는지는 알 수 없어요.",
                 "알아 둘 점이 있어요.\n"
                 "답을 만들 때 질문이 AI 회사의 서버를 거쳐요. 이름이나 연락처 같은 개인정보는 적지 않는 게 좋아요.\n"
                 "한 사람이 너무 많이 묻지 않도록 질문 횟수만 잠깐 세요.",
-                "대화 기록은 지금 쓰는 이 기기의 브라우저에만 남아요. 서버에는 쌓지 않아요.\n"
-                "같은 기기를 쓰는 사람에게는 보일 수 있으니, 왼쪽 목록에서 대화를 지울 수 있어요.",
+                "왼쪽 목록의 대화 기록은 지금 쓰는 이 기기의 브라우저에 남아요.\n"
+                "같은 기기를 쓰는 사람에게는 보일 수 있으니, 목록에서 대화를 지울 수 있어요. "
+                "목록에서 지우면 이 기기에서만 지워져요.",
                 "선배에게 연락을 보낼 때는 달라요. 그때 적은 이름과 이메일, 내용은 선배에게 전달하려고 기록돼요.",
             ]
         ),
         follow_ups=[Q_BUSINESS, Q_TEAM],
+    ),
+    # 학생이 "누가 봐?"라고 직접 물었을 때만 나가는 답. 사실대로 답한다 (위 ⚠️ 설명 참고)
+    "privacy_who": AboutEntry(
+        body="\n\n".join(
+            [
+                "서비스 개선을 위해 운영팀이 확인할 수 있어요.\n"
+                "이름 없이 저장돼서, 누가 물었는지는 운영팀도 알 수 없어요.",
+                "실시간으로 지켜보는 건 아니에요.\n"
+                "급하게 도움이 필요하면 코치님이나 믿을 수 있는 어른에게 바로 이야기해 주세요.",
+            ]
+        ),
+        follow_ups=[Q_PRIVACY, Q_TEAM],
     ),
 }
 
@@ -640,7 +666,9 @@ about_aspect
     예: "여기 선배 몇 명 이야기 들어있어?", "글이 몇 개나 있어?"
     예: "데이터 어디서 났어", "무슨 자료를 쓰는 거야", "정보 출처가 뭐야", "선배들 실명 알려줘", "그 선배 이름이 뭐야"
   - "trust": 꾸로록의 답을 믿을 만한지. 예: "믿어도 돼", "지어내는 거 아냐", "정확해", "틀린 답 하면 어떡해"
-  - "privacy": 질문이 남는지, 누가 보는지. 예: "내 질문 저장돼", "선생님이 봐", "기록 남아"
+  - "privacy": 질문·대화가 저장되는지, 기록이 남는지, 어디에 쓰이는지. 예: "내 질문 저장돼", "기록 남아", "내가 쓴 거 어디에 쓰여"
+  - "privacy_who": 질문을 누가 보는지, 누가 볼 수 있는지. 예: "내 질문 누가 봐", "선생님이 봐", "코치님도 볼 수 있어?"
+    ("저장되는지"를 물으면 privacy, "누가 보는지"를 물으면 privacy_who)
 - 애매하면 "what".
 
 emotional_state (다른 기준보다 먼저 본다. <message> 만 보고 정한다)
@@ -743,7 +771,7 @@ INTENT_SCHEMA = {
         },
         "about_aspect": {
             "anyOf": [
-                {"type": "string", "enum": ["what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy"]},
+                {"type": "string", "enum": list(ABOUT)},  # AboutAspect 와 같은 목록
                 {"type": "null"},
             ]
         },
@@ -823,6 +851,7 @@ class ClaudeIntentAnalyzer:
                 return None
             texts = [b.text for b in response.content if getattr(b, "type", None) == "text"]
             result = IntentResult.model_validate(json.loads(texts[-1]))
+            result.usage = usage_from(response, self._model)  # 토큰 수 (질문 기록용)
         except Exception:
             logger.exception("의도 분석 실패 → 진로 질문으로 보고 기존 흐름으로 넘김")
             return None

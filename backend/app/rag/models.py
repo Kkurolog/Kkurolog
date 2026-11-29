@@ -7,6 +7,7 @@ RAG 안에서 주고받는 데이터 모양. (API 응답 모양은 app/schemas.p
 - RagCard / RagStructured: 근거 검증을 통과한 카드형 답변
 - RagSource      : 답변에 실제로 쓴 출처 하나 (공개 등급 규칙을 적용한 뒤)
 - RagAnswer      : 파이프라인의 최종 결과 → app/rag/adapter.py 가 /ask 응답으로 바꾼다
+- Usage / AnswerTrace: 질문 기록(ask_logs)에 남길 토큰 수와 처리 과정. API 응답에는 나가지 않는다 (app/asklog/)
 
 테이블 구조는 supabase/migrations/0001_experience_tables.sql (sources / people / chunks) 를 따른다.
 조각을 만드는 건 scripts/chunk_gschool.py, build_dataset.py 이고, backend 는 읽기만 한다.
@@ -19,6 +20,49 @@ from pydantic import BaseModel, Field
 from app.schemas import AnswerType
 
 Visibility = Literal["L0", "L1", "L2", "L3"]
+
+
+class Usage(BaseModel):
+    """모델을 한 번 불렀을 때 쓴 토큰 수 (Anthropic 응답의 usage). 질문 기록에 남긴다."""
+
+    model: str | None = None  # 실제로 답한 모델 이름
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def usage_from(response: object, model: str) -> Usage | None:
+    """Anthropic 응답에서 토큰 수를 읽는다. usage 가 없으면(테스트용 가짜 응답 등) None."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return None
+    return Usage(
+        model=getattr(response, "model", None) or model,
+        input_tokens=int(getattr(usage, "input_tokens", 0) or 0),
+        output_tokens=int(getattr(usage, "output_tokens", 0) or 0),
+    )
+
+
+class AnswerTrace(BaseModel):
+    """
+    답변 하나가 만들어진 과정. 질문 기록(ask_logs, app/asklog/recorder.py)에 남기는 용도다.
+    학생에게 가는 응답에는 넣지 않는다.
+    """
+
+    # 어느 길로 끝났는지: crisis_regex(위기 정규식) | crisis_intent(의도 분석이 위기로 판단) | crisis_generator(답변 모델이 위기로 판단)
+    #   emotional(감정 안내) | listen_button("조금 더 이야기할래요" 버튼) | fixed(인사·소개·잡담·되묻기) | mentor(멘토 요청)
+    #   search(검색해서 답함. 근거 부족 포함) | error(일시 오류) | demo(RAG 꺼짐)
+    route: str = "search"
+    # 고정 문구로 답했으면 그 종류 (예: safety, T1, intro, about:privacy, no_evidence). 모델이 쓴 답변이면 None
+    fixed_reply: str | None = None
+    emotional_state: str | None = None  # 감정 단계 (T0~T5, none). 분석하지 않았으면 None
+    is_follow_up: bool = False  # 앞 질문에 이어지는 질문이었는지
+    standalone_question: str | None = None  # 이어지는 질문을 혼자서도 뜻이 통하게 고쳐 쓴 것
+    # 검색 결과: {hits, top_score, posts: [{source_id, score, tagged, nicknames}], tag_search, career_paths, career_fields, excluded_seen}
+    retrieval: dict | None = None
+    used_chunk_ids: list[str] = Field(default_factory=list)  # 답변이 실제로 근거로 삼은 조각
+    timings: dict[str, int] = Field(default_factory=dict)  # 단계별 걸린 시간(ms): intent, retrieve, context, generate, total
+    usage: dict[str, Usage] = Field(default_factory=dict)  # 'intent'(의도 분석), 'answer'(답변 생성)
+    settings: dict = Field(default_factory=dict)  # 그때의 주요 설정값 (top_k, max_posts, 유사도 하한 등)
 
 
 class Chunk(BaseModel):
@@ -87,6 +131,8 @@ class GeneratorOutput(BaseModel):
     # 글이 학생이 물은 주제를 직접 다루는지. indirect 면 '직접 다룬 이야기는 적다'고 밝히고 멘토도 함께 권한다 (유형 F)
     topic_match: Literal["direct", "indirect"] = "direct"
     closing: str | None = None
+    # 이 답을 만드는 데 쓴 토큰 수 (Claude 가 쓴 값이 아니라 호출 뒤에 붙인다). 질문 기록용
+    usage: Usage | None = Field(None, exclude=True)
 
 
 class RagSource(BaseModel):
@@ -158,3 +204,5 @@ class RagAnswer(BaseModel):
     crisis_notice: bool = False  # 위기 안내(T0)였는지
     more_hint: bool = False  # 맺음말에 "다른 선배 이야기도 더 있어요"를 붙였는지 (대화당 한 번만 붙이려고 표시한다)
     preface: str | None = None  # 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때)
+    # 처리 과정 (검색 결과·시간·토큰). 질문 기록에만 쓰고 API 응답에는 나가지 않는다
+    trace: AnswerTrace | None = Field(None, exclude=True)
