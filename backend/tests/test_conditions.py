@@ -220,8 +220,9 @@ def test_search_widens_when_something_is_excluded():
     s = RagSettings(similarity_floor=0.1, top_k=2)
     p = RagPipeline(FakeEmbedder(), SpyStore([WENT, SKIPPED]), FakeGenerator(answer_output([])), s)
     p.retrieve("대학", career())
-    p.retrieve("대학 못 간 선배", career(exclude_career_paths=list(UNIVERSITY)))
+    found = p.retrieve("대학 못 간 선배", career(exclude_career_paths=list(UNIVERSITY)))
     assert calls == [2, 8]
+    assert len(found.hits) <= 2  # 답변 모델에 넘기는 양은 그대로 (다시 줄 세운 뒤 top_k 개만)
 
 
 def test_homonym_question_pushes_it_people_back():

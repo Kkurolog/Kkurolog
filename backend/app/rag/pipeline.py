@@ -242,6 +242,11 @@ class RagPipeline:
             and h.chunk.source_id not in exclude
         ]
         hits.sort(key=lambda h: h.score, reverse=True)
+        # 넓게 찾은 건 '깎은 뒤에도 남을 후보'를 얻으려는 것뿐이다. 답변 모델에 넘기는 양은 그대로 두려고,
+        # 다시 줄 세운 뒤 원래 개수(top_k)만 남긴다. (이미 본 글을 빼는 경우는 예전처럼 넉넉히 둔다)
+        trim = bool(penalized) and not exclude
+        if trim:
+            hits = hits[: s.top_k]
         paths = intent.career_paths if intent else []
         fields = intent.career_fields if intent else []
         if s.tag_reserved_posts <= 0 or not (paths or fields):
@@ -257,6 +262,8 @@ class RagPipeline:
             and h.chunk.source_id not in exclude
             and not unwanted & {*h.chunk.career_paths, *h.chunk.career_fields}  # 뺀 길의 선배에게는 자리를 먼저 주지 않는다
         ]
+        if trim:
+            tagged = tagged[: s.tag_top_k]
         merged = {h.chunk.chunk_id: h for h in [*tagged, *hits]}  # 같은 chunk 는 한 번만
         return Retrieval(
             hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
