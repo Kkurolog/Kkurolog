@@ -27,6 +27,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from app.rag.conditions import has_it_word, parse_conditions
 from app.rag.models import Usage, usage_from
 
 logger = logging.getLogger("uvicorn.error")
@@ -94,6 +95,9 @@ class IntentResult(BaseModel):
     intent: Intent
     career_paths: list[str] = Field(default_factory=list, description="질문이 찾는 선배의 경로 태그 code. 없으면 빈 목록")
     career_fields: list[str] = Field(default_factory=list, description="질문이 찾는 선배의 분야 태그 code. 없으면 빈 목록")
+    # 학생이 '안 / 못 / 말고 / 대신 / 없이'로 뺀 길·분야 ("대학 못 간 선배", "취업 안 하고"). 검색·멘토 추천에서 뒤로 미루거나 뺀다
+    exclude_career_paths: list[str] = Field(default_factory=list, description="질문이 뺀 경로 태그 code")
+    exclude_career_fields: list[str] = Field(default_factory=list, description="질문이 뺀 분야 태그 code")
     about_aspect: AboutAspect | None = Field(None, description="intent 가 about_service 일 때만. 애매하면 what")
     has_greeting: bool = Field(False, description="인사말이 섞여 있는지. intent 와 별개다")
     user_context: str | None = Field(None, description="학생이 스스로 밝힌 상황 요약 (예: '18세, 창업 준비 중')")
@@ -502,6 +506,49 @@ MENTOR_WORDS: dict[str, str] = {
 }
 
 
+# 비교·판단을 구하는 말. 이런 말이 없는데 부정 표현으로 한쪽을 뺐으면 compare 가 아니다 (apply_conditions)
+_JUDGE_WORDS = re.compile(r"나을|나아|낫|좋을|좋아\?|중에|중 뭐|어느|뭐가|vs|아니면|할까|갈까|해야|고민")
+
+
+def apply_conditions(result: IntentResult, question: str) -> None:
+    """
+    의도 분석 결과에 규칙(app/rag/conditions.py)으로 찾은 포함·제외 조건을 더한다. result 를 바로 고친다.
+    분석 모델이 부정 표현이나 동음이의어를 놓쳐도 아래는 항상 지켜진다.
+      1. 규칙이 찾은 제외 태그를 더한다. 제외한 태그는 찾는 태그(career_paths·career_fields)에서 뺀다
+      2. '개발'이 동음이의어뿐이면("자기개발", "개발도상국") dev_it 를 뺀다
+      3. 한쪽을 빼고 다른 길을 찾는 말("취업 안 하고 대학 간 선배")이 판단을 구하지 않으면 compare 가 아니다
+    question: 검색에 쓸 질문 (이어지는 질문이면 고쳐 쓴 질문)
+    """
+    if result.intent not in ("career_question", "mentor_request"):
+        return
+    cond = parse_conditions(question)
+    paths = list(dict.fromkeys([*result.exclude_career_paths, *cond.exclude_paths]))
+    fields = list(dict.fromkeys([*result.exclude_career_fields, *cond.exclude_fields]))
+    result.exclude_career_paths, result.exclude_career_fields = paths, fields
+    result.career_paths = [t for t in result.career_paths if t not in paths]
+    result.career_fields = [t for t in result.career_fields if t not in fields]
+    if "dev_it" in result.career_fields and not has_it_word(question):
+        result.career_fields = [t for t in result.career_fields if t != "dev_it"]
+    if result.question_type == "compare" and cond.excluded and not _JUDGE_WORDS.search(question):
+        result.question_type = "experience"
+
+
+def excluded_tags(result: IntentResult) -> set[str]:
+    """학생이 뺀 길·분야 태그 code 전부."""
+    return {*result.exclude_career_paths, *result.exclude_career_fields}
+
+
+def exclusion_words(result: IntentResult) -> list[str]:
+    """
+    멘토 추천에 넘길 '제외' 말. 멘토 추천은 글만 받으므로 "국내 대학 제외" 처럼 적어 보낸다
+    (app/rag/conditions.py 가 '제외'를 부정 표현으로 읽는다).
+    """
+    names = [CAREER_PATH_TAGS[t] for t in result.exclude_career_paths if t in CAREER_PATH_TAGS]
+    names += [CAREER_FIELD_TAGS[t] for t in result.exclude_career_fields if t in CAREER_FIELD_TAGS]
+    # "개발·IT" → "개발" ('·' 가 끼면 규칙이 부정 표현을 읽지 못한다)
+    return [f"{name.split('·')[0]} 제외" for name in dict.fromkeys(names)]
+
+
 def mentor_words(tags: list[str]) -> list[str]:
     """태그 code 목록을 멘토 추천에 쓸 말로 바꾼다 (겹치는 것은 한 번만, 모르는 태그는 뺀다)."""
     return list(dict.fromkeys(MENTOR_WORDS[t] for t in tags if t in MENTOR_WORDS))
@@ -513,7 +560,7 @@ def mentor_query(result: "IntentResult", question: str) -> str:
     이어지는 말("프로필 추천해줘")이면 앞 질문과 합쳐 고쳐 쓴 것을 쓰고, 의도 분석이 뽑은 길·분야의 한글 이름도 붙인다.
     """
     names = [CAREER_PATH_TAGS[t] for t in result.career_paths] + [CAREER_FIELD_TAGS[t] for t in result.career_fields]
-    return " ".join([result.standalone_question or question, *names]).strip()
+    return " ".join([result.standalone_question or question, *names, *exclusion_words(result)]).strip()
 
 
 _TEMPLATES: dict[str, str] = {
@@ -722,6 +769,11 @@ question_type
   예: "창업한 선배들은 어떻게 시작했고, 나는 뭐부터 해 보면 좋을까?", "개발자가 된 선배 이야기랑 개발 공부 시작하는 팁 알려줘"
 - "compare" (비교·판단형): 두 길 가운데 무엇이 나은지, 어느 쪽을 골라야 할지 묻는다.
   예: "대학 가는 게 나을까 바로 취업하는 게 나을까?", "창업이랑 취업 중에 뭐가 좋을까?", "유학이랑 국내 대학 중에 고민이야"
+  compare 는 학생이 두 길 가운데 어느 쪽이 나은지 '판단'을 구할 때만이다.
+  한쪽 길을 이미 빼고 다른 길을 간 선배를 찾는 말은 compare 가 아니다 (experience 나 choice).
+  예: "취업 안 하고 대학 간 선배" → experience, "창업 대신 취업을 택한 이유가 뭐야?" → choice,
+      "대학 말고 다른 길 간 선배 있어?" → experience
+  (판단을 구하면 부정 표현이 있어도 compare 다. 예: "대학 말고 바로 취업하는 게 나을까?")
 - "어떻게"가 있어도 선배가 간 길의 과정(입시·취업·창업 준비)을 묻는 것이면 choice 다.
   학생의 일상·공부·마음·관계에서 지금 쓸 방법을 구하는 것이면 how_to 다. 애매하면 experience.
 
@@ -750,6 +802,22 @@ career_paths, career_fields
   "팀 프로젝트하면서 힘들었던 점이 있어?" → [], []  (특정한 길을 찾는 질문이 아니다)
   "자존감이 떨어졌을 때 어떻게 극복했어?" → [], []
 - 학생 자신의 상황("나는 창업을 준비해")만 있고 찾는 선배가 드러나지 않으면 빈 목록이다.
+- '개발'이 IT 개발이 아니면 dev_it 를 고르지 않는다.
+  "자기개발"(= 자기계발), "개발도상국", "능력·역량 개발", "지역·도시 개발", "신약 개발", "재개발" 은 IT 개발이 아니다.
+  예: "자기개발 어떻게 했어?" → [], []   "개발도상국에서 봉사한 선배 있어?" → [], []
+
+exclude_career_paths, exclude_career_fields (부정 표현)
+- 학생이 '안 / 못 / 말고 / 대신 / 없이 / 아닌 / ~지 않고' 로 뺀 길·분야를 적는다. 고르는 code 는 career_paths·career_fields 와 같다.
+- 뺀 길은 career_paths·career_fields 에 넣지 않는다. 낱말이 질문에 있어도 찾는 길이 아니다.
+- '대학'을 통째로 뺐으면 대학 셋을 모두 적는다: ["domestic_university", "overseas_university", "alternative_university"]
+- 예:
+  "돈이 없어서 대학 못 간 선배는?" → career_paths [], exclude_career_paths ["domestic_university", "overseas_university", "alternative_university"]
+  "취업 안 하고 대학 간 선배" → career_paths ["domestic_university"], exclude_career_paths ["employment"]
+  "창업 대신 취업을 택한 선배" → career_paths ["employment"], exclude_career_paths ["startup"]
+  "유학 없이 디자인 공부한 선배" → career_paths [], career_fields ["design_art"], exclude_career_paths ["overseas_university"]
+  "대학 안 가고 개발자로 일하는 선배" → career_paths ["employment"], career_fields ["dev_it"],
+      exclude_career_paths ["domestic_university", "overseas_university", "alternative_university"]
+- 뺀 것이 없으면 둘 다 빈 목록. 학생 자신의 상황("나는 대학 안 갈 거야")만 있어도 그 길을 뺀 것으로 본다.
 
 user_context
 - 학생이 스스로 밝힌 정보만 20자 이내로 요약한다. 나이·학년·관심 분야·현재 상황만.
@@ -777,6 +845,8 @@ INTENT_SCHEMA = {
         },
         "career_paths": {"type": "array", "items": {"type": "string", "enum": list(CAREER_PATH_TAGS)}},
         "career_fields": {"type": "array", "items": {"type": "string", "enum": list(CAREER_FIELD_TAGS)}},
+        "exclude_career_paths": {"type": "array", "items": {"type": "string", "enum": list(CAREER_PATH_TAGS)}},
+        "exclude_career_fields": {"type": "array", "items": {"type": "string", "enum": list(CAREER_FIELD_TAGS)}},
         "has_greeting": {"type": "boolean"},
         "user_context": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         "confidence": {"type": "string", "enum": ["high", "low"]},
@@ -795,6 +865,8 @@ INTENT_SCHEMA = {
         "about_aspect",
         "career_paths",
         "career_fields",
+        "exclude_career_paths",
+        "exclude_career_fields",
         "has_greeting",
         "user_context",
         "confidence",
@@ -876,4 +948,10 @@ class ClaudeIntentAnalyzer:
         is_career = result.intent in ("career_question", "mentor_request")
         result.career_paths = [t for t in dict.fromkeys(result.career_paths) if t in CAREER_PATH_TAGS] if is_career else []
         result.career_fields = [t for t in dict.fromkeys(result.career_fields) if t in CAREER_FIELD_TAGS] if is_career else []
+        result.exclude_career_paths = (
+            [t for t in dict.fromkeys(result.exclude_career_paths) if t in CAREER_PATH_TAGS] if is_career else []
+        )
+        result.exclude_career_fields = (
+            [t for t in dict.fromkeys(result.exclude_career_fields) if t in CAREER_FIELD_TAGS] if is_career else []
+        )
         return result

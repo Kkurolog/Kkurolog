@@ -20,6 +20,9 @@ from fastapi import HTTPException
 from app.avatars import avatar_id_for_key
 from app.mail import store as mail_store
 from app.mail.config import MailNotConfigured, mail_enabled
+from app.rag.conditions import UNIVERSITY, Conditions, parse_conditions
+
+ANY_UNIVERSITY = "any_university"  # 멘토 키워드가 어느 대학인지 말하지 않을 때 (아래 _mentor_conditions)
 from app.schemas import Mentor, MentorRecommendation, RecommendResponse
 
 logger = logging.getLogger("uvicorn.error")
@@ -120,6 +123,33 @@ def _match(question: str, keyword: str) -> tuple[int, str] | None:
     return None
 
 
+def _mentor_conditions(mentor: dict) -> tuple[set[str], set[str]]:
+    """
+    멘토 키워드 각각을 parse_conditions 로 읽어 (간 길·분야 태그, '가지 않은' 길·분야 태그) 를 모은다.
+    예: '대학 진학', '해외 대학' → 간 길에 대학 / '대학 안 가기', '대학을 가지 않는 선택' → 가지 않은 길에 대학
+    """
+    went: set[str] = set()
+    skipped: set[str] = set()
+    for keyword in _keywords(mentor):
+        cond = parse_conditions(keyword)
+        included = cond.included
+        if set(UNIVERSITY) <= included:
+            # '대학 진학' 처럼 어느 대학인지 말하지 않았다 → '대학에 갔다'만 안다 (해외 대학을 뺀 질문에서 빠지면 안 된다)
+            included = (included - set(UNIVERSITY)) | {ANY_UNIVERSITY}
+        went |= included
+        skipped |= cond.excluded
+    return went, skipped
+
+
+def _excluded_by(question_cond: Conditions, mentor: dict) -> bool:
+    """질문이 제외한 길·분야를 이 멘토가 갔으면 True (추천하지 않는다). 예: "대학 못 간 선배" ↔ '대학 진학' 멘토"""
+    went, _ = _mentor_conditions(mentor)
+    excluded = question_cond.excluded
+    if set(UNIVERSITY) <= excluded:  # 대학을 통째로 뺐다 ("대학 못 간") → 어느 대학이든 간 멘토는 뺀다
+        excluded = excluded | {ANY_UNIVERSITY}
+    return bool(excluded & went)
+
+
 def _fallback(mentors: list[dict]) -> list[MentorRecommendation]:
     """매칭되는 멘토가 없을 때: 진로 경로가 서로 다른 멘토를 골라 보여준다."""
     picked: list[dict] = []
@@ -141,10 +171,16 @@ def recommend_mentors(question: str) -> RecommendResponse:
     질문에 맞는 멘토를 최대 3명 추천한다. 연락 가능한 멘토만 추천한다.
 
     지금 방식: 질문 속 단어와 멘토의 태그·주제·경로가 몇 개 겹치는지 세서, 많이 겹치는 순으로 고른다.
+    부정 표현 (app/rag/conditions.py):
+      - "대학 못 간", "취업 안 하고", "창업 대신" 처럼 질문이 뺀 길을 간 멘토는 추천하지 않는다 (기본 추천에서도)
+      - 뺀 낱말로는 점수를 주지 않는다. 대신 멘토 키워드도 그 길을 '가지 않았다'고 하면 ('대학 안 가기') 2점
+      - "자기개발", "개발도상국" 의 '개발'은 IT 개발로 보지 않는다
     나중에: 이 함수 안쪽만 임베딩 기반(질문 벡터 ↔ 멘토 프로필/인터뷰 벡터 유사도)으로 바꾸면 된다.
             (main.py, schemas.py, 프론트는 그대로 둔다)
     """
-    candidates = [m for m in _consented_mentors() if m.get("available")]
+    cond = parse_conditions(question)
+    candidates = [m for m in _consented_mentors() if m.get("available") and not _excluded_by(cond, m)]
+    text = cond.positive_text  # 동음이의어를 가리고 제외 표현을 지운 질문
 
     scored: list[tuple[int, dict, list[str], str]] = []
     for m in candidates:
@@ -153,7 +189,20 @@ def recommend_mentors(question: str) -> RecommendResponse:
         best_keyword = ""  # 가장 잘 맞은 멘토 키워드 (추천 이유에 태그로 붙인다)
         best_point = 0
         for keyword in _keywords(m):
-            result = _match(question, keyword)
+            skipped = parse_conditions(keyword).excluded
+            # 질문도 멘토도 그 길을 가지 않았다. 단, 질문이 찾는 길을 멘토가 가지 않았으면 아니다
+            # ("해외 대학 말고 국내 대학 간 선배" ↔ '대학 안 가기')
+            if skipped and skipped & cond.excluded and not skipped & cond.included:
+                phrase = next((p for p in cond.excluded_phrases if parse_conditions(p).excluded & skipped), keyword)
+                score += 2
+                if phrase not in found_words:
+                    found_words.append(phrase)
+                if best_point < 2:
+                    best_point, best_keyword = 2, keyword
+                continue
+            if skipped:  # '대학 안 가기' 같은 키워드가 질문 속 '대학'(포함)과 겹쳐도 점수를 주지 않는다
+                continue
+            result = _match(text, keyword)
             if result is None:
                 continue
             point, word = result

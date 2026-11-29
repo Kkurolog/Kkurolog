@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from app.rag.intent import IntentResult
+from app.rag.intent import CAREER_FIELD_TAGS, CAREER_PATH_TAGS, IntentResult
 from app.rag.models import Chunk, GeneratorOutput, usage_from
 
 logger = logging.getLogger("uvicorn.error")
@@ -215,6 +215,13 @@ answer_type 이 "answer" 일 때는 답을 '선배별 카드'로 나눠 쓴다. 
     - closing 은 "정답은 없어요."로 시작하고, 카드에 나온 선배들이 실제로 따져 본 점을 들어
       "이런 점을 고민해 보면 좋아요"로 맺는다. 예: "정답은 없어요. 지금 배우고 싶은 게 분명한지, 일해 보며 확인하고 싶은지를 고민해 보면 좋아요."
 
+[학생이 뺀 조건]
+20. <excluded> 가 있으면 학생은 그 길·분야를 '가지 않은' 선배를 찾고 있다 ("대학 못 간 선배", "취업 안 하고", "창업 대신").
+    - 그 길을 간 선배의 이야기를 답의 중심에 두지 않는다. 그 길을 가지 않은 선배의 카드를 먼저 쓴다.
+    - 그 길을 간 선배만 남았더라도, 질문이 묻는 경험(예: 처음엔 대학에 가지 못했던 때)이 근거에 직접 있으면 쓸 수 있다.
+      이때 그 선배가 나중에 그 길을 갔다는 사실을 숨기지 않고 카드 본문에 밝힌다.
+    - 그런 경험도 없고 그 길을 간 선배의 이야기뿐이면 answer_type 을 "no_evidence" 로 둔다.
+
 answer_type 이 "answer" 가 아니면 headline 에 짧은 한 문장만 쓰고 cards 와 summary 는 비운다. compare·closing 은 null.
 (학생에게 보이는 안내 문구는 시스템이 따로 정한다)
 
@@ -310,6 +317,15 @@ def format_student(intent: IntentResult | None) -> str:
     return f'<student greeted="{greeted}">{context}</student>\n\n'
 
 
+def format_excluded(intent: IntentResult | None) -> str:
+    """학생이 '안 / 못 / 말고 / 대신 / 없이' 로 뺀 길·분야 (지시문 20번). 없으면 빈 문자열."""
+    if intent is None:
+        return ""
+    names = [CAREER_PATH_TAGS[t] for t in intent.exclude_career_paths if t in CAREER_PATH_TAGS]
+    names += [CAREER_FIELD_TAGS[t] for t in intent.exclude_career_fields if t in CAREER_FIELD_TAGS]
+    return f"<excluded>{', '.join(names)}</excluded>\n\n" if names else ""
+
+
 PREVIOUS_ANSWER_MAX_CHARS = 3000
 
 
@@ -327,6 +343,7 @@ def build_user_message(
         fmt += f"<answer_format>{intent.answer_format}</answer_format>\n\n"
     if intent is not None and intent.question_type == "compare":
         fmt += "<question_type>compare</question_type>\n\n"
+    fmt += format_excluded(intent)
     return f"{format_documents(docs)}\n\n{previous}{format_student(intent)}{fmt}<question>{_escape(question)}</question>"
 
 
