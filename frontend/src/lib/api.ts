@@ -70,6 +70,7 @@ export type AskResponse = {
   // [추가] 글이 물은 주제를 직접 다루지 않아 가까운 이야기로 답했는지. true 면 show_mentors 도 true 다
   topic_indirect?: boolean;
   show_mentors?: boolean;
+  // 멘토 추천에 그대로 넘기는 말. "학생의 질문 ‖ 백엔드가 덧붙인 말" 모양일 수 있다. 화면에 보여 주지 않는다
   mentor_query?: string | null;
   no_more?: boolean;
   // [추가] 상담 번호가 들어 있는 안내(위기 안내 등)였는지. 받으면 같은 대화의 다음 요청부터 safety_notice_shown 을 보낸다

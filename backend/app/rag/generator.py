@@ -9,6 +9,7 @@ Claude 로 답변을 만드는 곳.
 """
 
 import json
+import re
 import logging
 import os
 from dataclasses import dataclass, field
@@ -96,6 +97,8 @@ answer_type 이 "answer" 일 때는 답을 '선배별 카드'로 나눠 쓴다. 
    문단마다 chunk_ids 에 그 문단이 근거로 삼은 chunk 의 id 를 모두 넣는다 (2개 이상이어도 된다).
    문단 안의 모든 사실은 그 chunk 들 안에 있어야 한다. 근거가 없는 문단은 쓰지 않는다 (시스템이 버린다).
    출처·날짜는 글에 쓰지 않는다. 시스템이 chunk_ids 를 보고 카드마다 붙인다.
+   글은 인터뷰 당시의 이야기다. "지금은 ~해요", "현재 ~하고 있어요"처럼 오늘 일로 단정하지 않는다.
+   과거형으로 쓰거나 "인터뷰 당시에는 ~"이라고 쓴다.
 
 [문단 쓰기]
   흐름
@@ -160,6 +163,12 @@ answer_type 이 "answer" 일 때는 답을 '선배별 카드'로 나눠 쓴다. 
 
 [이어지는 질문]
 16. <previous_answer> 가 있으면, 학생이 방금 그 답을 읽고 이어서 묻는 것이다 ("더 자세히 알려줘", "왜 그랬어?").
+    - <previous_gist> 는 앞 답변의 요지다 (머리말, 선배별 길 이름·인터뷰 당시 상태·첫 문장).
+      headline 과 모든 문장은 <previous_gist> 와 어긋나지 않아야 한다. 특히 첫 문장에서 앞 답변이 말한 선배의 길·상태를
+      다르게 말하지 않는다. 나쁨: 앞 답변 "회사에 바로 취업했대요" → 이번 첫 문장 "대학에 먼저 갔대요"
+      <documents> 에 앞 답변과 다른 내용이 있으면, 시기가 다른 이야기인지 밝혀서 쓴다 ("그 뒤에는 ~").
+    - "그 선배는 지금 뭐 해?"처럼 현재를 물으면, 글에 나온 것은 인터뷰 당시의 모습이라고 먼저 밝힌다.
+      예: "인터뷰 당시에는 ~였대요. 그 뒤의 소식은 글에 없어요."
     - 앞 답변에 이미 쓴 문장과 내용을 되풀이하지 않는다. <documents> 에서 앞 답변이 다루지 않은 내용을 찾아 쓴다:
       구체적인 계기, 실제로 한 일의 순서, 어려웠던 순간, 그때 든 생각, 돌아보며 한 말.
     - 같은 선배의 카드는 label·one_liner 를 앞 답변과 같게 두어도 된다 (같은 사람인 걸 알아보게). body 는 새로 쓴다.
@@ -330,6 +339,35 @@ def format_excluded(intent: IntentResult | None) -> str:
 
 
 PREVIOUS_ANSWER_MAX_CHARS = 3000
+PREVIOUS_GIST_MAX_CHARS = 800
+_CARD_TITLE = re.compile(r"^\d+\.\s+\S")  # compose_text 의 카드 첫 줄: "1. 선배 A · 검정고시로 대학에 간 길"
+_FIRST_SENTENCE = re.compile(r"^(.+?[.!?])(\s|$)")
+
+
+def previous_gist(previous_answer: str | None) -> str:
+    """
+    앞 답변의 요지: 머리말 + 카드마다 (제목, 인터뷰 연도·상태 줄, 본문 첫 문장).
+    앞 답변은 app/rag/cards.py 의 compose_text 모양이다 (프론트가 받은 answer 글을 그대로 돌려보낸다).
+    "더 자세히"의 첫 문장이 앞 답변과 어긋나지 않게 답변 모델에 먼저 보여 준다 (지시문 16번).
+    모양이 다르면(고정 문구 등) 첫 문단만 쓴다.
+    """
+    text = (previous_answer or "").strip()
+    if not text:
+        return ""
+    blocks = [b.strip() for b in text.split("\n\n") if b.strip()]
+    lines = [blocks[0].splitlines()[0]]  # 머리말
+    for block in blocks[1:]:
+        rows = block.splitlines()
+        if not _CARD_TITLE.match(rows[0]):
+            continue
+        lines.append(rows[0])
+        rest = rows[1:]
+        if rest and rest[0].startswith("["):  # "[2024년 인터뷰] 특성화고 졸업 · 취업"
+            lines.append("   " + rest.pop(0))
+        if rest and not rest[0].startswith("("):
+            first = _FIRST_SENTENCE.match(rest[0])
+            lines.append("   " + (first.group(1) if first else rest[0][:120]))
+    return "\n".join(lines)[:PREVIOUS_GIST_MAX_CHARS]
 
 
 def build_user_message(
@@ -338,8 +376,9 @@ def build_user_message(
     """previous_answer: 이어지는 질문일 때 학생이 방금 읽은 답변 (같은 말을 되풀이하지 않게 보여 준다)."""
     previous = ""
     if previous_answer and previous_answer.strip():
+        gist = _escape(previous_gist(previous_answer))
         text = _escape(previous_answer.strip()[:PREVIOUS_ANSWER_MAX_CHARS])
-        previous = f"<previous_answer>{text}</previous_answer>\n\n"
+        previous = f"<previous_gist>\n{gist}\n</previous_gist>\n\n<previous_answer>{text}</previous_answer>\n\n"
     # 답의 모양(문단형·혼합형)과 비교형 질문인지를 알린다 (지시문 17·19번). 카드형이면 아무것도 붙이지 않는다
     fmt = ""
     if intent is not None and intent.answer_format != "cards":

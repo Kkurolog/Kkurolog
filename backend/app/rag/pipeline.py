@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 
 from app.rag.cards import (
     MAX_MIXED_SUMMARY_PARAGRAPHS,
+    apply_interview_tense,
     apply_senior_labels,
     assemble_cards,
     assemble_summary,
@@ -35,7 +36,7 @@ from app.rag.cards import (
     lift_sub_headline,
     valid_summary,
 )
-from app.rag.conditions import normalize_for_search, only_non_it_dev, parse_conditions
+from app.rag.conditions import join_mentor_query, normalize_for_search, only_non_it_dev, parse_conditions
 from app.rag.config import RagSettings
 from app.rag.embedding import Embedder
 from app.rag.generator import ContextDoc, Generator, senior_labels
@@ -53,6 +54,7 @@ from app.rag.intent import (
     MENTOR_POINTED_MESSAGE,
     fixed_reply_for,
     mentor_query,
+    mentor_query_extra,
     mentor_words,
     has_emotion_word,
     preface_for,
@@ -323,7 +325,8 @@ class RagPipeline:
         if intent is not None:  # 학생이 뺀 길은 멘토 추천에도 빼라고 적어 보낸다
             tags = [t for t in tags if t not in excluded_tags(intent)]
         extra = exclusion_words(intent) if intent is not None else []
-        return " ".join([question, *mentor_words(tags), *extra]).strip()
+        # 선배들의 길은 질문 속 말이 아니다 → 표시(MENTOR_QUERY_SEP) 뒤에 붙인다 (멘토 추천 이유가 '질문 속'이라고 하지 않게)
+        return join_mentor_query(question, [*mentor_words(tags), *extra])
 
     # ---- 멘토 요청 ----
     def mentor_answer(self, intent: IntentResult, question: str, previous_source_ids: list[str], meta: dict) -> RagAnswer:
@@ -352,7 +355,7 @@ class RagPipeline:
             answer_type="off_topic",
             answer=MENTOR_POINTED_MESSAGE if pointed else MENTOR_MESSAGE,
             sources=[to_source(c) for c in heads] if pointed else [],  # 가리킨 선배의 글 (원문 링크)
-            mentor_query=" ".join([mentor_query(intent, question), *words]).strip(),
+            mentor_query=join_mentor_query(intent.standalone_question or question, [*mentor_query_extra(intent), *words]),
             **meta,
         )
 
@@ -561,6 +564,7 @@ class RagPipeline:
         # 별명 대신 '선배 A/B/C' 라벨을 붙인다 (카드 제목·본문·출처가 같은 라벨을 쓴다)
         doc_labels = dict(zip([d.source_id for d in docs], senior_labels(len(docs))))
         structured = apply_senior_labels(structured, doc_labels)
+        structured = apply_interview_tense(structured)  # '지금은 ~' → '인터뷰 당시에는 ~' (인터뷰 시점의 이야기다)
         used = [s for card in structured.cards for s in card.sources] + structured.summary_sources
         shown = seen | {s.source_id for s in used}
         has_more = not more_hint_shown and bool(found.tagged_sources - shown)

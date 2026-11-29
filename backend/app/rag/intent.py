@@ -27,7 +27,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-from app.rag.conditions import has_it_word, parse_conditions
+from app.rag.conditions import has_it_word, join_mentor_query, parse_conditions
 from app.rag.models import Usage, usage_from
 
 logger = logging.getLogger("uvicorn.error")
@@ -559,8 +559,13 @@ def mentor_query(result: "IntentResult", question: str) -> str:
     멘토 추천에 넘길 말. 멘토 추천은 질문 속 낱말로 고르기 때문에(app/services/mentors.py),
     이어지는 말("프로필 추천해줘")이면 앞 질문과 합쳐 고쳐 쓴 것을 쓰고, 의도 분석이 뽑은 길·분야의 한글 이름도 붙인다.
     """
+    return join_mentor_query(result.standalone_question or question, mentor_query_extra(result))
+
+
+def mentor_query_extra(result: "IntentResult") -> list[str]:
+    """질문 뒤에 덧붙이는 말: 의도 분석이 뽑은 길·분야의 한글 이름 + '○○ 제외'. (질문 속 말이 아니다 → MENTOR_QUERY_SEP 뒤)"""
     names = [CAREER_PATH_TAGS[t] for t in result.career_paths] + [CAREER_FIELD_TAGS[t] for t in result.career_fields]
-    return " ".join([result.standalone_question or question, *names, *exclusion_words(result)]).strip()
+    return [*names, *exclusion_words(result)]
 
 
 _TEMPLATES: dict[str, str] = {

@@ -249,3 +249,34 @@ def test_generator_is_told_what_was_excluded():
     msg = build_user_message("대학 못 간 선배", [], career(exclude_career_paths=["domestic_university", "employment"]))
     assert "<excluded>국내 대학, 취업</excluded>" in msg
     assert "<excluded>" not in build_user_message("창업한 선배", [], career(career_paths=["startup"]))
+
+
+# ---- 2단계: 멘토 추천 이유는 질문에 있는 말만 가리킨다 ----
+
+
+def test_reason_only_quotes_words_in_the_question():
+    from app.rag.conditions import join_mentor_query, split_mentor_query
+
+    query = join_mentor_query("시간관리 팁 있을까?", ["디자인", "대학 진학"])
+    assert split_mentor_query(query) == ("시간관리 팁 있을까?", "디자인 대학 진학")
+    data = client.post("/mentors/recommend", json={"question": query}).json()
+    assert data["recommendations"] and not data["is_fallback"]
+    for r in data["recommendations"]:
+        assert "질문 속" not in r["reason"]  # '디자인'은 학생이 쓴 말이 아니다
+        assert r["reason"].startswith("찾는 길과 닮은 경험이 있어요")
+
+    data = client.post("/mentors/recommend", json={"question": join_mentor_query("디자인 하는 선배", ["창업"])}).json()
+    assert data["recommendations"][0]["reason"].startswith("질문 속 '디자인'")
+    assert join_mentor_query("질문", []) == "질문"  # 덧붙일 말이 없으면 표시도 없다
+
+
+def test_reason_tag_comes_from_question_words_first():
+    """질문 속 말로 맞았으면, 태그(#…)도 그 말로 맞은 키워드를 쓴다 (덧붙인 '개발'이 붙지 않게)."""
+    from app.rag.conditions import join_mentor_query
+
+    data = client.post(
+        "/mentors/recommend", json={"question": join_mentor_query("해외 대학 간 선배는 언제부터 준비했어?", ["개발", "취업"])}
+    ).json()
+    for r in data["recommendations"]:
+        if r["reason"].startswith("질문 속"):
+            assert "#개발" not in r["reason"] and "#취업" not in r["reason"], r["reason"]

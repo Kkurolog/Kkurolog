@@ -47,6 +47,46 @@ def load_status_short(path: Path = STATUS_SHORT_PATH) -> dict[str, str]:
 
 STATUS_SHORT = load_status_short()
 
+# 인터뷰마다 고정한 길 이름 표: {글번호: "검정고시로 대학에 간 길"}. 상태 표와 같은 방식이다.
+# 답변 모델이 질문마다 길 이름을 새로 지어서, 같은 선배가 질문마다 다른 이름으로 보였다 (2026-11-30 테스트).
+# 규칙: 그 선배가 택한 길의 성격, 8~16자 명사구, 이름·학교·회사 없이. 표에 없는 글은 답변 모델이 쓴 label 을 쓴다.
+# ⚠️ 두 표 모두 임시다. 사람(데이터 담당)의 인물 요약(people.path_summary)을 보고 백엔드에서 적은 값이라,
+#    원래는 데이터(people·sources)에 칸을 두고 거기서 읽어야 한다 → docs/proposals/reports/stage-2.md "데이터 요청"
+PATH_LABELS_PATH = Path(__file__).resolve().parent.parent / "data" / "path_labels.json"
+PATH_LABELS = load_status_short(PATH_LABELS_PATH)
+
+
+def path_label_for(sources: list[RagSource], written: str) -> str:
+    """고정한 표에 그 글의 길 이름이 있으면 그 값, 없으면 답변 모델이 쓴 것(written)."""
+    for s in sources:
+        if s.source_id in PATH_LABELS:
+            return PATH_LABELS[s.source_id]
+    return written.strip()
+
+
+# 인터뷰 글은 그 시점의 이야기다. "지금은 ~"처럼 현재로 단정하면 몇 년 전 이야기가 오늘 일처럼 읽힌다.
+# 답변 모델에도 쓰지 말라고 하지만(지시문 5·6번), 새어 나온 말은 여기서 '인터뷰 당시'로 바꾼다.
+_NOW = re.compile(r"(?<![가-힣])(지금|현재)(은|는|도)(?![가-힣])")
+
+
+def as_of_interview(text: str | None) -> str | None:
+    """'지금은·현재는·지금도' → '인터뷰 당시에는·인터뷰 당시에도'."""
+    if not text:
+        return text
+    return _NOW.sub(lambda m: "인터뷰 당시에도" if m.group(2) == "도" else "인터뷰 당시에는", text)
+
+
+def apply_interview_tense(structured: "RagStructured") -> "RagStructured":
+    """답변 전체(머리말·문단·카드 본문·맺음말)에 as_of_interview 를 적용한다."""
+    structured.headline = as_of_interview(structured.headline) or ""
+    structured.sub_headline = as_of_interview(structured.sub_headline)
+    structured.compare = as_of_interview(structured.compare)
+    structured.closing = as_of_interview(structured.closing)
+    structured.summary = [as_of_interview(p) for p in structured.summary]
+    for card in structured.cards:
+        card.body = [as_of_interview(p) for p in card.body]
+    return structured
+
 
 def interview_year(sources: list[RagSource]) -> int | None:
     """카드의 첫 출처가 쓰인 해. 화면이 "2022년 인터뷰" 배지로 보여 준다. 날짜를 모르면 None."""
@@ -133,7 +173,7 @@ def assemble_cards(
         cards.append(
             RagCard(
                 nickname=None,  # 별명은 보여 주지 않는다. 화면에는 '선배 A' 라벨(senior_label)이 나온다 → apply_senior_labels
-                label=card.label.strip(),
+                label=path_label_for(sources, card.label),  # 고정한 표가 있으면 그 이름 (질문마다 바뀌지 않게)
                 one_liner=status,  # 예전 화면이 읽는 칸. status_short 와 같은 값을 넣는다
                 status_short=status,
                 interview_year=interview_year(sources),

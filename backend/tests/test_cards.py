@@ -425,3 +425,67 @@ def test_status_short_file_follows_the_rules():
     for source_id, status in load_status_short().items():
         assert len(status) <= STATUS_SHORT_MAX_CHARS, (source_id, status)
         assert not re.search(r"\d{4}|기준|요$|다$", status), (source_id, status)
+
+
+# ---- 2단계: 길 이름 고정, '지금은' 단정 금지, 앞 답변 요지 ----
+
+
+def test_fixed_path_label_wins_over_model_text(monkeypatch):
+    """고정한 표(path_labels.json)에 있는 글은 질문마다 같은 길 이름을 쓴다."""
+    from app.rag import cards as cards_module
+
+    monkeypatch.setitem(cards_module.PATH_LABELS, "p1", "검정고시로 대학에 간 길")
+    for written in ("창업 뒤 대학에 간 길", "늦게 다시 시작한 길"):
+        result = run([card(written, ("창업을 먼저 했대요.", ["p1-02"]))])
+        assert result.structured.cards[0].label == "검정고시로 대학에 간 길"
+
+
+def test_path_label_file_follows_the_rules():
+    """고정 길 이름은 8~16자, 상태 표와 같은 글번호를 갖는다."""
+    from app.rag.cards import PATH_LABELS, STATUS_SHORT
+
+    for source_id, label in PATH_LABELS.items():
+        assert 8 <= len(label) <= 16, (source_id, label)
+    assert set(PATH_LABELS) == set(STATUS_SHORT)
+    assert len(set(PATH_LABELS.values())) == len(PATH_LABELS)  # 서로 다른 선배가 같은 이름을 갖지 않는다
+
+
+def test_now_is_rewritten_as_interview_time():
+    from app.rag.cards import as_of_interview
+
+    assert as_of_interview("지금은 회사에 다녀요.") == "인터뷰 당시에는 회사에 다녀요."
+    assert as_of_interview("현재는 대학생이래요. 지금도 일한대요.") == "인터뷰 당시에는 대학생이래요. 인터뷰 당시에도 일한대요."
+    assert as_of_interview("지금 할 수 있는 걸 해 보세요.") == "지금 할 수 있는 걸 해 보세요."  # 학생에게 하는 말은 그대로
+    assert as_of_interview("지금은커녕") == "지금은커녕"
+
+
+def test_answer_never_states_now(monkeypatch):
+    result = run([card("창업 뒤 대학에 간 길", ("지금은 대학에 다녀요.", ["p1-02"]))])
+    assert "지금은" not in result.answer
+    assert "인터뷰 당시에는 대학에 다녀요." in result.structured.cards[0].body[0]
+
+
+def test_previous_gist_keeps_headline_and_card_summary():
+    from app.rag.generator import build_user_message, previous_gist
+
+    previous = (
+        "대학 대신 일을 먼저 한 선배 이야기를 2개 찾았어요.\n\n"
+        "1. 선배 A · 특성화고를 거쳐 취업한 길\n[2024년 인터뷰] 특성화고 졸업 · 취업\n"
+        "엑시트 뒤 특성화고에 들어갔대요. 1년 늦는 게 두려웠대요.\n(2024년 12월 글)\n\n"
+        "2. 선배 B · 바로 개발자로 취업한 길\n[2023년 인터뷰] 스타트업 개발자\n곧장 회사에 들어갔어요. 그 뒤로…\n(2023년 10월 글)\n\n"
+        "다른 선배 이야기도 더 있어요."
+    )
+    gist = previous_gist(previous)
+    assert gist.splitlines() == [
+        "대학 대신 일을 먼저 한 선배 이야기를 2개 찾았어요.",
+        "1. 선배 A · 특성화고를 거쳐 취업한 길",
+        "   [2024년 인터뷰] 특성화고 졸업 · 취업",
+        "   엑시트 뒤 특성화고에 들어갔대요.",
+        "2. 선배 B · 바로 개발자로 취업한 길",
+        "   [2023년 인터뷰] 스타트업 개발자",
+        "   곧장 회사에 들어갔어요.",
+    ]
+    assert previous_gist("지금 많이 힘들다는 게 느껴져요.\n\n…") == "지금 많이 힘들다는 게 느껴져요."  # 고정 문구는 첫 줄만
+    assert previous_gist(None) == ""
+    msg = build_user_message("더 자세히", [], None, previous)
+    assert msg.index("<previous_gist>") < msg.index("<previous_answer>")

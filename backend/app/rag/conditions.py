@@ -137,6 +137,23 @@ _NEGATION_TAIL = re.compile(
 )
 _TAIL_WINDOW = 16
 
+# 멘토 추천에 넘기는 말(mentor_query)에서 '학생의 질문'과 '백엔드가 덧붙인 말'(답변 속 선배의 길, "국내 대학 제외")을 가르는 표시.
+# 멘토 추천은 글 하나만 받으므로, 이 표시 앞만 '질문 속'이라고 말한다 (질문에 없는 말을 질문 속이라고 하지 않게).
+# 학생이 직접 칠 일이 없는 글자를 쓴다.
+MENTOR_QUERY_SEP = " ‖ "
+
+
+def join_mentor_query(question: str, extra: list[str]) -> str:
+    """학생의 질문 + 덧붙일 말. 덧붙일 말이 없으면 질문만."""
+    extra = [w for w in extra if w]
+    return f"{question.strip()}{MENTOR_QUERY_SEP}{' '.join(extra)}" if extra else question.strip()
+
+
+def split_mentor_query(text: str) -> tuple[str, str]:
+    """(학생의 질문, 덧붙인 말). 표시가 없으면 전부 질문이다."""
+    question, _, extra = text.partition(MENTOR_QUERY_SEP.strip())
+    return question.strip(), extra.strip()
+
 
 @dataclass
 class Conditions:

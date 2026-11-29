@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from app.avatars import avatar_id_for_key
 from app.mail import store as mail_store
 from app.mail.config import MailNotConfigured, mail_enabled
-from app.rag.conditions import UNIVERSITY, Conditions, parse_conditions
+from app.rag.conditions import MENTOR_QUERY_SEP, UNIVERSITY, Conditions, parse_conditions, split_mentor_query
 
 ANY_UNIVERSITY = "any_university"  # 멘토 키워드가 어느 대학인지 말하지 않을 때 (아래 _mentor_conditions)
 from app.schemas import Mentor, MentorRecommendation, RecommendResponse
@@ -166,6 +166,23 @@ def _fallback(mentors: list[dict]) -> list[MentorRecommendation]:
     ]
 
 
+def _in_question(asked: str, word: str) -> bool:
+    return word.replace(" ", "") in asked.replace(" ", "")
+
+
+def _weight(asked: str, word: str) -> int:
+    """학생이 직접 쓴 말로 맞으면 2배. 백엔드가 덧붙인 말(표시 뒤)로만 맞은 것보다 앞에 오게 한다."""
+    return 2 if _in_question(asked, word) else 1
+
+
+def _reason(asked: str, words: list[str], keyword: str) -> str:
+    """추천 이유. 학생의 질문(asked)에 실제로 있는 말만 '질문 속'이라고 한다."""
+    in_question = [w for w in words if _in_question(asked, w)]
+    if in_question:
+        return "질문 속 " + "·".join(f"'{w}'" for w in in_question[:2]) + f" 관련 경험이 있어요 (#{keyword})"
+    return f"찾는 길과 닮은 경험이 있어요 (#{keyword})"
+
+
 def recommend_mentors(question: str) -> RecommendResponse:
     """
     질문에 맞는 멘토를 최대 3명 추천한다. 연락 가능한 멘토만 추천한다.
@@ -175,10 +192,14 @@ def recommend_mentors(question: str) -> RecommendResponse:
       - "대학 못 간", "취업 안 하고", "창업 대신" 처럼 질문이 뺀 길을 간 멘토는 추천하지 않는다 (기본 추천에서도)
       - 뺀 낱말로는 점수를 주지 않는다. 대신 멘토 키워드도 그 길을 '가지 않았다'고 하면 ('대학 안 가기') 2점
       - "자기개발", "개발도상국" 의 '개발'은 IT 개발로 보지 않는다
+    추천 이유: 학생의 질문에 실제로 있는 말만 "질문 속 'X'"라고 한다.
+      화면이 다시 부를 때 넘기는 말(mentor_query)에는 백엔드가 덧붙인 말(답변 속 선배의 길, "국내 대학 제외")이
+      표시(MENTOR_QUERY_SEP) 뒤에 붙어 온다. 그 말로만 맞은 멘토는 "찾는 길과 닮은 경험이 있어요"라고 한다.
     나중에: 이 함수 안쪽만 임베딩 기반(질문 벡터 ↔ 멘토 프로필/인터뷰 벡터 유사도)으로 바꾸면 된다.
             (main.py, schemas.py, 프론트는 그대로 둔다)
     """
-    cond = parse_conditions(question)
+    asked, _ = split_mentor_query(question)  # 학생의 질문 (표시 앞)
+    cond = parse_conditions(question.replace(MENTOR_QUERY_SEP.strip(), " "))
     candidates = [m for m in _consented_mentors() if m.get("available") and not _excluded_by(cond, m)]
     text = cond.positive_text  # 동음이의어를 가리고 제외 표현을 지운 질문
 
@@ -194,11 +215,11 @@ def recommend_mentors(question: str) -> RecommendResponse:
             # ("해외 대학 말고 국내 대학 간 선배" ↔ '대학 안 가기')
             if skipped and skipped & cond.excluded and not skipped & cond.included:
                 phrase = next((p for p in cond.excluded_phrases if parse_conditions(p).excluded & skipped), keyword)
-                score += 2
+                score += 2 * _weight(asked, phrase)
                 if phrase not in found_words:
                     found_words.append(phrase)
-                if best_point < 2:
-                    best_point, best_keyword = 2, keyword
+                if (2 * _weight(asked, phrase)) > best_point:
+                    best_point, best_keyword = 2 * _weight(asked, phrase), keyword
                 continue
             if skipped:  # '대학 안 가기' 같은 키워드가 질문 속 '대학'(포함)과 겹쳐도 점수를 주지 않는다
                 continue
@@ -206,11 +227,12 @@ def recommend_mentors(question: str) -> RecommendResponse:
             if result is None:
                 continue
             point, word = result
-            score += point
+            score += point * _weight(asked, word)
             if word not in found_words:
                 found_words.append(word)
-            if point > best_point:
-                best_point, best_keyword = point, keyword
+            # 태그(#…)도 학생의 말로 맞은 키워드를 먼저 고른다 (덧붙인 말로 맞은 키워드가 이유에 붙지 않게)
+            if point * _weight(asked, word) > best_point:
+                best_point, best_keyword = point * _weight(asked, word), keyword
         if score > 0:
             scored.append((score, m, found_words, best_keyword))
 
@@ -220,10 +242,7 @@ def recommend_mentors(question: str) -> RecommendResponse:
     # 점수가 높은 순으로 정렬 (같으면 원래 순서 유지)
     scored.sort(key=lambda item: item[0], reverse=True)
     recommendations = [
-        MentorRecommendation(
-            mentor=_to_public(m),
-            reason="질문 속 " + "·".join(f"'{w}'" for w in words[:2]) + f" 관련 경험이 있어요 (#{keyword})",
-        )
+        MentorRecommendation(mentor=_to_public(m), reason=_reason(asked, words, keyword))
         for _, m, words, keyword in scored[:MAX_RECOMMENDATIONS]
     ]
     return RecommendResponse(recommendations=recommendations, is_fallback=False)

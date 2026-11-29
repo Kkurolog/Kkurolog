@@ -196,7 +196,11 @@ class AskResponse(BaseModel):
     # [추가] 학생이 멘토·프로필·연락할 선배를 찾았을 때 true (intent 는 mentor_request).
     # 화면은 answer 아래에 멘토 카드를 그린다. 멘토는 mentor_query 로 /mentors/recommend 를 불러서 받는다
     show_mentors: bool = Field(False, description="멘토 카드를 보여 줄 답인지")
-    mentor_query: str | None = Field(None, description="멘토 추천(/mentors/recommend)에 넘길 말. show_mentors 일 때만")
+    mentor_query: str | None = Field(
+        None,
+        description="멘토 추천(/mentors/recommend)에 그대로 넘길 말. show_mentors 일 때만. "
+        "'학생의 질문 ‖ 백엔드가 덧붙인 말' 모양일 수 있다 (화면에 보여 주지 않는다)",
+    )
     no_more: bool = Field(False, description="이어지는 질문에 더 전할 이야기가 없는지")
     temporary_error: bool = Field(
         False,
