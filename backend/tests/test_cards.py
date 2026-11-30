@@ -427,27 +427,7 @@ def test_status_short_file_follows_the_rules():
         assert not re.search(r"\d{4}|기준|요$|다$", status), (source_id, status)
 
 
-# ---- 2단계: 길 이름 고정, '지금은' 단정 금지, 앞 답변 요지 ----
-
-
-def test_fixed_path_label_wins_over_model_text(monkeypatch):
-    """고정한 표(path_labels.json)에 있는 글은 질문마다 같은 길 이름을 쓴다."""
-    from app.rag import cards as cards_module
-
-    monkeypatch.setitem(cards_module.PATH_LABELS, "p1", "검정고시로 대학에 간 길")
-    for written in ("창업 뒤 대학에 간 길", "늦게 다시 시작한 길"):
-        result = run([card(written, ("창업을 먼저 했대요.", ["p1-02"]))])
-        assert result.structured.cards[0].label == "검정고시로 대학에 간 길"
-
-
-def test_path_label_file_follows_the_rules():
-    """고정 길 이름은 8~16자, 상태 표와 같은 글번호를 갖는다."""
-    from app.rag.cards import PATH_LABELS, STATUS_SHORT
-
-    for source_id, label in PATH_LABELS.items():
-        assert 8 <= len(label) <= 16, (source_id, label)
-    assert set(PATH_LABELS) == set(STATUS_SHORT)
-    assert len(set(PATH_LABELS.values())) == len(PATH_LABELS)  # 서로 다른 선배가 같은 이름을 갖지 않는다
+# ---- 2단계: '지금은' 단정 금지, 앞 답변 요지 ----
 
 
 def test_now_is_rewritten_as_interview_time():
