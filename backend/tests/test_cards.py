@@ -489,3 +489,34 @@ def test_previous_gist_keeps_headline_and_card_summary():
     assert previous_gist(None) == ""
     msg = build_user_message("더 자세히", [], None, previous)
     assert msg.index("<previous_gist>") < msg.index("<previous_answer>")
+
+
+# ---- 2단계 마무리: '지금'을 바꾸면 뜻이 뒤집히는 문장은 그대로 ----
+
+
+def test_now_is_kept_when_rewriting_would_flip_the_meaning():
+    from app.rag.cards import as_of_interview
+
+    keep = [
+        "선배가 지금은 어떤지는 알 수 없어요.",  # 모른다는 말
+        "지금은 어떻게 지내는지 글에 없어요.",
+        "지금은 관심 분야를 넓게 살펴보세요.",  # 학생에게 건네는 말
+        "지금은 작은 프로젝트부터 해 보면 어떨까요?",
+        "인터뷰 당시에는 대학생이었고, 지금은 알 수 없어요.",  # 이미 시점을 밝혔다
+    ]
+    for sentence in keep:
+        assert as_of_interview(sentence) == sentence, sentence
+    # 한 문단 안에서도 문장마다 따로 본다
+    text = "지금은 회사에 다닌대요. 그 뒤 소식은 지금은 알 수 없어요."
+    assert as_of_interview(text) == "인터뷰 당시에는 회사에 다닌대요. 그 뒤 소식은 지금은 알 수 없어요."
+
+
+def test_closing_is_not_rewritten():
+    """맺음말은 학생에게 하는 말이라 '지금'을 바꾸지 않는다."""
+    from app.rag.cards import apply_interview_tense
+    from app.rag.models import RagStructured
+
+    s = apply_interview_tense(RagStructured(headline="h", cards=[], closing="지금은 하고 싶은 걸 적어 두세요"))
+    assert s.closing == "지금은 하고 싶은 걸 적어 두세요"
+    s = apply_interview_tense(RagStructured(headline="h", cards=[], closing="지금은 가볍게 정리해 둬"))
+    assert s.closing == "지금은 가볍게 정리해 둬"

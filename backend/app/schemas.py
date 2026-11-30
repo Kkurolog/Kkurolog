@@ -318,10 +318,31 @@ class RecommendRequest(BaseModel):
     )
 
 
+class RecommendedMentor(BaseModel):
+    """
+    채팅 추천에 싣는 멘토 프로필. Mentor 에서 summary(경험 요약)를 뺐다.
+    summary 는 관리자가 쓰는 소개 글이고 학생 화면(MentorCard·ContactModal)은 쓰지 않는다 (3단계, 2026-11-30).
+    """
+
+    id: str = Field(..., description="멘토 ID")
+    name: str = Field(..., description="화면에 보여줄 이름 또는 별명")
+    exit_year: int = Field(..., description="엑시트(졸업) 연도")
+    career_paths: list[str] = Field(..., description="진로 경로")
+    path_summary: str = Field(..., description="진로 경로 한 줄 요약")
+    tags: list[str] = Field(default_factory=list, description="주요 경험 태그")
+    topics: list[str] = Field(default_factory=list, description="답변 가능 주제")
+    available: bool = Field(..., description="지금 연락을 받을 수 있는지")
+    avatar_id: str = Field(..., description="'avatar-1'~'avatar-7' (Mentor 와 같다)")
+
+    @classmethod
+    def from_mentor(cls, mentor: Mentor) -> "RecommendedMentor":
+        return cls.model_validate(mentor.model_dump(exclude={"summary"}))
+
+
 class MentorRecommendation(BaseModel):
     """추천 멘토 한 명 + 추천 이유."""
 
-    mentor: Mentor
+    mentor: RecommendedMentor
     reason: str = Field(..., description="이 멘토를 추천한 이유 한 줄")
 
 

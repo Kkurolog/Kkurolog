@@ -36,7 +36,14 @@ from app.rag.cards import (
     lift_sub_headline,
     valid_summary,
 )
-from app.rag.conditions import join_mentor_query, normalize_for_search, only_non_it_dev, parse_conditions
+from app.rag.conditions import (
+    FIELD_DETAIL_TERMS,
+    field_details_in,
+    join_mentor_query,
+    normalize_for_search,
+    only_non_it_dev,
+    parse_conditions,
+)
 from app.rag.config import RagSettings
 from app.rag.embedding import Embedder
 from app.rag.generator import ContextDoc, Generator, senior_labels
@@ -92,13 +99,36 @@ def strip_author(title: str, nickname: str) -> str:
     return title
 
 
+_BRACKETED = re.compile(r"\s*\[[^\]]{1,20}\]\s*")
+
+
+def strip_nickname(title: str, nickname: str) -> str:
+    """
+    제목 속 별명을 지운다. 예: "공동체 삶을 고민하는 [공주] 이야기" → "공동체 삶을 고민하는 이야기"
+    gschool.kr 글 39개 중 10개는 글쓴이 표기를 지운 뒤에도 제목 가운데에 별명이 남아 있었다 (9개는 [별명], 1개는 "루뎅이야기").
+    별명은 원문 사이트에서 이름을 찾는 열쇠가 된다 (3단계, 2026-11-30).
+      - [ ] 로 싼 말은 별명이든 아니든 모두 지운다 (별명이 바뀌어도 걸리게)
+      - 괄호 없이 붙은 그 글의 별명도 지운다
+      - 지운 뒤 끝이 '이야기'가 아니면 '이야기'를 붙인다 ("…전달하는 [허브]" → "…전달하는 이야기")
+    """
+    cleaned = _BRACKETED.sub(" ", title)
+    if nickname:
+        cleaned = cleaned.replace(nickname, " ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if cleaned != title.strip() and not cleaned.endswith("이야기"):
+        cleaned = f"{cleaned} 이야기"
+    return cleaned
+
+
 def public_title(chunk: Chunk) -> str:
     """
-    글 제목. L3 만 쓰고(글쓴이 표기는 지운다) L1·L2 는 빈 문자열.
+    글 제목. L3 만 쓰고(글쓴이 표기와 별명은 지운다) L1·L2 는 빈 문자열.
     인터뷰 제목에 졸업생 이름이 들어 있는 경우가 많아, 익명 글의 제목을 쓰면 누구인지 드러난다.
     (Claude 에게 넘기는 근거와 출처 모두에 적용)
     """
-    return strip_author(chunk.title, chunk.nickname) if chunk.visibility == "L3" else ""
+    if chunk.visibility != "L3":
+        return ""
+    return strip_nickname(strip_author(chunk.title, chunk.nickname), chunk.nickname)
 
 
 def to_source(chunk: Chunk) -> RagSource:
@@ -116,6 +146,8 @@ def to_source(chunk: Chunk) -> RagSource:
 
 MAX_MENTOR_TARGETS = 4  # 멘토 요청에서 참고할 앞 답변의 글 수 (카드 최대 4장)
 EXCLUDE_SEARCH_FACTOR = 4  # 이미 본 글을 뺄 때는 이만큼 더 넉넉히 찾는다
+DETAIL_SCAN = 8  # '의대' 같은 분야 상세 값으로 찾은 선배의 글에서 앞쪽 몇 조각을 살펴볼지
+DETAIL_CHUNKS = 2  # 그중 그 말이 나오는 조각을 몇 개까지 쓸지
 
 # 질문 기록에 함께 남기는 설정값 (나중에 "이 답은 어떤 설정에서 나왔나"를 알 수 있게)
 TRACED_SETTINGS = (
@@ -251,8 +283,16 @@ class RagPipeline:
             hits = hits[: s.top_k]
         paths = intent.career_paths if intent else []
         fields = intent.career_fields if intent else []
-        if s.tag_reserved_posts <= 0 or not (paths or fields):
+        # 정식 태그가 없는 분야("의대" → field_detail "의학")를 가진 선배의 글. 태그가 맞는 선배처럼 자리를 먼저 준다
+        detail = self.detail_hits(question, hits[0].score if hits else s.similarity_floor, exclude, unwanted)
+        if s.tag_reserved_posts <= 0 or not (paths or fields or detail):
             return Retrieval(hits=hits)
+        if not (paths or fields):
+            merged = {h.chunk.chunk_id: h for h in [*detail, *hits]}
+            return Retrieval(
+                hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
+                tagged_sources={h.chunk.source_id for h in detail},
+            )
 
         tagged = [
             h
@@ -266,11 +306,37 @@ class RagPipeline:
         ]
         if trim:
             tagged = tagged[: s.tag_top_k]
+        tagged = [*detail, *tagged]
         merged = {h.chunk.chunk_id: h for h in [*tagged, *hits]}  # 같은 chunk 는 한 번만
         return Retrieval(
             hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
             tagged_sources={h.chunk.source_id for h in tagged},
         )
+
+    def detail_hits(self, question: str, score: float, exclude: set[str], unwanted: set[str]) -> list[ScoredChunk]:
+        """
+        질문에 '의대'처럼 정식 태그가 없는 분야의 말이 있으면, 그 분야 상세 값(people.field_detail)을 가진 선배의 글에서
+        그 말이 나오는 조각을 고른다 (글마다 최대 DETAIL_CHUNKS 개, 없으면 첫 조각).
+        score: 붙일 점수. 이번 검색의 1등 점수를 준다 (학생이 콕 집어 물은 분야라 가장 앞에 둔다).
+        저장소가 상세 값 찾기를 못 하면(테스트용 메모리 저장소) 빈 목록.
+        """
+        find = getattr(self.store, "sources_with_field_detail", None)
+        details = field_details_in(question)
+        if find is None or not details:
+            return []
+        found: list[ScoredChunk] = []
+        for detail in details:
+            pattern = FIELD_DETAIL_TERMS[detail]
+            for source_id in find(detail):
+                if source_id in exclude:
+                    continue
+                chunks = [
+                    c for c in self.store.get_chunks(source_id, list(range(1, DETAIL_SCAN + 1)))
+                    if c.visibility in PUBLIC_VISIBILITY and not unwanted & {*c.career_paths, *c.career_fields}
+                ]
+                picked = [c for c in chunks if pattern.search(c.content)][:DETAIL_CHUNKS] or chunks[:1]
+                found += [ScoredChunk(chunk=c, score=score) for c in picked]
+        return found
 
     def penalize(self, hit: ScoredChunk, unwanted: set[str]) -> ScoredChunk:
         """

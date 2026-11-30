@@ -69,19 +69,46 @@ def path_label_for(sources: list[RagSource], written: str) -> str:
 _NOW = re.compile(r"(?<![가-힣])(지금|현재)(은|는|도)(?![가-힣])")
 
 
+# 이런 문장의 '지금'은 바꾸지 않는다. 바꾸면 뜻이 뒤집힌다.
+#   - 모른다고 말하는 문장: "선배가 지금은 어떤지는 알 수 없어요" → "인터뷰 당시에는 어떤지 알 수 없어요" (틀린 말)
+#   - 학생에게 건네는 말: "지금은 관심 분야를 넓게 살펴보세요" (학생의 지금이다)
+#   - 이미 시점을 밝힌 문장: "인터뷰 당시에는 대학생이었고, 지금은 알 수 없어요"
+_KEEP_NOW = re.compile(
+    r"알 수 없|알기 어렵|모르|모른|나와 있지 않|나오지 않|글에 없|남아 있지 않|전해지지 않|확인할 수 없"
+    r"|보세요|해 봐요|보면 좋|보면 어떨|어때요|어떨까요|해 보는 것도|인터뷰 당시"
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
 def as_of_interview(text: str | None) -> str | None:
-    """'지금은·현재는·지금도' → '인터뷰 당시에는·인터뷰 당시에도'."""
+    """
+    선배 이야기 문장의 '지금은·현재는·지금도' → '인터뷰 당시에는·인터뷰 당시에도'. 문장마다 따로 본다.
+    모른다고 말하는 문장, 학생에게 건네는 문장, 이미 '인터뷰 당시'가 있는 문장은 그대로 둔다 (_KEEP_NOW).
+    """
     if not text:
         return text
-    return _NOW.sub(lambda m: "인터뷰 당시에도" if m.group(2) == "도" else "인터뷰 당시에는", text)
+
+    def fix(sentence: str) -> str:
+        if _KEEP_NOW.search(sentence):
+            return sentence
+        return _NOW.sub(lambda m: "인터뷰 당시에도" if m.group(2) == "도" else "인터뷰 당시에는", sentence)
+
+    parts = _SENTENCE_END.split(text)
+    spaces = _SENTENCE_END.findall(text)
+    out = fix(parts[0])
+    for space, sentence in zip(spaces, parts[1:]):
+        out += space + fix(sentence)
+    return out
 
 
 def apply_interview_tense(structured: "RagStructured") -> "RagStructured":
-    """답변 전체(머리말·문단·카드 본문·맺음말)에 as_of_interview 를 적용한다."""
+    """
+    선배 이야기(머리말·작은 제목·비교·문단·카드 본문)에 as_of_interview 를 적용한다.
+    맺음말(closing)은 학생에게 건네는 말이라 적용하지 않는다 ("지금 할 수 있는 것"은 학생의 지금이다).
+    """
     structured.headline = as_of_interview(structured.headline) or ""
     structured.sub_headline = as_of_interview(structured.sub_headline)
     structured.compare = as_of_interview(structured.compare)
-    structured.closing = as_of_interview(structured.closing)
     structured.summary = [as_of_interview(p) for p in structured.summary]
     for card in structured.cards:
         card.body = [as_of_interview(p) for p in card.body]

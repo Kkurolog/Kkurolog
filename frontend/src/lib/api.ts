@@ -232,7 +232,7 @@ export type Mentor = {
   exit_year: number; // 엑시트(졸업) 연도
   career_paths: string[]; // 진로 경로 (대학 진학 / 해외 대학 / 취업 / 창업 / 디자인·예술 / 개발 / 기타 경로)
   path_summary: string; // 진로 경로 한 줄 요약
-  summary: string; // 경험 요약 1~2줄
+  summary?: string; // 경험 요약 1~2줄. 학생 화면은 쓰지 않는다. 채팅 추천(/mentors/recommend)에는 오지 않는다 (backend RecommendedMentor)
   tags: string[]; // 경험 태그
   topics: string[]; // 답변 가능 주제
   available: boolean; // 지금 연락 가능한지

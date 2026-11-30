@@ -23,7 +23,7 @@ from app.mail.config import MailNotConfigured, mail_enabled
 from app.rag.conditions import MENTOR_QUERY_SEP, UNIVERSITY, Conditions, parse_conditions, split_mentor_query
 
 ANY_UNIVERSITY = "any_university"  # 멘토 키워드가 어느 대학인지 말하지 않을 때 (아래 _mentor_conditions)
-from app.schemas import Mentor, MentorRecommendation, RecommendResponse
+from app.schemas import Mentor, MentorRecommendation, RecommendedMentor, RecommendResponse
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -161,7 +161,7 @@ def _fallback(mentors: list[dict]) -> list[MentorRecommendation]:
         if len(picked) == MAX_RECOMMENDATIONS:
             break
     return [
-        MentorRecommendation(mentor=_to_public(m), reason="다양한 경험을 가진 선배예요. 편하게 물어봐도 괜찮아요")
+        MentorRecommendation(mentor=RecommendedMentor.from_mentor(_to_public(m)), reason="다양한 경험을 가진 선배예요. 편하게 물어봐도 괜찮아요")
         for m in picked
     ]
 
@@ -242,7 +242,7 @@ def recommend_mentors(question: str) -> RecommendResponse:
     # 점수가 높은 순으로 정렬 (같으면 원래 순서 유지)
     scored.sort(key=lambda item: item[0], reverse=True)
     recommendations = [
-        MentorRecommendation(mentor=_to_public(m), reason=_reason(asked, words, keyword))
+        MentorRecommendation(mentor=RecommendedMentor.from_mentor(_to_public(m)), reason=_reason(asked, words, keyword))
         for _, m, words, keyword in scored[:MAX_RECOMMENDATIONS]
     ]
     return RecommendResponse(recommendations=recommendations, is_fallback=False)

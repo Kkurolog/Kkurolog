@@ -46,3 +46,12 @@ def test_recommend_never_exposes_hidden_data():
 def test_recommend_rejects_empty_question():
     res = client.post("/mentors/recommend", json={"question": ""})
     assert res.status_code == 422
+
+
+def test_recommend_does_not_send_admin_summary():
+    """채팅 추천에는 관리자용 소개 글(summary)을 싣지 않는다 (학생 화면이 쓰지 않는다). 목록(/mentors)은 그대로."""
+    for question in ["창업하다가 대학에 다시 가게 된 이야기가 궁금해", "오늘 점심 뭐 먹지"]:  # 맞는 멘토 / 기본 추천
+        for r in recommend(question)["recommendations"]:
+            assert "summary" not in r["mentor"]
+            assert {"id", "name", "path_summary", "career_paths", "available", "avatar_id"} <= set(r["mentor"])
+    assert "summary" in client.get("/mentors").json()[0]

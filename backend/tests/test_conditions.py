@@ -280,3 +280,40 @@ def test_reason_tag_comes_from_question_words_first():
     for r in data["recommendations"]:
         if r["reason"].startswith("질문 속"):
             assert "#개발" not in r["reason"] and "#취업" not in r["reason"], r["reason"]
+
+
+# ---- 2단계 마무리: 정식 태그가 없는 분야("의대" → field_detail "의학") ----
+
+
+def test_field_detail_terms():
+    from app.rag.conditions import field_details_in
+
+    assert field_details_in("의대 간 선배 있어?") == ["의학"]
+    assert field_details_in("의과대학 다니는 선배") == ["의학"]
+    assert field_details_in("의사가 되고 싶어") == ["의학"]
+    assert field_details_in("의사결정을 잘하는 법") == []  # 의사결정의 의사는 아니다
+    assert field_details_in("의사소통이 어려워") == []
+    assert field_details_in("창업한 선배") == []
+
+
+def test_field_detail_people_get_a_reserved_seat():
+    """'의대' 질문: 유사도로는 걸리지 않는 의학 선배의 글을, 그 말이 나오는 조각으로 먼저 고른다."""
+
+    class DetailStore(InMemoryVectorStore):
+        def sources_with_field_detail(self, detail):
+            return ["med"] if detail == "의학" else []
+
+    med_intro = make_chunk("med", 1, "어떻게 지내요").model_copy(update={"career_fields": ["etc"]})
+    med_body = make_chunk("med", 2, "체코에서 의과대학에 다녀요").model_copy(update={"chunk_index": 2, "chunk_id": "med-02"})
+    other = make_chunk("other", 1, "대학 이야기")
+    s = RagSettings(similarity_floor=0.5)
+    p = RagPipeline(FakeEmbedder(), DetailStore([med_intro, med_body, other]), FakeGenerator(answer_output([])), s)
+    found = p.retrieve("의대 대학 선배", career())
+    assert found.tagged_sources == {"med"}
+    assert [d.source_id for d in p.build_context(found)][0] == "med"
+    assert "med-02" in {h.chunk.chunk_id for h in found.hits}  # '의과대학'이 나오는 조각
+    # 의학 말이 없으면 그대로
+    assert p.retrieve("대학 선배", career()).tagged_sources == set()
+    # 상세 값을 못 찾는 저장소면 예전과 같다
+    plain = RagPipeline(FakeEmbedder(), InMemoryVectorStore([other]), FakeGenerator(answer_output([])), s)
+    assert plain.retrieve("의대 대학 선배", career()).tagged_sources == set()
