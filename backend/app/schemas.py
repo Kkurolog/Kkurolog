@@ -137,7 +137,7 @@ class AnswerCard(BaseModel):
         None, description="인터뷰 당시의 상태. 명사형 15자 이내, 회사·학교 이름 없음 (예: '대학 재학 · 프로젝트 활동'). 모르면 null"
     )
     interview_year: int | None = Field(None, description="그 글이 쓰인 해 (예: 2022). 화면이 '2022년 인터뷰' 배지로 보여 준다")
-    body: list[str] = Field(..., description="본문 조각 2~4개. 근거가 확인된 것만 남는다. 주어 없이 쓴 문장이다")
+    body: list[str] = Field(..., description="본문 문단 1~2개. 근거가 확인된 것만 남는다. 선배 1인칭 해요체('~했어요')로 쓴 글이다")
     sources: list[Source] = Field(..., description="이 카드가 인용한 글 (카드별 출처, 보통 1개)")
     avatar_id: str = Field(
         ..., description="'avatar-1'~'avatar-7'. 같은 선배는 어느 답변에서든 같은 값 (그림: frontend/public/avatars)"
@@ -147,6 +147,10 @@ class AnswerCard(BaseModel):
 class StructuredAnswer(BaseModel):
     """카드형 답변. 제목만 읽어도 선배들의 길이 어떻게 다른지 보이게 한다."""
 
+    # [추가] 머리말 위의 작은 회색 한 줄. 카드가 있는 답변에만 온다 (문단형·안내 문구에는 null)
+    result_line: str | None = Field(
+        None, description="머리말 위 작은 한 줄: '선배 이야기 2개를 찾았어요' / '앞의 선배 이야기를 이어서 가져왔어요'"
+    )
     headline: str = Field(..., description="질문에 대한 한 문장 답")
     # [추가] 머리말 바로 아래의 작은 제목. 글이 물은 주제를 직접 다루지 않을 때 "대신 ~ 이야기가 있어요."가 온다
     sub_headline: str | None = Field(None, description="머리말 아래 작은 제목 (주제를 직접 다룬 글이 적을 때)")

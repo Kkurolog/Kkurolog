@@ -32,8 +32,10 @@ from app.rag.cards import (
     apply_senior_labels,
     assemble_cards,
     assemble_summary,
+    card_copy_lengths,
     compose_text,
     lift_sub_headline,
+    result_line_for,
     valid_summary,
 )
 from app.rag.conditions import (
@@ -630,8 +632,14 @@ class RagPipeline:
         # 별명 대신 '선배 A/B/C' 라벨을 붙인다 (카드 제목·본문·출처가 같은 라벨을 쓴다)
         doc_labels = dict(zip([d.source_id for d in docs], senior_labels(len(docs))))
         structured = apply_senior_labels(structured, doc_labels)
-        structured = apply_interview_tense(structured)  # '지금은 ~' → '인터뷰 당시에는 ~' (인터뷰 시점의 이야기다)
-        used = [s for card in structured.cards for s in card.sources] + structured.summary_sources
+        structured = apply_interview_tense(structured)  # '지금은 ~' → '인터뷰 당시에는 ~' (카드 본문은 1인칭 과거형이라 빼고)
+        # 머리말 위 작은 회색 한 줄: "선배 이야기 N개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요" (카드가 있을 때만)
+        structured.result_line = result_line_for(structured, is_follow_up, previous_source_ids or [])
+        # 카드 본문이 원문을 얼마나 그대로 옮겼는지 (가장 긴 연속 일치 글자 수). 지금은 기록만 한다. 숫자만 찍고 글은 찍지 않는다
+        trace.copy_lengths = card_copy_lengths(structured, given)
+        if trace.copy_lengths:
+            logger.info("카드 본문 최장 일치 글자 수: %s", trace.copy_lengths)
+        used =[s for card in structured.cards for s in card.sources] + structured.summary_sources
         shown = seen | {s.source_id for s in used}
         has_more = not more_hint_shown and bool(found.tagged_sources - shown)
         structured.closing = with_more_hint(structured.closing, has_more)

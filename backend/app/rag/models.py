@@ -60,6 +60,8 @@ class AnswerTrace(BaseModel):
     # 검색 결과: {hits, top_score, posts: [{source_id, score, tagged, nicknames}], tag_search, career_paths, career_fields, excluded_seen}
     retrieval: dict | None = None
     used_chunk_ids: list[str] = Field(default_factory=list)  # 답변이 실제로 근거로 삼은 조각
+    # 카드마다: 본문과 그 카드가 인용한 원문 사이의 가장 긴 연속 일치 글자 수 (cards.card_copy_lengths). 기록만 한다
+    copy_lengths: list[int] = Field(default_factory=list)
     timings: dict[str, int] = Field(default_factory=dict)  # 단계별 걸린 시간(ms): intent, retrieve, context, generate, total
     usage: dict[str, Usage] = Field(default_factory=dict)  # 'intent'(의도 분석), 'answer'(답변 생성)
     settings: dict = Field(default_factory=dict)  # 그때의 주요 설정값 (top_k, max_posts, 유사도 하한 등)
@@ -167,6 +169,8 @@ class RagStructured(BaseModel):
     """카드형 답변. app/rag/adapter.py 가 /ask 응답의 structured 로 바꾼다."""
 
     headline: str
+    # 머리말 위의 작은 회색 한 줄 ("선배 이야기 2개를 찾았어요"). 코드가 만든다 (cards.result_line_for). 카드가 있을 때만
+    result_line: str | None = None
     # 머리말 바로 아래의 작은 제목. 글이 물은 주제를 직접 다루지 않을 때 "대신 ~ 이야기가 있어요."가 들어간다
     sub_headline: str | None = None
     compare: str | None = None

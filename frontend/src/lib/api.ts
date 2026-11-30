@@ -33,13 +33,14 @@ export type AnswerCard = {
   one_liner: string | null; // status_short 와 같은 값 (예전 화면용). 새 화면은 status_short 를 쓴다
   status_short?: string | null; // 인터뷰 당시의 상태. 명사형 15자 이내, 회사·학교 이름 없음 (예: "대학 재학 · 프로젝트 활동")
   interview_year?: number | null; // 그 글이 쓰인 해. "2022년 인터뷰" 배지로 보여 준다
-  body: string[]; // 본문 조각 2~4개 (주어 없이 쓴 문장)
+  body: string[]; // 본문 문단 1~2개 (선배 1인칭 해요체 "~했어요")
   sources: Source[]; // 이 카드가 인용한 글 (카드별 출처, 보통 1개)
   avatar_id: string; // "avatar-1"~"avatar-7". 같은 선배는 항상 같은 값. 그림은 lib/avatar.ts 가 고른다
 };
 
 // [추가] 카드형 답변. components/AnswerCards.tsx 가 그린다
 export type StructuredAnswer = {
+  result_line?: string | null; // [추가] 머리말 위 작은 회색 한 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있을 때만
   headline: string; // 질문에 대한 한 문장 답
   sub_headline?: string | null; // [추가] 머리말 바로 아래 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말보다 작고 덜 굵게 그린다
   compare: string | null; // 선배들의 길이 어떻게 다른지 한 줄 (카드 2장 이상일 때만)

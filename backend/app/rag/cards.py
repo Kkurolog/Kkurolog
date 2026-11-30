@@ -87,16 +87,65 @@ def as_of_interview(text: str | None) -> str | None:
 
 def apply_interview_tense(structured: "RagStructured") -> "RagStructured":
     """
-    선배 이야기(머리말·작은 제목·비교·문단·카드 본문)에 as_of_interview 를 적용한다.
-    맺음말(closing)은 학생에게 건네는 말이라 적용하지 않는다 ("지금 할 수 있는 것"은 학생의 지금이다).
+    머리말·작은 제목·비교·문단형 답변(summary)에 as_of_interview 를 적용한다.
+    - 맺음말(closing)은 학생에게 건네는 말이라 적용하지 않는다 ("지금 할 수 있는 것"은 학생의 지금이다).
+    - 카드 본문은 선배 1인칭 과거형으로 쓰게 했으므로(지시문 6번) 적용하지 않는다.
+      1인칭 문장의 '지금은'을 '인터뷰 당시에는'으로 바꾸면 선배 말투가 어색해진다.
     """
     structured.headline = as_of_interview(structured.headline) or ""
     structured.sub_headline = as_of_interview(structured.sub_headline)
     structured.compare = as_of_interview(structured.compare)
     structured.summary = [as_of_interview(p) for p in structured.summary]
-    for card in structured.cards:
-        card.body = [as_of_interview(p) for p in card.body]
     return structured
+
+
+RESULT_LINE_CONTINUED = "앞의 선배 이야기를 이어서 가져왔어요"
+
+
+def result_line_for(structured: RagStructured, is_follow_up: bool, previous_source_ids: list[str]) -> str | None:
+    """
+    머리말 위 작은 회색 한 줄. 카드가 있는 답변에만 붙인다 (문단형·고정 문구·근거 부족에는 None).
+    - 이어지는 질문이고 카드가 모두 앞 답변의 선배면: "앞의 선배 이야기를 이어서 가져왔어요"
+      (선배 라벨은 넣지 않는다. 라벨은 답변마다 다시 붙어서 앞 답변과 다를 수 있다)
+    - 그 밖: "선배 이야기 N개를 찾았어요" (N = 근거 검증을 통과한 카드 수)
+    """
+    if not structured.cards:
+        return None
+    previous = set(previous_source_ids)
+    if is_follow_up and previous and all(c.sources and c.sources[0].source_id in previous for c in structured.cards):
+        return RESULT_LINE_CONTINUED
+    return f"선배 이야기 {len(structured.cards)}개를 찾았어요"
+
+
+def longest_copy(text: str, source: str) -> int:
+    """두 글에서 그대로 겹치는 가장 긴 연속 글자 수 (공백은 하나로 줄여서 센다). 본문이 원문을 얼마나 베꼈는지 본다."""
+    a, b = " ".join(text.split()), " ".join(source.split())
+
+    def shares(k: int) -> bool:  # 길이 k 의 같은 조각이 있는가
+        pieces = {b[i : i + k] for i in range(len(b) - k + 1)}
+        return any(a[i : i + k] in pieces for i in range(len(a) - k + 1))
+
+    # 길이 k 가 겹치면 그보다 짧은 것도 겹친다 → 이분 탐색 (글자마다 비교하면 긴 원문에서 느리다)
+    lo, hi = 0, min(len(a), len(b))
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if shares(mid):
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def card_copy_lengths(structured: RagStructured, given: dict[str, Chunk]) -> list[int]:
+    """
+    카드마다: 본문 문단과 그 카드가 인용한 chunk 원문 사이의 가장 긴 연속 일치 글자 수 (가장 큰 값).
+    지금은 기록만 하고 막지 않는다. 기준값은 eval30 결과를 보고 정한다.
+    """
+    out = []
+    for card in structured.cards:
+        texts = [given[s.chunk_id].content for s in card.sources if s.chunk_id in given]
+        out.append(max((longest_copy(p, t) for p in card.body for t in texts), default=0))
+    return out
 
 
 def interview_year(sources: list[RagSource]) -> int | None:
@@ -362,7 +411,7 @@ def card_title(card: RagCard) -> str:
 
 def compose_text(structured: RagStructured) -> str:
     """카드형 답변을 문단형 글로 푼다. 문단 사이는 빈 줄 (화면이 빈 줄로 문단을 나눈다)."""
-    parts = [structured.headline] if structured.headline else []
+    parts = [p for p in (structured.result_line, structured.headline) if p]  # 결과 줄은 머리말 위 (generator.previous_gist 가 건너뛴다)
     if structured.sub_headline:
         parts.append(structured.sub_headline)
     if structured.compare:

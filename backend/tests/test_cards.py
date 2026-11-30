@@ -145,6 +145,7 @@ def test_compose_text_has_title_pieces_and_per_card_source():
     text = compose_text(result.structured)
     assert text == result.answer
     assert text.split("\n\n") == [
+        "선배 이야기 2개를 찾았어요",  # 결과 줄이 머리말 위에 온다
         "선배들의 길이 달랐어요.",
         "두 길이 달라요.",
         "1. 선배 A · 창업 뒤 대학에 간 길\n[2023년 인터뷰] 창업 뒤 대학에 간 길 한 줄\n창업을 먼저 했대요.\n(2023년 5월, 「p1 제목」)",
@@ -173,7 +174,7 @@ def test_headline_count_is_filled_by_code_after_validation():
         headline="창업 경험이 있는 선배가 {n}명 있어요.",
     )
     assert result.structured.headline == "창업 경험이 있는 선배가 2명 있어요."
-    assert result.answer.startswith("창업 경험이 있는 선배가 2명 있어요.")
+    assert result.answer.startswith("선배 이야기 2개를 찾았어요\n\n창업 경험이 있는 선배가 2명 있어요.")
 
 
 def test_fill_headline_adds_greeting_only_when_student_greeted():
@@ -330,7 +331,8 @@ def test_mixed_keeps_one_summary_paragraph_above_cards():
     result = summary_run([("공통 방법 문단", ["p1-02"]), ("둘째 문단", ["p2-01"])], question_type="mixed", cards=cards)
     assert result.structured.summary == ["공통 방법 문단"]
     parts = result.answer.split("\n\n")
-    assert parts[1] == "공통 방법 문단" and parts[2].startswith("1. 선배 A · ")  # 글로 풀면 문단이 카드 위
+    assert parts[0] == "선배 이야기 1개를 찾았어요"  # 혼합형도 카드가 있으니 결과 줄이 붙는다
+    assert parts[2] == "공통 방법 문단" and parts[3].startswith("1. 선배 A · ")  # 글로 풀면 문단이 카드 위
 
 
 def test_senior_labels_are_renumbered_in_order_of_appearance_and_match_sources():
@@ -439,10 +441,78 @@ def test_now_is_rewritten_as_interview_time():
     assert as_of_interview("지금은커녕") == "지금은커녕"
 
 
-def test_answer_never_states_now(monkeypatch):
-    result = run([card("창업 뒤 대학에 간 길", ("지금은 대학에 다녀요.", ["p1-02"]))])
-    assert "지금은" not in result.answer
-    assert "인터뷰 당시에는 대학에 다녀요." in result.structured.cards[0].body[0]
+def test_headline_never_states_now_but_card_body_is_left_alone():
+    """머리말은 '인터뷰 당시'로 바꾸고, 카드 본문(선배 1인칭 과거형)은 바꾸지 않는다."""
+    result = run(
+        [card("창업 뒤 대학에 간 길", ("지금은 대학에 다녔어요.", ["p1-02"]))],
+        headline="지금은 대학생이래요.",
+    )
+    assert result.structured.headline == "인터뷰 당시에는 대학생이래요."
+    assert result.structured.cards[0].body[0] == "지금은 대학에 다녔어요."
+
+
+# ---- 답변 최종 ver: 결과 줄, 1인칭 본문, 베낀 길이 ----
+
+
+def test_result_line_counts_cards_and_sits_above_headline():
+    result = run(
+        [
+            card("창업 뒤 대학에 간 길", ("창업을 먼저 했어요.", ["p1-02"])),
+            card("쉬어 가며 찾은 길", ("갭이어를 보냈어요.", ["p2-01"])),
+        ],
+        headline="바로 뛰어들기보다 먼저 해 봤어요.",
+    )
+    s = result.structured
+    assert s.result_line == "선배 이야기 2개를 찾았어요"
+    assert result.answer.startswith("선배 이야기 2개를 찾았어요\n\n바로 뛰어들기보다 먼저 해 봤어요.")
+    assert to_ask_response(result).structured.result_line == "선배 이야기 2개를 찾았어요"
+
+
+def test_result_line_for_follow_up_and_paragraph_answers():
+    from app.rag.cards import RESULT_LINE_CONTINUED, result_line_for
+
+    s = run([card("창업 뒤 대학에 간 길", ("창업을 먼저 했어요.", ["p1-02"]))]).structured
+    assert result_line_for(s, is_follow_up=True, previous_source_ids=["p1", "p2"]) == RESULT_LINE_CONTINUED
+    assert "선배" in RESULT_LINE_CONTINUED and "선배 A" not in RESULT_LINE_CONTINUED  # 라벨은 넣지 않는다
+    # 이어지는 질문이어도 앞 답변에 없던 선배가 나오면 새로 찾은 것
+    assert result_line_for(s, is_follow_up=True, previous_source_ids=["p3"]) == "선배 이야기 1개를 찾았어요"
+    assert result_line_for(s, is_follow_up=False, previous_source_ids=["p1"]) == "선배 이야기 1개를 찾았어요"
+    s.cards = []  # 문단형 답변·고정 문구에는 붙이지 않는다
+    assert result_line_for(s, is_follow_up=False, previous_source_ids=[]) is None
+
+
+def test_no_result_line_on_no_evidence():
+    result = run([card("근거 없는 길", ("지어낸 이야기", ["p9-99"]))])
+    assert result.structured is None and not result.answer.startswith("선배 이야기")
+
+
+def test_previous_gist_skips_result_line():
+    from app.rag.generator import previous_gist
+
+    for line in ("선배 이야기 1개를 찾았어요", "앞의 선배 이야기를 이어서 가져왔어요"):
+        previous = f"{line}\n\n집에서 인강을 들으며 혼자 공부했어요.\n\n1. 선배 A · 검정고시로 진학한 길\n본문이에요.\n(2025년 1월 글)"
+        assert previous_gist(previous).splitlines()[0] == "집에서 인강을 들으며 혼자 공부했어요."
+    assert previous_gist("선배 이야기 1개를 찾았어요") == ""
+
+
+def test_longest_copy():
+    from app.rag.cards import longest_copy
+
+    assert longest_copy("집에서 인강으로 공부했어요", "1년 동안 집에서 인강으로 공부해서 합격") == len("집에서 인강으로 공부")
+    assert longest_copy("가나다", "라마바") == 0
+    assert longest_copy("가  나   다", "가 나 다") == 5  # 공백은 하나로 줄여서 센다
+    assert longest_copy("", "가나다") == 0
+
+
+def test_card_copy_lengths_is_recorded_not_blocking():
+    from app.rag.cards import card_copy_lengths, longest_copy
+
+    copied = CHUNKS[0].content[:30]
+    result = run([card("창업 뒤 대학에 간 길", (copied, [CHUNKS[0].chunk_id]))])
+    assert result.answer_type == "answer"  # 막지 않는다
+    given = {c.chunk_id: c for c in CHUNKS}
+    assert card_copy_lengths(result.structured, given) == [longest_copy(copied, CHUNKS[0].content)]
+    assert result.trace.copy_lengths == [longest_copy(copied, CHUNKS[0].content)]
 
 
 def test_previous_gist_keeps_headline_and_card_summary():
