@@ -2,9 +2,12 @@
 // 탭 6개(멘토에게 가는 메일 / 학생에게 전달하는 답장 메일 / 추가 질문 메일 / 보낸 문의 사본 / 멘토 리마인드 / 횟수 제한), 한 줄에 한 항목.
 // 바로 다음 메일부터 적용된다. 글 칸을 비우면 기본 문구로 동작한다. 숫자 칸은 0 이상의 정수만.
 // 탭을 옮겨도 고치던 값은 남아 있고, '저장'은 바뀐 칸만 모아 한 번에 보낸다.
+// 메일 문구를 바꿨으면 '저장'을 누를 때 "이대로 저장할까요?" 미리보기 창(MailPreview)이 먼저 뜬다.
+// 횟수 제한·리마인드 날짜처럼 숫자만 바꿨으면 미리보기 없이 바로 저장한다.
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import MailPreview, { MAIL_KEYS, type MailKind } from "@/components/admin/MailPreview";
 import { AdminPage, ErrorNotice, PageTitle } from "@/components/admin/ui";
 import { AdminApiError, fetchSettings, updateSettings, type SettingItem } from "@/lib/adminApi";
 
@@ -78,6 +81,7 @@ export default function SettingsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [previewing, setPreviewing] = useState(false); // "이대로 저장할까요?" 미리보기 창
 
   useEffect(() => {
     fetchSettings()
@@ -94,6 +98,9 @@ export default function SettingsPage() {
   const invalid = ALL_ROWS.filter((r) => numberError(r));
   const changed = saved ? ALL_ROWS.filter((r) => (draft[r.key] ?? "").trim() !== (saved[r.key] ?? "").trim()) : [];
   const changedTabs = new Set(TABS.map((t, i) => (t.rows.some((r) => changed.includes(r)) ? i : -1)));
+  // 글 칸이 바뀐 메일만 미리보기 (숫자 칸은 메일 모양과 상관없음)
+  const changedTextKeys = new Set(changed.filter((r) => !r.number).map((r) => r.key));
+  const previewKinds = (Object.keys(MAIL_KEYS) as MailKind[]).filter((kind) => MAIL_KEYS[kind].some((k) => changedTextKeys.has(k)));
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -108,6 +115,16 @@ export default function SettingsPage() {
       setMessage({ text: "바꿀 내용이 없어요.", error: true });
       return;
     }
+    if (previewKinds.length > 0) {
+      setMessage(null);
+      setPreviewing(true); // 메일 문구가 바뀌었으면 미리보기 창에서 한 번 더 확인
+      return;
+    }
+    await save();
+  }
+
+  async function save() {
+    if (busy || !saved) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -116,6 +133,7 @@ export default function SettingsPage() {
       setSaved(values);
       setDraft(values);
       setMessage({ text: "저장했어요. 다음 메일부터 적용돼요.", error: false });
+      setPreviewing(false);
     } catch (err) {
       setMessage({ text: err instanceof AdminApiError ? err.message : "저장하지 못했어요. 잠시 후 다시 시도해 주세요.", error: true });
     } finally {
@@ -218,6 +236,17 @@ export default function SettingsPage() {
             </button>
           </div>
         </form>
+      )}
+
+      {previewing && (
+        <MailPreview
+          kinds={previewKinds}
+          values={draft}
+          changedKeys={changedTextKeys}
+          busy={busy}
+          onCancel={() => setPreviewing(false)}
+          onConfirm={() => void save()}
+        />
       )}
     </AdminPage>
   );
