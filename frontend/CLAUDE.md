@@ -10,7 +10,7 @@ frontend/src/
 │  ├─ (student)/          # 학생 화면 묶음 (괄호 폴더는 주소에 나오지 않는다)
 │  │  ├─ layout.tsx       # 왼쪽 사이드바(NavBar) + 페이지 내용. ChatProvider로 대화 상태를 감싼다
 │  │  ├─ page.tsx         # "/": 대화 전 인사 화면(캐릭터·스티커) → 대화 중 채팅 화면 + 오른쪽 출처 패널
-│  │  └─ mentors/page.tsx # "/mentors": 멘토 찾아보기 (한 줄에 4명씩 카드)
+│  │  └─ mentors/page.tsx # "/mentors": 멘토 찾아보기 (카테고리 필 + 편지봉투 그리드, 넓은 화면에서 한 줄에 3명)
 │  ├─ not-found.tsx       # 없는 주소일 때 (거꾸로 매달린 꾸로록)
 │  ├─ admin/              # 관리자 화면 (noindex, 학생 화면에서 링크하지 않음). 로그인 전엔 어느 주소든 로그인 창
 │  │  ├─ layout.tsx       # noindex + AdminShell(로그인 확인·관리자 사이드바)
@@ -21,7 +21,7 @@ frontend/src/
 │  │  ├─ imports/         # 인터뷰 넣기: txt 올리기 + 파일 목록, [id]/ 는 파일별 검토 화면 (원문 | 글 정보·개인정보·사람·조각)
 │  │  ├─ questions/       # 학생 질문 (보기 전용): 기간(7일·30일·전체) → 요약 숫자 타일 8개 → 탭(답하지 못한 질문·전체·싫어요) + 답변 종류 + '민감 기록 보기' → 표 → 줄을 누르면 상세 창. 민감 기록은 목록에서 글이 가려져 있다
 │  │  └─ settings/        # 메일 설정 (탭 6개). 메일 문구를 바꿔 저장하면 "이대로 저장할까요?" 미리보기 창(MailPreview)이 먼저 뜬다
-│  └─ globals.css         # 전체 공통 스타일 + 디자인 토큰(색·글꼴, @theme) + paper-lines(노트 줄 바탕)
+│  └─ globals.css         # 전체 공통 스타일 + 디자인 토큰(색·글꼴, @theme) + paper-lines(노트 줄 바탕) + envelope-grid(멘토 봉투 그리드)
 ├─ components/
 │  ├─ NavBar.tsx          # 사이드바: 닫힘(72px 아이콘 레일 + 툴팁) / 열림(280px 메뉴 + 최근 대화 기록, 대화 지우기)
 │  ├─ Logo.tsx            # 꾸로록 로고 (노란 얼굴 + 눈)
@@ -31,7 +31,8 @@ frontend/src/
 │  ├─ AnswerFeedback.tsx  # 답변 아래 작은 좋아요·싫어요 (선배 이야기·근거 부족 답변에만, log_id 가 있을 때만). 싫어요를 누르면 이유 4개. 한 번 누르면 고정
 │  ├─ GuidePage.tsx       # 메인 화면 오른쪽 아래 접힌 귀퉁이 → 넘기면 나오는 사용 가이드
 │  ├─ SourcePanel.tsx     # 출처 링크를 누르면 오른쪽에 열리는 인터뷰 출처 패널
-│  ├─ MentorCard.tsx      # 멘토 카드 하나 (아바타·이름·메일 버튼·소개·키워드)
+│  ├─ MentorCard.tsx      # 멘토 카드 하나 (아바타·이름·메일 버튼·소개·키워드). 채팅의 추천 멘토에서 쓴다
+│  ├─ MentorEnvelope.tsx  # 멘토 봉투 하나 (멘토 찾아보기). 이름·경험 태그 2개 → 마우스를 올리면 편지지가 올라와 경력·졸업 연도·메일 보내기
 │  ├─ ContactModal.tsx    # 멘토에게 메일 쓰기 창 (작성 → 전송 중 → 완료, 닫기 확인)
 │  ├─ ConfirmDialog.tsx   # 확인 창 ("새 채팅을 시작할까요?", "작성을 그만둘까요?")
 │  ├─ icons.tsx           # 선 아이콘 모음 (이모지 대신 사용)
@@ -55,7 +56,7 @@ frontend/src/
 - 큰 제목은 `font-display`(Jua), 나머지는 기본 `font-sans`(Noto Sans KR).
 - 움직임은 `globals.css`의 `--animate-*`에 정해 두고 `motion-safe:animate-이름`으로 쓴다 (예: `motion-safe:animate-pop-in`). `motion-safe:`를 붙이면 '동작 줄이기'를 켠 사람에게는 움직이지 않는다.
 - 넓은 화면 기준은 `lg`(1024px). 그보다 좁으면 열린 사이드바·출처 패널이 화면 위에 겹쳐 뜨고, 메인 화면의 스티커는 숨겨진다.
-- 휴대폰 기준은 `sm`(640px) 미만. 왼쪽 레일 대신 위쪽 막대(메뉴·로고·새 채팅), 출처 패널·메일 창은 아래에서 올라오는 시트, 멘토는 한 줄에 2명.
+- 휴대폰 기준은 `sm`(640px) 미만. 왼쪽 레일 대신 위쪽 막대(메뉴·로고·새 채팅), 출처 패널·메일 창은 아래에서 올라오는 시트, 멘토 봉투는 한 줄에 1개.
   - 손가락으로 누르는 버튼은 최소 44px(`size-11`). 아이폰 노치·홈 막대는 `env(safe-area-inset-*)` 여백으로 피한다.
   - CSS 만으로 못 바꾸는 것(입력창 안내 문구 등)은 `lib/useMediaQuery.ts`, 키보드가 올라왔는지는 `lib/useKeyboardOpen.ts`로 확인한다.
 

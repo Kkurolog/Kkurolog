@@ -1,5 +1,5 @@
 /* 전체 공통 스타일. 대부분의 스타일은 각 컴포넌트의 className(Tailwind)에 쓴다. */
-@import url("https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@300;400;500;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap");
 @import "tailwindcss";
 
 /*
@@ -30,6 +30,9 @@
   --color-chip-ink: #1a4fb5; /* 출처 칩 글자·↗ 아이콘 (Figma '꾸로록 출처 버튼 시안') */
   --color-chip-divider: #a9c2e8; /* 출처 칩 안의 "|" 구분선 */
   --color-chip-hover: #f4f8fe; /* 출처 칩에 마우스를 올렸을 때 바탕 */
+  --color-navy: #2d3f7a; /* 진남색: 멘토 봉투·편지지 테두리, 태그·경력 글자 (Figma '멘토리스트 – 개발 전달') */
+  --color-mail: #4a78e8; /* 편지지의 '메일 보내기' 버튼 */
+  --color-mail-dark: #2f5fd0; /* '메일 보내기' 버튼에 마우스를 올렸을 때 */
 
   --font-sans: "Noto Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --font-display: "Jua", "Noto Sans KR", sans-serif; /* 큰 제목용 둥근 글꼴 */
@@ -194,4 +197,58 @@
     color-mix(in srgb, var(--color-line) 70%, transparent) 63px,
     color-mix(in srgb, var(--color-line) 70%, transparent) 64px
   );
+}
+
+/*
+  멘토 봉투 그리드 (멘토 찾아보기 화면, components/MentorEnvelope.tsx).
+  봉투 1개 250×274px, 열 간격 64px, 행 간격 36px. 놓을 자리의 폭에 따라 1열 → 2열 → 3열로 바뀐다.
+  봉투 색은 파랑·노랑이 바둑판처럼 번갈아 나온다. 열 수가 바뀌면 순서도 달라져서 여기서 정한다.
+*/
+@layer components {
+  .envelope-grid-box {
+    container-type: inline-size; /* 아래 @container 가 이 상자의 폭을 기준으로 삼는다 */
+  }
+  .envelope-grid {
+    display: grid;
+    grid-template-columns: 250px;
+    justify-content: center;
+    column-gap: 64px;
+    row-gap: 36px;
+  }
+  /* 파란 봉투 (기본) */
+  .envelope-grid > * {
+    --env-front: #4a78e8; /* 앞면 */
+    --env-flap: #3560c8; /* 뒷날개 */
+    --env-back: #3d68d8; /* 안쪽 */
+  }
+  /* 노란 봉투: 1열·3열일 때는 짝수 번째 */
+  .envelope-grid > :nth-child(even) {
+    --env-front: #fbe27e;
+    --env-flap: #ddb33a;
+    --env-back: #ebc54a;
+  }
+  /* 2열 (250 + 64 + 250 = 564px 부터): 파랑 노랑 / 노랑 파랑 순서 */
+  @container (min-width: 564px) and (max-width: 877.98px) {
+    .envelope-grid {
+      grid-template-columns: repeat(2, 250px);
+      justify-content: start;
+    }
+    .envelope-grid > :nth-child(4n + 3) {
+      --env-front: #fbe27e;
+      --env-flap: #ddb33a;
+      --env-back: #ebc54a;
+    }
+    .envelope-grid > :nth-child(4n) {
+      --env-front: #4a78e8;
+      --env-flap: #3560c8;
+      --env-back: #3d68d8;
+    }
+  }
+  /* 3열 (250×3 + 64×2 = 878px 부터) */
+  @container (min-width: 878px) {
+    .envelope-grid {
+      grid-template-columns: repeat(3, 250px);
+      justify-content: start;
+    }
+  }
 }
