@@ -4,8 +4,9 @@
 //   경력 → 졸업 연도 → '메일 보내기' 버튼이 나타난다.
 // 봉투 색(파랑·노랑)은 globals.css 의 .envelope-grid 가 순서에 따라 정해 준다 (--env-front / --env-flap / --env-back).
 // 연락이 불가능한 멘토(available=false)는 버튼이 흐리게 보이고 누를 수 없다.
+// - 편지지의 태그 2개는 멘토마다 자유롭게 적은 '경험 태그'(tags)의 앞 2개다. 보여주고 싶은 단어를 앞에 적는다.
+//   (카테고리 필은 정해진 보기인 '진로 경로'(career_paths)로 거른다: mentors/page.tsx)
 import type { Mentor } from "@/lib/api";
-import { toKeyword } from "./MentorCard";
 
 type Props = {
   mentor: Mentor;
@@ -16,7 +17,7 @@ type Props = {
 const MOVE = "transition-transform duration-[250ms] ease-out motion-reduce:transition-none";
 
 export default function MentorEnvelope({ mentor, onContact }: Props) {
-  const tags = mentor.career_paths.slice(0, 2).map(toKeyword);
+  const tags = mentor.tags.slice(0, 2).map((tag) => `#${tag}`);
 
   return (
     // tabIndex: 키보드(Tab)와 휴대폰(탭)으로도 봉투를 열 수 있게 한다. 열린 뒤 Tab 을 한 번 더 누르면 버튼으로 간다.
@@ -42,16 +43,18 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
         >
           {/* 이름(왼쪽) + 태그 2개(오른쪽). 글자 기준선을 맞춘다 */}
           <div className="flex items-baseline justify-between gap-2">
-            <h3 title={mentor.name} className="min-w-0 truncate text-[26px] leading-[31px] font-black text-brand">
+            <h3 title={mentor.name} className="max-w-full shrink-0 truncate text-[26px] leading-[31px] font-black text-brand">
               {mentor.name}
             </h3>
             {tags.length > 0 && (
-              <ul className="flex shrink-0 gap-1.5">
+              // 이름이 먼저 자리를 차지하고, 남은 폭에 태그를 넣는다.
+              // 두 번째 태그가 안 들어가면 다음 줄로 넘어가고, 그 줄은 높이(13px) 밖이라 보이지 않는다.
+              <ul className="flex h-[13px] min-w-0 flex-wrap justify-end gap-x-1.5 overflow-hidden">
                 {tags.map((tag) => (
                   // 형광펜: 글자 아래쪽 절반만 노랗게 칠한다
                   <li
                     key={tag}
-                    className="rounded-[1px] bg-[linear-gradient(transparent_50%,var(--color-accent)_50%)] px-[3px] text-[13px] leading-[13px] font-bold whitespace-nowrap text-navy"
+                    className="max-w-full truncate rounded-[1px] bg-[linear-gradient(transparent_50%,var(--color-accent)_50%)] px-[3px] text-[13px] leading-[13px] font-bold whitespace-nowrap text-navy"
                   >
                     {tag}
                   </li>
