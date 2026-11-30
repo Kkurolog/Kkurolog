@@ -138,7 +138,7 @@ export default function AdminMentorsPage() {
                         onClick={() => openEditor({ mode: "edit", initial: m })}
                         aria-label={`${m.name} 수정`}
                         title="수정"
-                        className="inline-flex size-9 items-center justify-center rounded-full text-brand hover:bg-sky"
+                        className="inline-flex size-9 items-center justify-center rounded-full text-body hover:bg-sky"
                       >
                         <PencilIcon className="size-[18px]" />
                       </button>
@@ -166,7 +166,6 @@ export default function AdminMentorsPage() {
       {editing && (
         <MentorFormModal
           mode={editing.mode}
-          mentors={mentors ?? []}
           initial={editing.mode === "edit" ? editing.initial : null}
           onClose={close}
           onSaved={handleSaved}
