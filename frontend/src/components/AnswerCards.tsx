@@ -1,5 +1,6 @@
 // 선배별 답변: 선배 한 명당 묶음 하나. (backend 응답의 structured 를 그린다)
-//   headline  — 맨 위, 큰 글씨 (질문에 대한 한 문장 답)
+//   result_line — 맨 위, 작은 회색 알약 ("선배 이야기 2개를 찾았어요". 카드가 있을 때만)
+//   headline  — 그 아래 큰 글씨, 굵기 600 (질문에 대한 한 문장 답)
 //   compare   — 그 아래 회색 한 줄 (선배들이 무엇에서 갈리는지)
 //   선배 묶음  — 바탕·상자 없이 글로. 묶음 사이는 구분선 하나 + 선배 아바타로 구분한다
 //               (구분선은 노트 바탕의 줄 하나를 굵게 만든 것처럼, 바탕 줄과 같은 자리에 놓인다 → RuledDivider)
@@ -187,7 +188,17 @@ function Card({ card, order, onOpenSource }: { card: AnswerCard; order: number; 
   );
 }
 
-// 머리말 바로 아래의 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말(22px, 굵기 700)과 본문(15px, 굵기 400) 사이인 17px·굵기 500 으로 그린다. (불러오는 굵기는 400·500·700 뿐이다)
+// 머리말 위의 결과 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있는 답변에만 온다.
+// 둥근 알약(pill) 모양: 잉크 색을 아주 옅게(3.5%) 깐 바탕 + 보조 글자색. 글자 길이만큼만 차지한다 (self-start)
+// (꾸로록 이름 옆에도 놓아 봤지만, 머리말 위에 따로 두는 쪽이 읽기 좋아서 이 자리로 정했다)
+function ResultLine({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <p className="mb-4 self-start rounded-full bg-ink/[0.035] px-3 py-1 text-sm leading-6 font-medium text-body">{text}</p>
+  );
+}
+
+// 머리말 바로 아래의 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말(22px, 굵기 600)과 본문(15px, 굵기 400) 사이인 17px·굵기 500 으로 그린다. (불러오는 굵기는 400·500·600·700 뿐이다)
 function SubHeadline({ text }: { text?: string | null }) {
   if (!text) return null;
   return <p className="mt-1 text-[17px] leading-7 font-medium break-keep text-ink">{text}</p>;
@@ -200,7 +211,8 @@ export default function AnswerCards({ answer, onOpenSource, sources = [] }: Prop
   if (summary.length > 0 && answer.cards.length === 0) {
     return (
       <section className="flex flex-col text-ink">
-        {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-bold">{answer.headline}</h2>}
+        <ResultLine text={answer.result_line} />
+        {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-semibold">{answer.headline}</h2>}
         <SubHeadline text={answer.sub_headline} />
         <div className="mt-4 flex flex-col gap-3 text-[15px] leading-[1.7] break-keep">
           {summary.map((paragraph, i) => (
@@ -215,7 +227,8 @@ export default function AnswerCards({ answer, onOpenSource, sources = [] }: Prop
 
   return (
     <section className="flex flex-col text-ink">
-      {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-bold">{answer.headline}</h2>}
+      <ResultLine text={answer.result_line} />
+      {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-semibold">{answer.headline}</h2>}
       <SubHeadline text={answer.sub_headline} />
       {answer.compare && <p className="text-[15px] leading-6 text-muted">{answer.compare}</p>}
 
