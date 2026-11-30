@@ -1,11 +1,12 @@
 // 메일 설정 '저장' 전에 띄우는 미리보기 창 ("이대로 저장할까요?")
-// - 고친 탭(메일 종류)마다 실제로 받는 사람에게 보일 메일 모양을 카드로 보여 준다. 여러 탭을 고쳤으면 카드가 위아래로 쌓인다.
+// - 고친 탭(메일 종류)마다 실제로 받는 사람에게 보일 메일 모양을 카드로 보여 준다.
+//   여러 탭을 고쳤으면 위쪽 pill 버튼(고친 메일만)으로 바꿔 가며 본다.
 // - 이번에 바꾼 문구에는 노란 형광펜. 학생 이름·제목·내용은 예시다.
 // - 메일 구성은 backend/app/mail/templates.py 와 같게 그린다 (그쪽을 바꾸면 여기도 같이 바꾼다).
 // - 비운 칸은 실제 메일처럼 기본 문구로 보여 준다 (MAIL_DEFAULTS = backend/app/mail/mail_settings.py 의 DEFAULTS).
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CloseIcon } from "../icons";
 
 // backend/app/mail/mail_settings.py 의 DEFAULTS 와 같게 (글 칸만)
@@ -69,6 +70,8 @@ type Props = {
 
 export default function MailPreview({ kinds, values, changedKeys, busy, onCancel, onConfirm }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(0); // 지금 보는 메일 (여러 탭을 고쳤을 때)
+  const kind = kinds[Math.min(shown, kinds.length - 1)];
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -114,14 +117,28 @@ export default function MailPreview({ kinds, values, changedKeys, busy, onCancel
           </button>
         </div>
 
-        <div className="flex flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-8">
-          {kinds.map((kind) => (
-            <section key={kind} aria-label={MAIL_LABEL[kind]} className="flex flex-col gap-2">
-              {/* 여러 메일을 같이 고쳤을 때만 어떤 메일인지 작게 적는다 */}
-              {kinds.length > 1 && <h3 className="px-1 text-[13px] font-bold text-body">{MAIL_LABEL[kind]}</h3>}
-              <MailCard kind={kind} text={text} />
-            </section>
-          ))}
+        {/* 여러 메일을 같이 고쳤을 때: 고친 메일만 pill 버튼으로 바꿔 보기 */}
+        {kinds.length > 1 && (
+          <div role="tablist" aria-label="고친 메일" className="flex gap-2 overflow-x-auto px-4 pt-4 sm:px-8">
+            {kinds.map((k, i) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={k === kind}
+                onClick={() => setShown(i)}
+                className={`h-9 shrink-0 rounded-full border px-4 text-[13px] whitespace-nowrap transition-colors ${
+                  k === kind ? "border-brand bg-brand font-bold text-white" : "border-line bg-surface text-body hover:border-brand hover:text-brand"
+                }`}
+              >
+                {MAIL_LABEL[k]}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div role={kinds.length > 1 ? "tabpanel" : undefined} aria-label={MAIL_LABEL[kind]} className="overflow-y-auto px-4 py-5 sm:px-8">
+          <MailCard key={kind} kind={kind} text={text} />
         </div>
 
         <div className="flex items-center justify-end gap-3 border-t border-line px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-8 sm:pb-5">
