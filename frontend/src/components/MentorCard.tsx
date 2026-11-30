@@ -14,7 +14,7 @@ type Props = {
 };
 
 // 진로 경로 → 짧은 키워드. 예: "대학 진학" → "#대학"
-function toKeyword(path: string) {
+export function toKeyword(path: string) {
   return `#${path.replace(/\s*진학$/, "")}`;
 }
 
