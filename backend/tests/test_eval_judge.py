@@ -232,3 +232,13 @@ def test_full_run_refuses_without_confirm_cost(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as stop:
         eval_ask.main()
     assert stop.value.code == 2 and "--confirm-cost" in capsys.readouterr().out
+
+
+def test_intent_run_refuses_without_confirm_cost(monkeypatch, tmp_path, capsys):
+    """의도 분류 시험도 유료라서 --confirm-cost 없이는 부르지 않는다."""
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([{"text": "안녕", "intent": ["greeting"]}]), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["eval_ask.py", "--intent", str(cases)])
+    with pytest.raises(SystemExit) as stop:
+        eval_ask.main()
+    assert stop.value.code == 2 and "--confirm-cost" in capsys.readouterr().out

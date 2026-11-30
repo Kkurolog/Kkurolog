@@ -39,6 +39,17 @@ cd frontend && npm run dev
 - 멘토 이메일 등 연락처는 어떤 API 응답에도 넣지 않는다. 참여 동의(`consent`)가 false인 멘토는 어디에도 노출하지 않는다.
 - backend를 바꾸면 `cd backend && pytest`, frontend를 바꾸면 `npm run lint && npm run build`로 확인한다.
 
+## 유료 API 호출 (OpenAI·Anthropic)
+- 실제 API를 부르는 실행은 **하기 전에 사용자에게 알리고 허락을 받는다.** 무엇을 하는지, 모델별 호출 수, 대략의 금액을 함께 말한다.
+  - 해당하는 것: `scripts/eval_ask.py`의 `--confirm-cost`(전체·판정)와 `--intent`(의도 분류 시험), `scripts/embed_chunks.py`, `RAG_ENABLED=true`로 띄운 backend에 질문 보내기, 관리자 '인터뷰 넣기'의 분석·공개, 그 밖에 `ANTHROPIC_API_KEY`·`OPENAI_API_KEY`를 쓰는 모든 실행.
+  - 허락은 그 실행 한 번에만 유효하다. 다시 돌리거나, 호출 수가 말한 것보다 늘거나, 대상이 바뀌면 다시 묻는다.
+  - 금액은 측정값을 기준으로 말한다 (`docs/proposals/answer-quality-audit.md` 13-4: 학생 질문 하나 약 0.1달러, 평가 질문 29개 전체 + 판정 약 2.9달러). 어림이면 어림이라고 말한다.
+  - 끝나면 실제 호출 수와 토큰 수를 알린다.
+- 무료로 확인할 수 있으면 그것부터 한다: 검색만(`--retrieval-only`), `--dry-run`, 캐시, 가짜 모델을 끼운 테스트.
+- 화면을 확인하려고 backend를 띄울 때는 `RAG_ENABLED=false`(demo)로 띄운다. 로컬 `backend/.env`에 `RAG_ENABLED=true`가 있으면 채팅 한 번마다 실제 비용이 나간다.
+- `pytest`는 실제 API를 부르지 않는다 (`backend/tests/conftest.py`가 막는다). 새 테스트도 가짜 클라이언트를 쓴다.
+- 답변 모델·effort·`max_posts`처럼 질문 하나당 비용을 바꾸는 설정을 고칠 때도 미리 알린다.
+
 ## 태그 관리
 - 데이터(조각·인물)에 쓰는 태그는 반드시 `docs/TAGS.md`에 있는 것만 쓴다. 저장은 영어 `code`, 화면·embed_text에는 한글 이름을 쓴다. `python scripts/check_tags.py`로 확인한다.
 - 맞는 태그가 없으면 `etc` + 상세 칸(`topic_detail`, `path_detail`, `field_detail`)에 구체적인 내용을 적는다. 새 태그를 바로 만들지 않는다.
