@@ -553,6 +553,22 @@ def test_t3_cheers_and_t5_draws_a_line():
     assert t5.answer == intent_module.T5_MESSAGE and "상담은 제가 할 수 있는 일이 아니에요" in t5.answer
 
 
+@pytest.mark.parametrize("text", ["친구랑 싸웠어", "친구랑 다퉜어", "친구들이랑 갈등이 생겼어", "친구가 삐졌어"])
+def test_t2_friend_conflict_gets_its_own_message_and_one_button(text):
+    """친구 갈등은 선배 글이 없어서 선배 이야기를 권하지 않는다: 고정 문구 + "무슨 일인지 말할래요" 하나."""
+    result, gen = emotional("T2", text=text)
+    assert result.answer == intent_module.T2_FRIEND_MESSAGE and gen.calls == []
+    assert result.follow_ups == [intent_module.BTN_TELL]
+    assert "선배" not in result.answer
+
+
+def test_other_t2_keeps_message_and_both_buttons():
+    for text in ("시험 망쳤어", "팀원이랑 싸웠어", "오늘 좀 우울해"):
+        result, _ = emotional("T2", text=text)
+        assert result.answer.startswith("오늘 좀 힘들었나 봐요.")
+        assert result.follow_ups == [intent_module.BTN_TELL, intent_module.BTN_SENIORS]
+
+
 def test_t2_mirrors_the_students_word():
     assert emotional("T2", feeling="속상")[0].answer.startswith("오늘 좀 속상했나 봐요.")
     assert emotional("T2")[0].answer.startswith("오늘 좀 힘들었나 봐요.")  # 낱말을 못 골랐을 때

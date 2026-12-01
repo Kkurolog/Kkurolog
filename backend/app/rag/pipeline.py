@@ -536,7 +536,7 @@ class RagPipeline:
             # 정규식이 놓친 돌려 말한 위기 표현("요즘 다 그만두고 싶어")도 T0 → 다른 어떤 문구보다 먼저 본다
             return safety("crisis_intent")
         # T1·T2·T3·T5: 감정을 받아 주는 고정 문구 (검색·큰 모델 호출 없음). T4 는 아래에서 선배 이야기로 답한다
-        emotional = emotional_reply_for(intent, safety_notice_shown) if intent is not None else None
+        emotional = emotional_reply_for(intent, safety_notice_shown, question) if intent is not None else None
         if emotional is not None:
             trace.route, trace.fixed_reply = "emotional", intent.emotional_state
             return RagAnswer(
