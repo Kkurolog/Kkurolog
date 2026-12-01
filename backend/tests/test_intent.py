@@ -220,7 +220,8 @@ def test_demo_greeting_with_question_is_not_intro():
 # ---- 꾸로록 자신에 대한 질문 (about_service 의 세부 측면): 고정 문구, 검색·LLM 없음 ----
 
 ASPECTS = [
-    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
+    "trust", "privacy", "privacy_who",
 ]
 
 

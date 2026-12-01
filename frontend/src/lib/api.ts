@@ -103,6 +103,8 @@ export type AboutAspect =
   | "goal" // 바라는 것
   | "stage" // 지금 어느 단계인지
   | "who"
+  | "who_team" // [추가] 만든 학생들이 어떤 학생들인지 (전공·팀 소개)
+  | "who_detail" // [추가] 팀원 개인에 대한 더 깊은 질문 (이름·학년·연락처 등은 알려 주지 않음)
   | "data"
   | "trust"
   | "privacy" // 질문이 저장되는지

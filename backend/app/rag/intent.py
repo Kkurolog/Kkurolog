@@ -42,10 +42,12 @@ Intent = Literal["greeting", "about_service", "career_question", "mentor_request
 OosKind = Literal["theory", "social", "realtime", "task", "other"]
 
 # about_service 안에서 어느 측면을 묻는지 (새 intent 를 늘리지 않고 여기서 나눈다)
-#   what: 뭘 할 수 있어·어떻게 써 / why: 왜 만들었어 / who: 누가 만들었어
+#   what: 뭘 할 수 있어·어떻게 써 / why: 왜 만들었어 / who: 누가·어디서 만들었어
+#   who_team: 만든 학생들이 어떤 학생들인지·전공 / who_detail: 팀원 개인에 대한 더 깊은 질문 (이름·학년·연락처·인원)
 #   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼 / privacy_who: 내 질문 누가 봐
 AboutAspect = Literal[
-    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
+    "trust", "privacy", "privacy_who",
 ]
 
 
@@ -221,6 +223,7 @@ Q_DIFFERENCE = "다른 AI랑 뭐가 달라?"
 Q_GOAL = "꾸로록은 뭘 하고 싶어?"
 Q_STAGE = "꾸로록은 다 완성된 거야?"
 Q_WHO = "꾸로록은 누가 만들었어?"
+Q_WHO_TEAM = "어떤 학생들이 만들었어?"
 Q_PRIVACY = "내 질문은 저장돼?"
 
 
@@ -340,12 +343,30 @@ ABOUT: dict[str, AboutEntry] = {
     "who": AboutEntry(
         body="\n\n".join(
             [
-                "2026년 2학기 테크포임팩트 캠퍼스에 참여한 서울시립대 학생 팀이 만들었어요.\n"
+                # 저장소 문서에는 근거가 없고, 팀원이 확인한 사실이다 (팀 확인: pcb1249, 2026-12-02. about-facts-draft.md F26·F27·F60)
+                "2026년 2학기 테크포임팩트 캠퍼스에 참여한 서울시립대 학생 팀이 만들었어요. "
                 "카카오임팩트와 서울시립대가 함께 여는 프로그램이에요.",
-                "거꾸로캠퍼스 선생님들과 이야기하면서 만들었어요.",
+                "거캠 학생들의 이야기를 직접 듣고, 어떤 도움이 필요한지 함께 정의하면서 만들었어요.",
             ]
         ),
-        follow_ups=[Q_NAME, Q_DEV],
+        follow_ups=[Q_WHO_TEAM, Q_DEV],
+    ),
+    # 만든 학생들이 어떤 학생들인지 (전공·팀 소개). 팀원 개인 정보는 넣지 않는다 (팀 확인: pcb1249, 2026-12-02)
+    # 버튼은 팀 이야기에서 선배 이야기로 돌아가게 진로 예시 질문 2개
+    "who_team": AboutEntry(
+        body="\n\n".join(
+            [
+                "꾸로록을 만든 팀에는 사회학·환경원예학·경영학·경제학·전자전기컴퓨터공학을 공부하는 서울시립대 학생들이 모여 있어요. "
+                "모두 거캠을 돕고 싶어서 이 프로젝트를 직접 골라 함께하게 됐어요.",
+                "서울시립대 팀에 대해서는 여기까지만 알려 드릴 수 있어요. 대신 거캠에서의 고민을 꾸로록과 함께 해결해 보는 건 어떨까요?",
+            ]
+        ),
+        follow_ups=[Q_JOB, Q_TRIAL],
+    ),
+    # 팀원 개인에 대한 더 깊은 질문 (이름·학년·연락처·팀장·SNS·인원). 알려 주지 않고 진로 이야기로 돌린다 (팀 확인: pcb1249, 2026-12-02)
+    "who_detail": AboutEntry(
+        body="서울시립대 팀에 대해서는 여기까지만 알려 드릴 수 있어요. 대신 거캠에서의 고민을 꾸로록과 함께 해결해 보는 것은 어떨까요?",
+        follow_ups=[Q_JOB, Q_TRIAL],
     ),
     "data": AboutEntry(
         body="\n\n".join(
@@ -807,7 +828,12 @@ about_aspect
   - "goal": 무엇을 바라는지, 목표·꿈·슬로건. 예: "꾸로록은 뭘 하고 싶어", "목표가 뭐야", "슬로건 있어?"
   - "stage": 완성된 것인지, 계속 쓸 수 있는지, 앞으로의 계획. 예: "다 완성된 거야?", "이거 테스트 중이야?",
     "언제까지 쓸 수 있어?", "앞으로 뭐가 더 생겨?"
-  - "who": 누가 만들었는지. 예: "누가 만들었어", "만든 사람이 누구야", "어디서 만든 거야"
+  - "who": 누가·어디서 만들었는지. 예: "누가 만들었어?", "어디서 만든 거야?"
+  - "who_team": 만든 사람들이 어떤 학생들인지, 전공, 팀 소개.
+    예: "어떤 학생들이 만들었어?", "무슨 전공이야?", "팀원 소개해 줘"
+  - "who_detail": 만든 팀원 개인에 대한 더 깊은 질문 (이름·학년·연락처·팀장·SNS·인원).
+    예: "팀원 이름 알려줘", "몇 학년이야?", "연락처 줘", "팀장 누구야?", "인스타 있어?", "몇 명이야?"
+    (선배의 이름을 묻는 말은 who_detail 이 아니라 data 다. 꾸로록을 만든 사람에 대해 물을 때만 who_detail)
   - "data": 무슨 자료로 답하는지, 꾸로록 안에 자료가 얼마나 들어 있는지, 선배의 이름을 알려 줄 수 있는지.
     꾸로록이 가진 자료 자체를 묻는 말은 '선배'라는 낱말이 있어도 about_service 다.
     예: "여기 선배 몇 명 이야기 들어있어?", "글이 몇 개나 있어?"

@@ -199,5 +199,16 @@
   {"text": "경제 공부하고 싶은데 선배들은 어떻게 시작했어?", "intent": ["career_question"], "note": "학과·진학 경계: 범위 밖이 아니다 (2026-12-02)"},
   {"text": "수능 준비한 선배는 어떻게 공부했어?", "intent": ["career_question"], "note": "학과·진학 경계: 범위 밖이 아니다 (2026-12-02)"},
   {"text": "의대 간 선배 있어?", "intent": ["career_question"], "note": "학과·진학 경계: 범위 밖이 아니다 (2026-12-02)"},
-  {"text": "디자인 전공한 선배 이야기 알려줘", "intent": ["career_question"], "note": "학과·진학 경계: 범위 밖이 아니다 (2026-12-02)"}
+  {"text": "디자인 전공한 선배 이야기 알려줘", "intent": ["career_question"], "note": "학과·진학 경계: 범위 밖이 아니다 (2026-12-02)"},
+  {"text": "누가 만들었어?", "intent": ["about_service"], "aspect": ["who"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "꾸로록 어디서 만든 거야?", "intent": ["about_service"], "aspect": ["who"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "꾸로록 만든 사람 누구야?", "intent": ["about_service"], "aspect": ["who", "who_team"], "note": "만든 팀 측면 경계: 애매해서 who·who_team 둘 다 허용 (2026-12-02)"},
+  {"text": "서울시립대 어떤 학생들이 만든 거야?", "intent": ["about_service"], "aspect": ["who_team"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "무슨 전공 학생들이야?", "intent": ["about_service"], "aspect": ["who_team"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "팀원 소개해 줘", "intent": ["about_service"], "aspect": ["who_team"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "만든 사람 이름 알려줘", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "팀장 누구야?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "몇 학년이야?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "꾸로록 몇 명이 만들었어?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "만든 사람 인스타 있어?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"}
 ]
