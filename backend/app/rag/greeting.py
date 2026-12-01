@@ -59,7 +59,7 @@ _CHUNK_REPEAT = re.compile(r"(.{2,}?)\1+")  # 2글자 넘는 덩어리의 반복
 
 def normalize(text: str) -> str:
     """판정용 글. 원문은 그대로 두고 이 글로만 판정한다."""
-    s = _KEEP_CHARS.sub("", text or "")
+    s = _KEEP_CHARS.sub(" ", text or "")  # 문장부호는 띄어쓰기로 ("꾸로록아,안녕" → "꾸로록아 안녕")
     s = re.sub(r"\s+", " ", s).strip().lower()
     question = s.endswith("?")
     s = s.rstrip("? ") if question else s  # 끝 물음표는 떼었다가 마지막에 하나만 붙인다. 가운데 물음표는 남겨 둔다 (전체 일치에서 걸린다)
@@ -156,7 +156,26 @@ def _blocked(judge: str) -> bool:
     return has_emotion_word(judge)
 
 
+# 이름을 부르는 인사: "꾸로록·꾸로록아·꾸로록야"가 글의 맨 앞이나 맨 뒤에 따로 붙어 있을 때만 떼어 낸다.
+#   "안녕 꾸로록", "꾸로록아 안녕", "꾸로록 고마워" → 떼고 판정 / "꾸로록이 뭐야"(조사가 붙음), "꾸로록아"(이름만),
+#   "안녕 꾸로록 너 뭐야"(뒤에 다른 말) → 떼지 않는다 → '꾸로록'이 막는 낱말이라 Haiku 로 간다
+_NAME = r"꾸로록(?:아|야)?"
+_NAME_BEFORE = re.compile(rf"{_NAME} (?P<rest>.+)")
+_NAME_AFTER = re.compile(rf"(?P<rest>.+?) {_NAME}(?P<q>\??)")
+
+
+def _strip_name(judge: str) -> str:
+    before = _NAME_BEFORE.fullmatch(judge)
+    if before:
+        return normalize(before["rest"])
+    after = _NAME_AFTER.fullmatch(judge)
+    if after:
+        return normalize(after["rest"] + after["q"])
+    return judge
+
+
 def _kind_of(judge: str) -> str | None:
+    judge = _strip_name(judge)
     if _blocked(judge):
         return None
     for kind, pattern in KIND_PATTERNS.items():
