@@ -25,10 +25,24 @@ function loadConversations(): Conversation[] | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as Conversation[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const list = parsed as Conversation[];
+    const fixed = list.map(neutralizeOldSensitiveTitle);
+    // 예전 위기 대화의 제목을 바꿨으면 바로 저장해서, 학생 글이 저장소에 제목으로 남지 않게 한다
+    if (fixed.some((c, i) => c !== list[i])) saveConversations(fixed);
+    return fixed;
   } catch {
     return null;
   }
+}
+
+// 이 기능 전에 저장된 대화: 첫 질문이 그대로 제목이다. 위기 안내(crisisNotice)나 민감한 답이 들어 있으면 중립 제목으로 바꾼다.
+// (예전 대화에는 감정 단계가 저장돼 있지 않아서, 감정 안내 T1~T3 만 있었던 대화는 구분할 수 없다)
+function neutralizeOldSensitiveTitle(conversation: Conversation): Conversation {
+  if (conversation.titleNeutral || !Array.isArray(conversation.messages)) return conversation;
+  const sensitive = conversation.messages.some((m) => m.role === "assistant" && (m.crisisNotice || m.sensitive));
+  if (!sensitive) return conversation;
+  return { ...conversation, title: neutralTitle(conversationStart(conversation)), titleNeutral: true, titlePending: false };
 }
 
 function saveConversations(conversations: Conversation[]) {
