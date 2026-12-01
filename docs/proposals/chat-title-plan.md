@@ -306,3 +306,28 @@
 - 답을 기다리는 중에 새로고침하면, 대화는 다시 열리지만 답은 오지 않는다 (기다리던 요청이 끊긴다. 질문만 남는다). 지금도 같은 동작이다 [추정함: 바뀐 것은 대화가 다시 열린다는 것뿐].
 - 이모지 중 여러 글자를 이어 붙인 것(가족 이모지 등)은 30자 경계에서 일부만 남을 수 있다. 반쪽 글자(�)는 생기지 않는다 [추정함: `Array.from`은 코드 포인트 단위].
 - `backend/CLAUDE.md`·`frontend/CLAUDE.md`(팀 공유 문서)의 설명에는 `sensitive`·sessionStorage를 적지 않았다. 필요하면 따로 고친다.
+
+## 8. 다른 PR과 합칠 때 (충돌 미리 보기) [확인함]
+- 방법: `git merge-tree --write-tree feat/chat-title <브랜치>` (실제로 합치지 않음). 세 브랜치 모두 main `5993f36`에서 갈라졌다.
+
+| 같이 합칠 브랜치 | 결과 | 부딪히는 곳 |
+|---|---|---|
+| `fix/intent-out-of-scope` (#73) | 충돌 없음 | `backend/app/schemas.py`, `frontend/src/lib/api.ts` 자동으로 합쳐짐 |
+| `feat/greeting-rules` (#74) | 충돌 없음 | 같음 |
+| `feat/crisis-policy` (#76) | **충돌 1곳** | `backend/tests/test_ask.py` `test_ask_crisis_returns_safety_message`의 마지막 줄들 (이 브랜치 59-60줄 ↔ #76 60-63줄) |
+
+- #76 충돌 내용:
+  - 이 브랜치: `assert "109" in data["answer"]` + `assert data["sensitive"] is True …`
+  - #76: 번호를 뺐으므로 `assert data["answer"] == answer_service.SAFETY_MESSAGE`, `"코치님" in …`, `not re.search(r"109|1388|112|119", …)`
+  - 풀이: #76의 세 줄을 남기고 `assert data["sensitive"] is True` 한 줄을 더한다. `"109"` 줄은 버린다 (#76에서 번호를 뺐다).
+- `backend/app/main.py`는 자동으로 합쳐진다. 합친 뒤 `is_crisis_followup`(호출 횟수 제한 건너뛰기)과 `response.sensitive = ask_log.is_sensitive(...)`가 함께 있다. 위기 직후 짧은 말(A2)도 `sensitive`가 된다.
+- 어느 쪽이 먼저 합쳐지든, 나중 PR은 main을 받아 위 한 곳을 고치고 pytest를 다시 돌린다.
+
+## 9. 팀에 알릴 문장 초안 (팀 공유 문서는 고치지 않았다)
+
+**`backend/CLAUDE.md`의 API 표 `POST /ask` 응답 칸에 더할 말**
+> 응답에 `sensitive`(bool)가 있다. 위기 안내·감정 안내(T1~T3)·들어주기 버튼처럼 민감한 답이면 true다. 기준은 질문 기록의 민감 판정 `asklog/recorder.is_sensitive`와 같다 (질문 기록이 꺼져 있어도 채운다). 프론트는 이 값으로 대화 제목에 학생 글을 쓰지 않는다. 민감 판정을 바꾸면 응답과 질문 기록이 함께 바뀐다.
+
+**`frontend/CLAUDE.md`의 `lib/useChat.ts` 설명에 더할 말**
+> 지금 보던 대화 id 는 이 탭의 sessionStorage(`kkurolog-current-chat`)에 두고, 새로고침하면 그 대화를 다시 연다 (목록에 없으면 새 채팅 화면. 새 채팅·로고·그 대화 지우기면 지운다).
+> 대화 제목: 새 대화는 중립 제목("12월 2일 대화", 만든 날짜)으로 시작하고, 학생 글은 답이 온 뒤에야 제목이 된다. 인사·잡담·막연한 말(greeting·smalltalk·unclear)이 아닌 첫 답이 오면 그 질문 글(30자, 글자 단위로 자름)로 정한다. 응답의 `sensitive`가 한 번이라도 true 면 중립 제목으로 고정한다. 예전 대화 중 위기 안내가 든 것은 불러올 때 중립 제목으로 바꾼다.
