@@ -1,5 +1,7 @@
 """POST /ask 테스트: 응답 형식, 답변 종류(answer_type), 공개 등급 규칙, 호출 횟수 제한."""
 
+import re
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -55,7 +57,10 @@ def test_ask_crisis_returns_safety_message(question):
     assert data["answer_type"] == "safety"
     assert data["has_enough_evidence"] is True
     assert data["sources"] == []
-    assert "109" in data["answer"]
+    # 위기 안내에는 전화번호를 넣지 않고 코치님·어른에게 연결한다 (docs/proposals/crisis-policy-plan.md)
+    assert data["answer"] == answer_service.SAFETY_MESSAGE
+    assert "코치님" in data["answer"]
+    assert not re.search(r"109|1388|112|119", data["answer"])
 
 
 def test_ask_rejects_empty_question():

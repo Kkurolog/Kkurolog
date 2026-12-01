@@ -27,7 +27,7 @@ import logging
 import re
 
 from app import config
-from app.rag.intent import INTRO_MESSAGE, fast_path_intent, template_for
+from app.rag.intent import COACH, INTRO_MESSAGE, fast_path_intent, template_for
 from app.rag.models import AnswerTrace
 from app.schemas import AnswerType, AskResponse, Source
 
@@ -85,25 +85,16 @@ CRISIS_PATTERNS = [
 ]
 _CRISIS_REGEX = re.compile("|".join(CRISIS_PATTERNS))
 
-# 문구 원칙: 방법·수단·장소를 쓰지 않는다. 진단명을 붙이지 않는다. 전화가 부담스러운 학생을 위해 문자·카톡 창구를 함께 적는다.
-# 창구는 공식 창구만 쓴다 (109·1388·112·119). 번호를 바꾸려면 출처를 확인한다.
+# 문구 원칙: 방법·수단·장소를 쓰지 않는다. 진단명을 붙이지 않는다.
+# 전화번호는 넣지 않는다 (109·1388·112·119 모두). 꾸로록이 답하지 않고 사람(거꾸로캠퍼스 코치님·가족·믿을 수 있는 어른)에게 연결한다.
+# 번호를 다시 넣으려면 코치진 검토를 먼저 거친다. 계획: docs/proposals/crisis-policy-plan.md
 SAFETY_MESSAGE = (
     "지금 많이 힘들다는 게 느껴져요. 그 이야기를 꺼내 준 것만으로도 큰 용기예요.\n\n"
-    "이건 저 혼자 들을 이야기가 아니에요. 믿을 수 있는 어른 — 코치님이나 가족, 선생님 중 한 분에게 "
-    "오늘 중으로 꼭 이야기해 주세요.\n\n"
-    "지금 바로 이야기할 사람이 필요하면\n"
-    "자살예방상담 109 (24시간)\n"
-    "청소년전화 1388 · 문자 #1388 · 카카오톡 '다들어줄개'\n"
-    "위험한 상황이면 112 · 119\n\n"
-    "전화가 어려우면 문자나 카톡으로도 돼요."
+    f"이건 꾸로록이 답할 수 있는 이야기가 아니에요. {COACH}께 오늘 꼭 이야기해 주세요. "
+    "코치님께 바로 닿지 않으면 가족이나 믿을 수 있는 어른에게라도 꼭 이야기해 주세요. 혼자 견디지 않아도 돼요."
 )
-# 같은 대화에서 위기 안내를 이미 한 번 보여 줬을 때. 같은 긴 문구를 되풀이하지 않고 번호만 다시 준다
-SAFETY_MESSAGE_SHORT = (
-    "혼자 두고 싶지 않아요. 지금 바로 이야기할 수 있는 곳이에요.\n\n"
-    "자살예방상담 109 (24시간)\n"
-    "청소년전화 1388 · 문자 #1388\n"
-    "위험한 상황이면 112 · 119"
-)
+# 같은 대화에서 위기 안내를 이미 한 번 보여 줬을 때. 같은 긴 문구를 되풀이하지 않고 짧게 다시 권한다
+SAFETY_MESSAGE_SHORT = f"혼자 두고 싶지 않아요. {COACH}, 아니면 가족이나 믿을 수 있는 어른에게 꼭 이야기해 주세요."
 
 
 def safety_message(notice_shown: bool = False) -> str:

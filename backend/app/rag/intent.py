@@ -440,7 +440,10 @@ UNCLEAR_MESSAGE = "\n\n".join(
 # ⚠️ 모두 '초안'이다. 코치진 검토 뒤 확정한다. 모델이 생성하지 않는다 (전부 여기 있는 상수다).
 # 원칙: 과한 칭찬·결과 약속("다 잘될 거예요")·의무("이겨내세요")·진단명을 쓰지 않는다.
 #       방법·수단·장소는 어떤 문구에도 넣지 않는다. 꾸로록이 상담을 이어 가지 않고 사람에게 연결한다.
-#       상담 번호는 T0·T1 에만 넣는다 (T2·T3 에 넣으면 경고가 흔해져 정작 필요할 때 무시된다).
+#       상담 전화번호는 어떤 문구에도 넣지 않는다 (위기 안내 포함). 코치님·믿을 수 있는 어른에게 연결한다.
+# 코치님을 부르는 말. '상담 코치님'은 팀 확인 전이다. 없는 역할이면 "거꾸로캠퍼스 코치님" 으로 바꾼다
+# (위기 안내·T1·T5 문구가 모두 이 상수를 쓴다. 계획: docs/proposals/crisis-policy-plan.md 2-8)
+COACH = "거꾸로캠퍼스 코치님이나 상담 코치님"
 BTN_SENIORS = "선배들 이야기 들어볼래요"
 BTN_TALK = "조금 더 이야기할래요"
 BTN_TELL = "무슨 일인지 말할래요"
@@ -458,10 +461,9 @@ LISTEN_MESSAGE = (
 
 T1_BODY = (
     "꽤 오래 힘들었던 것 같네요. 그 상태로 버티는 게 얼마나 지치는 일인지 짐작해 봅니다.\n\n"
-    "이건 혼자 풀기 어려운 쪽에 가까워요. 코치님이나 믿을 만한 어른에게 한 번 털어놓아 보면 좋겠어요. "
+    f"이건 혼자 풀기 어려운 쪽에 가까워요. {COACH}께 한 번 털어놓아 보면 좋겠어요. "
     "말하는 것만으로 가벼워지기도 하거든요."
 )
-T1_HOTLINE = "혼자 견디기 버거우면 청소년전화 1388 에 연락해 봐도 좋아요. 24시간 열려 있어요."
 T2_MESSAGE = (
     "오늘 좀 {felt} 봐요.\n\n"
     "무슨 일이 있었는지 들어볼까요? 아니면 비슷한 시기를 지난 선배들 이야기가 도움이 될 수도 있어요."
@@ -473,7 +475,7 @@ T3_MESSAGE = (
 )
 T4_PREFACE = "{feeling} 게 당연해요. 그 시기를 지난 선배들 이야기를 찾아볼게요."
 T5_MESSAGE = (
-    "전문적인 상담은 제가 할 수 있는 일이 아니에요. 그건 코치님이나 상담 선생님이 훨씬 잘하세요.\n\n"
+    f"전문적인 상담은 제가 할 수 있는 일이 아니에요. 그런 이야기는 {COACH}께 해 주세요.\n\n"
     "제가 할 수 있는 건, 비슷한 고민을 지나온 거캠 선배들이 그때 어떻게 했는지 전해 주는 거예요."
 )
 
@@ -658,18 +660,17 @@ class FixedReply(BaseModel):
     about_aspect: AboutAspect | None = None
     follow_ups: list[str] = Field(default_factory=list)
     emphasis: str | None = None  # 굵게 강조할 문장 (text 안에 그대로 있다)
-    safety_notice: bool = False  # 상담 번호가 들어 있는 안내인지 (같은 대화에서 되풀이하지 않으려고 표시한다)
+    safety_notice: bool = False  # 위기 안내였는지 (감정 안내 T1~T5 는 언제나 False. 상담 전화번호는 어떤 문구에도 없다)
 
 
 def emotional_reply_for(result: IntentResult, notice_shown: bool = False) -> FixedReply | None:
     """
     감정·고민 입력(T1·T2·T3·T5)에 대한 고정 답변. T0(위기 안내)·T4(카드 답변)·none 은 None.
-    notice_shown: 이 대화에서 상담 번호 안내를 이미 보여 줬는지. 보여 줬으면 T1 의 번호 줄을 되풀이하지 않는다.
+    notice_shown: 이 대화에서 위기 안내를 이미 보여 줬는지. 지금은 쓰지 않는다 (T1 에 번호 줄이 없어졌다).
     """
     state = result.emotional_state
     if state == "T1":
-        text = T1_BODY if notice_shown else f"{T1_BODY}\n\n{T1_HOTLINE}"
-        return FixedReply(text=text, follow_ups=[BTN_SENIORS, BTN_TALK], safety_notice=not notice_shown)
+        return FixedReply(text=T1_BODY, follow_ups=[BTN_SENIORS, BTN_TALK])
     if state == "T2":
         felt = FEELINGS.get(result.feeling or "", FEELINGS["힘듦"])[0]
         return FixedReply(text=T2_MESSAGE.format(felt=felt), follow_ups=[BTN_TELL, BTN_SENIORS])

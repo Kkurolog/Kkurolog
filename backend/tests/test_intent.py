@@ -515,12 +515,26 @@ def test_agreement_words_are_not_crisis(text):
     assert answer_service.looks_like_crisis(text) is False
 
 
-def test_t1_acknowledges_and_puts_hotline_last():
+def test_t1_points_to_coaches_without_hotline():
+    """T1 은 코치님께 털어놓기를 권한다. 상담 전화번호는 넣지 않는다."""
     result, gen = emotional("T1")
     assert result.answer_type == "off_topic" and gen.calls == []
-    assert result.answer.endswith(intent_module.T1_HOTLINE) and result.safety_notice
+    assert result.answer == intent_module.T1_BODY and intent_module.COACH in result.answer
+    assert not HOTLINE.search(result.answer) and not result.safety_notice
     assert result.follow_ups == [intent_module.BTN_SENIORS, intent_module.BTN_TALK]
     assert result.answer != answer_service.SAFETY_MESSAGE
+
+
+def test_no_fixed_message_has_a_phone_number():
+    """위기 안내·감정 안내 어디에도 상담 전화번호를 넣지 않는다 (사람에게 연결한다)."""
+    texts = [
+        answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, intent_module.T1_BODY,
+        intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T5_MESSAGE, intent_module.LISTEN_MESSAGE,
+    ]
+    for text in texts:
+        assert not HOTLINE.search(text), text
+    for text in (answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, intent_module.T5_MESSAGE):
+        assert intent_module.COACH in text
 
 
 @pytest.mark.parametrize("state", ["T2", "T3", "T5"])
@@ -558,10 +572,7 @@ def test_notice_is_not_repeated_in_the_same_conversation():
     assert p.answer("죽고 싶어", safety_notice_shown=True).answer == answer_service.SAFETY_MESSAGE
     again = p.answer("죽고 싶어", safety_notice_shown=True, crisis_notice_shown=True)
     assert again.answer == answer_service.SAFETY_MESSAGE_SHORT != answer_service.SAFETY_MESSAGE
-    assert "109" in again.answer and "1388" in again.answer
-    # T1 을 다시 만나면 번호 줄을 뺀다
-    t1 = emotional("T1", safety_notice_shown=True)[0]
-    assert not HOTLINE.search(t1.answer) and t1.safety_notice is False
+    assert not HOTLINE.search(again.answer) and intent_module.COACH in again.answer
     # /ask 도 같다 (정규식 단계)
     first = client.post("/ask", json={"question": "죽고 싶어"}).json()
     second = client.post("/ask", json={"question": "죽고 싶어", "crisis_notice_shown": True}).json()
@@ -590,7 +601,7 @@ def test_buttons_do_not_keep_counselling():
 def test_no_fixed_message_mentions_method_means_or_place():
     texts = [
         answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, intent_module.T1_BODY,
-        intent_module.T1_HOTLINE, intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T4_PREFACE,
+        intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T4_PREFACE,
         intent_module.T5_MESSAGE, intent_module.LISTEN_MESSAGE,
     ]
     banned = re.compile(r"방법|수단|약|옥상|다리|목|칼|우울증|정신병|이겨내|극복|다 잘될")

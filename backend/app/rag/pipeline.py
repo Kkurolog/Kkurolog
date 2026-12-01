@@ -443,7 +443,7 @@ class RagPipeline:
         previous_question: 같은 대화의 바로 앞 질문. "더 자세히 알려줘" 같은 이어지는 질문을 이해하는 데 쓴다.
         previous_answer: 그 질문에 꾸로록이 한 답. 이어지는 질문일 때만 답변 모델에 보여 줘서 같은 말을 되풀이하지 않게 한다.
         seen_source_ids: 이 대화에서 이미 보여 준 글 번호. "다른 선배 얘기도 들려줘"일 때 그 글을 빼고 찾는다.
-        safety_notice_shown: 이 대화에서 상담 번호를 이미 보여 줬는지. true 면 가벼운 안내(T1)의 번호 줄을 되풀이하지 않는다.
+        safety_notice_shown: 이 대화에서 위기 안내를 이미 보여 줬는지. 지금은 쓰지 않는다 (상담 전화번호를 어떤 문구에도 넣지 않는다).
         crisis_notice_shown: 이 대화에서 위기 안내 전체 문구를 이미 보여 줬는지. true 일 때만 위기 안내를 짧게 준다.
         more_hint_shown: 이 대화에서 "다른 선배 이야기도 더 있어요"를 이미 보여 줬는지. 대화당 한 번만 붙인다.
         previous_source_ids: 바로 앞 답변에 쓴 글 번호 (화면에 보인 순서). 멘토 요청에서 '그 선배와 비슷한 멘토'를 고르는 데 쓴다.
@@ -481,7 +481,7 @@ class RagPipeline:
         meta: dict = {}
 
         def safety(route: str) -> RagAnswer:
-            # 위기 안내는 항상 고정 문구다 (모델이 쓰지 않는다). 전체 문구를 이미 보여 줬을 때만 번호만 짧게 다시 준다
+            # 위기 안내는 항상 고정 문구다 (모델이 쓰지 않는다). 전체 문구를 이미 보여 줬을 때만 짧게 다시 준다
             trace.route, trace.emotional_state = route, "T0"
             trace.fixed_reply = "safety_short" if crisis_notice_shown else "safety"
             return RagAnswer(
