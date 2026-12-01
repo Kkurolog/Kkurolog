@@ -113,6 +113,37 @@ export function withReplyTitle(conversation: Conversation, reply: AssistantMessa
   return { ...conversation, title: titleFrom(reply.question), titlePending: false };
 }
 
+// ---- 답을 받지 못한 질문 ----
+// 답을 기다리는 중에 새로고침하거나 탭을 닫으면 요청이 끊겨, 대화에는 질문만 남는다.
+// 그 대화를 다시 열면 질문 아래에 오류 안내(isError, 화면은 ChatMessageView 의 기존 오류 모양)를 끼워 보여 준다.
+// - 저장소에는 넣지 않는다. 다른 탭이 아직 답을 기다리는 중일 수 있어서다 (답이 오면 저장소가 바뀌고 안내가 사라진다)
+// - 바로 뒤가 답이 아닌 질문(다시 보낸 질문이 이어짐)과, 마지막 질문인데 이 탭에서 기다리는 중이 아닌 것에 붙인다
+// - isError 라서 다음 질문의 '바로 앞 답'으로 보내지 않는다 (ask 의 previousAnswer)
+export const NO_REPLY_MESSAGE = "답을 받지 못했어요. 같은 질문을 다시 보내 주세요.";
+
+export function withMissingReplies(messages: ChatMessage[], waiting: boolean): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  messages.forEach((message, i) => {
+    out.push(message);
+    if (message.role !== "user") return;
+    const next = messages[i + 1];
+    const missing = next ? next.role === "user" : !waiting;
+    if (missing) {
+      out.push({
+        id: `${message.id}-no-reply`,
+        role: "assistant",
+        content: NO_REPLY_MESSAGE,
+        question: message.content,
+        sources: [],
+        hasEnoughEvidence: true,
+        mentors: [],
+        isError: true,
+      });
+    }
+  });
+  return out;
+}
+
 // 메시지마다 붙이는 고유 ID (화면에서 목록을 그릴 때 key 로 쓴다)
 function newId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -192,6 +223,7 @@ function useChatState() {
   }
   const [pendingIds, setPendingIds] = useState<string[]>([]); // 답변을 기다리는 대화들
   const memory = useRef<Conversation[]>([]); // 저장소를 못 쓸 때를 대비해 화면이 들고 있는 목록
+  const leaving = useRef(false); // 페이지를 떠나는 중인지 (새로고침 등). 뒤로 가기로 돌아오면 다시 false
 
   // 대화 목록 바꾸기: 항상 '저장소의 최신 목록'을 읽어서 고친 뒤 저장한다.
   // (탭을 여러 개 열어 둬도, 한 탭이 들고 있던 옛 목록으로 덮어써서 지운 대화가 되살아나지 않게)
@@ -219,15 +251,29 @@ function useChatState() {
       setConversations(memory.current);
     }
     window.addEventListener("storage", handleStorage);
+    // 페이지를 떠나는 중(새로고침·다른 주소)이면 표시한다. 그때 끊긴 요청은 '실패 답'으로 저장하지 않는다 (ask)
+    function handleLeave() {
+      leaving.current = true;
+    }
+    function handleShow() {
+      leaving.current = false; // 뒤로 가기 캐시에서 돌아온 경우
+    }
+    window.addEventListener("beforeunload", handleLeave);
+    window.addEventListener("pagehide", handleLeave);
+    window.addEventListener("pageshow", handleShow);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("beforeunload", handleLeave);
+      window.removeEventListener("pagehide", handleLeave);
+      window.removeEventListener("pageshow", handleShow);
     };
   }, []);
 
   const current = conversations.find((c) => c.id === currentId) ?? null;
-  const messages = current?.messages ?? [];
   const loading = currentId !== null && pendingIds.includes(currentId);
+  // 답을 받지 못한 질문 아래에는 안내를 끼워 보여 준다 (저장하지 않는다. withMissingReplies)
+  const messages = withMissingReplies(current?.messages ?? [], loading);
 
   // 대화 하나에 메시지를 붙이고, 그 대화를 목록 맨 앞으로 올린다. 답이면 제목도 정한다 (withReplyTitle)
   function append(conversationId: string, message: ChatMessage) {
@@ -289,6 +335,9 @@ function useChatState() {
       moreHintShown,
       previousSourceIds,
     });
+    // 새로고침으로 요청이 끊겨 실패한 것이면 저장하지 않는다. 질문만 남고, 다시 열면 "답을 받지 못했어요" 안내가 보인다
+    // (저장하면 "backend 서버가 켜져 있는지 확인해 주세요"라는 오류 문구가 대화에 남는다)
+    if (reply.isError && leaving.current) return;
     append(id, reply);
     setPendingIds((prev) => prev.filter((p) => p !== id));
   }
