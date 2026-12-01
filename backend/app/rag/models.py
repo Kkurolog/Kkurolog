@@ -189,6 +189,7 @@ class RagAnswer(BaseModel):
     # 1차 의도 분석 결과 (app/rag/intent.py). 분석을 안 했거나 실패했으면 None
     intent: str | None = None
     user_context: str | None = None
+    title: str | None = None  # 대화 목록 제목 후보 (의도 분석의 핵심 주제, clean_title 을 거침)
     # 꾸로록 자신에 대한 질문(about_service)에 고정 문구로 답했을 때: 어느 측면인지, 다음에 물어볼 예시
     about_aspect: str | None = None
     follow_ups: list[str] = Field(default_factory=list)

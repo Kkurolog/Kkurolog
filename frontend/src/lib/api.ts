@@ -78,6 +78,7 @@ export type AskResponse = {
   safety_notice?: boolean;
   more_hint?: boolean; // [추가] 맺음말에 "다른 선배 이야기도 더 있어요"가 붙었는지. 받으면 다음 요청부터 more_hint_shown 을 보낸다
   crisis_notice?: boolean; // [추가] 위기 안내였는지. 받으면 다음 요청부터 crisis_notice_shown 을 보낸다
+  title?: string | null; // [추가] 대화 목록 제목 후보 (핵심 주제, 15자 이내). 대화의 첫 진짜 질문의 답에서만 쓴다 (lib/useChat.ts)
   sensitive?: boolean; // [추가] 민감한 답인지 (위기·감정 안내, 들어주기 등). 참이면 이 대화의 제목을 중립 제목으로 고정한다 (lib/useChat.ts)
   // [추가] 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때 "막막한 게 당연해요. …"). 없으면 null
   preface?: string | null;

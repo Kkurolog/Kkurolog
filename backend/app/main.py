@@ -95,6 +95,8 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
     total_ms = round((time.perf_counter() - started) * 1000)
     # 민감한 답(위기·감정 안내 등)인지. 질문 기록과 같은 기준을 쓴다. 프론트는 이 대화의 제목에 학생 글을 쓰지 않는다
     response.sensitive = ask_log.is_sensitive(response, trace)
+    if response.sensitive:
+        response.title = None  # 민감한 대화에는 학생 글에서 나온 주제도 남기지 않는다 (날짜 제목)
     response.log_id = ask_log.schedule(background, request.question, response, trace, total_ms)
     return response
 

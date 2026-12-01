@@ -230,6 +230,9 @@ class AskResponse(BaseModel):
             "질문 기록(ask_logs)에 질문과 함께 저장한다"
         ),
     )
+    # [추가] 대화 목록 제목 후보: 의도 분석이 정한 핵심 주제 (15자 이내, 이름·학교·연락처·감정 표현은 검사로 버림).
+    # 화면은 대화의 첫 진짜 질문의 답에서만 쓰고, 없으면 질문 글로 제목을 정한다. 민감한 답(sensitive)이면 늘 null
+    title: str | None = Field(None, description="대화 목록 제목 후보 (핵심 주제). 없으면 null")
     about_aspect: AboutAspect | None = Field(
         None,
         description=(

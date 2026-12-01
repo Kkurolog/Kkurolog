@@ -424,3 +424,13 @@ def test_supabase_store_error_never_carries_the_question():
     with pytest.raises(store_module.StoreError) as err:
         store.insert({"id": "x", "question": "테스트용 문장"})
     assert "테스트용 문장" not in str(err.value) and err.value.code == "23514"
+
+
+def test_title_is_sent_for_questions_and_dropped_for_sensitive_answers(store, monkeypatch):
+    """대화 제목 후보(title)는 응답으로 나간다. 민감한 답이면 main.py 가 비운다 (화면은 날짜 제목)."""
+    use_pipeline(monkeypatch, IntentResult(intent="career_question", title="창업한 선배 이야기"))
+    assert ask("창업한 선배 있어?").json()["title"] == "창업한 선배 이야기"
+    use_pipeline(monkeypatch, IntentResult(intent="unclear", emotional_state="T1", title="잘못 들어온 제목"))
+    data = ask("테스트용 문장").json()
+    assert data["sensitive"] is True and data["title"] is None
+    assert ask("죽고 싶어").json()["title"] is None  # 위기 정규식은 의도 분석 전이라 처음부터 없다

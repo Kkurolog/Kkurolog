@@ -102,6 +102,8 @@ class IntentResult(BaseModel):
     has_greeting: bool = Field(False, description="인사말이 섞여 있는지. intent 와 별개다")
     user_context: str | None = Field(None, description="학생이 스스로 밝힌 상황 요약 (예: '18세, 창업 준비 중')")
     confidence: Literal["high", "low"] = "high"
+    # 대화 목록 제목 후보 (핵심 주제, 15자 이내 명사구). 후처리 clean_title 을 거친다. 화면은 대화의 첫 진짜 질문에서만 쓴다
+    title: str | None = None
     # 학생의 말에 담긴 감정의 단계 (아래 '감정·고민 입력' 참고). T0 이면 intent 와 상관없이 위기 안내로 답한다
     emotional_state: EmotionalState = "none"
     feeling: str | None = None  # 학생이 쓴 감정 낱말의 갈래 (FEELINGS 의 key). 고정 문구의 첫 줄을 학생의 말에 맞추는 데 쓴다
@@ -834,6 +836,14 @@ user_context
   예: "창업한 선배 있어?" → null (창업을 준비한다고 말한 적이 없다)
 - 이름·연락처·학교 밖 기관 이름은 넣지 않는다.
 
+title
+- 이 대화의 핵심 주제를 15자 이내 명사구로 쓴다. 대화 목록에 보일 제목이다.
+  예: "창업한 선배 있어?" → "창업한 선배 이야기", "대학 안 가고 취업한 선배 있어?" → "대학 대신 취업",
+      "수요그래프가 왜 우하향해?" → "경제학 질문", "꾸로록은 누가 만들었어?" → "꾸로록을 만든 사람들"
+- 사람 이름·학교 이름·연락처·주소는 넣지 않는다. 감정 표현(우울·불안·힘듦·죽음 등)도 넣지 않는다.
+  예: "저는 ○○고 2학년 김○○인데 디자인 전공한 선배 있어?" → "디자인 전공한 선배"
+- intent 가 greeting·smalltalk·unclear 이면 null. emotional_state 가 none·T4 가 아니면 null.
+
 confidence
 - 판정이 애매하면 "low", 분명하면 "high".
 """
@@ -857,6 +867,7 @@ INTENT_SCHEMA = {
         "exclude_career_fields": {"type": "array", "items": {"type": "string", "enum": list(CAREER_FIELD_TAGS)}},
         "has_greeting": {"type": "boolean"},
         "user_context": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "title": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         "confidence": {"type": "string", "enum": ["high", "low"]},
         "emotional_state": {"type": "string", "enum": ["none", "T0", "T1", "T2", "T3", "T4", "T5"]},
         "feeling": {"anyOf": [{"type": "string", "enum": list(FEELINGS)}, {"type": "null"}]},
@@ -877,6 +888,7 @@ INTENT_SCHEMA = {
         "exclude_career_fields",
         "has_greeting",
         "user_context",
+        "title",
         "confidence",
         "standalone_question",
         "wants_other",
@@ -886,6 +898,32 @@ INTENT_SCHEMA = {
     ],
     "additionalProperties": False,
 }
+
+# ---- 대화 제목 (핵심 주제) ----
+# 모델이 쓴 title 을 그대로 믿지 않는다. 아래에 걸리면 버리고, 화면은 질문 글(30자)로 제목을 정한다.
+TITLE_MAX_CHARS = 15
+TITLE_INTENTS = {"career_question", "mentor_request", "about_service"}  # 인사·잡담·막연한 말은 제목을 정하지 않는다
+TITLE_EMOTIONS = {"none", "T4"}  # 위기·감정 안내(T0~T3)·상담 질문(T5)은 날짜 제목
+# 연락처·주소·긴 숫자 (#73 clean_topic 과 같은 규칙. #73 이 합쳐지면 하나로 합친다)
+_TITLE_CONTACT = re.compile(
+    r"@|https?://|www\.|\d{2,4}[-.\s]?\d{3,4}[-.\s]?\d{4}|\d{6,}"
+    r"|[가-힣]+(시|군|구)\s+[가-힣]+(구|동|읍|면|로|길)|[가-힣]+(동|로|길)\s*\d+(-\d+)?|번지"
+)
+# 학교 이름 모양: "○○고등학교", "○○고 2학년", "○○중 학생" 등 ("고등학교 졸업", "중고 거래"는 막지 않는다. 대학교 이름은 진로 주제라 막지 않는다)
+_TITLE_SCHOOL = re.compile(r"[가-힣]{2,}(고등학교|중학교|초등학교)|[가-힣]{2,}(고|중|초)\s*\d\s*학년|[가-힣]{2,}(고|중|초)\s*(학생|재학|다니)")
+
+
+def clean_title(title: str | None, intent: str, emotional_state: str) -> str | None:
+    """모델이 쓴 대화 제목을 검사한다. 쓸 수 없으면 None (화면은 질문 글로 제목을 정한다)."""
+    if intent not in TITLE_INTENTS or emotional_state not in TITLE_EMOTIONS:
+        return None
+    text = re.sub(r"[\"'“”‘’「」]", "", title or "").strip()
+    if not text or len(text) > TITLE_MAX_CHARS:
+        return None
+    if _TITLE_CONTACT.search(text) or _TITLE_SCHOOL.search(text) or has_emotion_word(text):
+        return None
+    return text
+
 
 USER_CONTEXT_MAX_CHARS = 40  # 모델이 길게 쓰더라도 여기서 자른다
 STANDALONE_MAX_CHARS = 300
@@ -944,6 +982,7 @@ class ClaudeIntentAnalyzer:
             result.feeling = None
         if result.intent != "about_service":
             result.about_aspect = None
+        result.title = clean_title(result.title, result.intent, result.emotional_state)
         # 고쳐 쓴 질문은 앞 질문이 있었을 때만 믿는다 (없는데 채워 왔으면 버린다)
         standalone = (result.standalone_question or "").strip()
         result.standalone_question = standalone[:STANDALONE_MAX_CHARS] or None if previous_question else None

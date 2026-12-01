@@ -725,3 +725,55 @@ def test_pointed_index_out_of_range_uses_all_previous_seniors():
 
 def test_intro_says_gwaje_not_sukje():
     assert "과제를 대신" in ABOUT["what"].body and "숙제를 대신" not in ABOUT["what"].body
+
+
+# ---- 대화 제목 (핵심 주제, title) ----
+from app.rag.intent import clean_title  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        ("창업한 선배 이야기", "창업한 선배 이야기"),
+        ('"대학 대신 취업"', "대학 대신 취업"),  # 따옴표는 지운다
+        ("고등학교 졸업 뒤 진로", "고등학교 졸업 뒤 진로"),  # 학교 이름이 아니다
+        ("중고 거래 창업", "중고 거래 창업"),
+        ("한빛고 2학년 진로", None),  # 학교 이름 (지어낸 이름)
+        ("한빛고등학교 선배", None),
+        ("우울한 진로 고민", None),  # 감정 표현
+        ("010-1234-5678", None),  # 연락처
+        ("강남구 역삼동 선배", None),  # 주소
+        ("열다섯 글자를 훌쩍 넘어 버린 아주 긴 제목", None),  # 15자 넘음
+        ("   ", None),
+        (None, None),
+    ],
+)
+def test_clean_title_drops_names_schools_contacts_emotions(title, expected):
+    assert clean_title(title, "career_question", "none") == expected
+
+
+def test_clean_title_only_for_real_questions():
+    """인사·잡담·막연한 말, 위기·감정 안내(T0~T3)·상담 질문(T5)은 제목을 정하지 않는다 (날짜 제목)."""
+    for intent in ("greeting", "smalltalk", "unclear"):
+        assert clean_title("창업 이야기", intent, "none") is None
+    for state in ("T0", "T1", "T2", "T3", "T5"):
+        assert clean_title("창업 이야기", "career_question", state) is None
+    assert clean_title("창업 준비 고민", "career_question", "T4") == "창업 준비 고민"
+    assert clean_title("꾸로록을 만든 사람들", "about_service", "none") == "꾸로록을 만든 사람들"
+
+
+def test_claude_analyzer_asks_for_and_cleans_title():
+    payload = {"intent": "career_question", "has_greeting": False, "user_context": None, "confidence": "high",
+               "title": "한빛고 2학년 진로"}
+    analyzer, messages = analyzer_with(json_response(payload))
+    assert analyzer.analyze("저는 한빛고 2학년인데 진로 고민이에요").title is None  # 학교 이름 → 버림
+    assert "title" in messages.kwargs["output_config"]["format"]["schema"]["required"]
+    payload["title"] = "창업한 선배 이야기"
+    assert analyzer_with(json_response(payload))[0].analyze("창업한 선배 있어?").title == "창업한 선배 이야기"
+
+
+def test_title_reaches_response_and_is_dropped_when_sensitive():
+    from app.rag.adapter import to_ask_response
+
+    p, _, _ = pipeline_with(IntentResult(intent="career_question", title="창업한 선배 이야기"))
+    assert to_ask_response(p.answer("창업한 선배 있어?")).title == "창업한 선배 이야기"
