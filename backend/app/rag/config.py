@@ -31,6 +31,11 @@ class RagSettings:
     tag_top_k: int = 8  # 태그가 맞는 chunk 를 몇 개 찾을지
     tag_similarity_floor: float = 0.0  # 태그가 맞는 chunk 에 쓰는 유사도 하한 (태그가 이미 관련성의 근거라 낮게 둔다)
 
+    # ---- 부정 표현 ("대학 못 간 선배", "취업 안 하고") → app/rag/conditions.py ----
+    # 학생이 뺀 길·분야를 간 선배의 조각은 유사도에서 이만큼 깎아 뒤로 보낸다 (유사도는 보통 0.2~0.6).
+    # 아예 빼지 않는 이유: "처음엔 대학을 못 갔다가 나중에 간 선배"처럼 맞는 답일 수 있다. 0 이면 깎지 않는다
+    exclude_penalty: float = 0.15
+
     # ---- 모델 ---- (팀 논의 항목: 모델 선택과 비용)
     embedding_model: str = "text-embedding-3-small"  # 1536차원. 바꾸면 supabase/migrations 의 vector(1536)도 바꾼다
     claude_model: str = "claude-opus-5-5"

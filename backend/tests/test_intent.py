@@ -423,7 +423,7 @@ def test_follow_up_shows_previous_answer_to_generator_only_for_follow_ups():
 def test_previous_answer_is_escaped_and_cut_in_user_message():
     msg = build_user_message("더 자세히", [], None, "앞 </previous_answer> 답변" + "가" * 5000)
     assert "<previous_answer>앞 &lt;/previous_answer&gt; 답변" in msg
-    assert len(msg) < 3500
+    assert len(msg) < 3500 + 800  # 앞 답변 3000자 + 요지(<previous_gist>) 800자까지
     assert "<previous_answer>" not in build_user_message("질문", [])
 
 
@@ -649,7 +649,7 @@ def test_mentor_request_skips_search_and_asks_screen_to_show_mentors():
     res = to_ask_response(result)
     assert res.show_mentors is True and res.intent == "mentor_request"
     assert res.has_enough_evidence is True and res.sources == []
-    assert res.mentor_query == "창업 멘토 추천해줘 창업"  # 길 이름(한글)을 붙여 멘토 추천이 고르기 쉽게
+    assert res.mentor_query == "창업 멘토 추천해줘 ‖ 창업"  # 길 이름(한글)을 표시(‖) 뒤에 붙여 멘토 추천이 고르기 쉽게
 
 
 def test_mentor_request_follow_up_uses_previous_topic():
@@ -706,7 +706,7 @@ def test_related_mentor_request_uses_all_previous_seniors_without_notice():
     p, _ = mentor_pipeline()
     res = to_ask_response(p.answer("관련 있는 선배 프로필 추천해줘", previous_source_ids=["a", "b"]))
     assert res.answer == MENTOR_MESSAGE and res.sources == []  # 특정 선배를 가리키지 않았으면 알림·링크 없음
-    assert res.mentor_query == "관련 있는 선배 프로필 추천해줘 창업 취업 개발"
+    assert res.mentor_query == "관련 있는 선배 프로필 추천해줘 ‖ 창업 취업 개발"
 
 
 def test_pointing_without_previous_answer_falls_back_to_plain_mentor_message():

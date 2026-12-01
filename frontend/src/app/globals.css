@@ -1,5 +1,5 @@
 /* 전체 공통 스타일. 대부분의 스타일은 각 컴포넌트의 className(Tailwind)에 쓴다. */
-@import url("https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@300;400;500;600;700;900&display=swap");
 @import "tailwindcss";
 
 /*

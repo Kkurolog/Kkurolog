@@ -42,6 +42,7 @@ def _merge_sources(sources: list[RagSource]) -> list[Source]:
 
 def _to_structured(structured: RagStructured) -> StructuredAnswer:
     return StructuredAnswer(
+        result_line=structured.result_line,
         headline=structured.headline,
         sub_headline=structured.sub_headline,
         compare=structured.compare,

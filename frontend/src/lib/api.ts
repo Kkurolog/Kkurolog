@@ -33,13 +33,14 @@ export type AnswerCard = {
   one_liner: string | null; // status_short 와 같은 값 (예전 화면용). 새 화면은 status_short 를 쓴다
   status_short?: string | null; // 인터뷰 당시의 상태. 명사형 15자 이내, 회사·학교 이름 없음 (예: "대학 재학 · 프로젝트 활동")
   interview_year?: number | null; // 그 글이 쓰인 해. "2022년 인터뷰" 배지로 보여 준다
-  body: string[]; // 본문 조각 2~4개 (주어 없이 쓴 문장)
+  body: string[]; // 본문 문단 1~2개 (선배 1인칭 해요체 "~했어요")
   sources: Source[]; // 이 카드가 인용한 글 (카드별 출처, 보통 1개)
   avatar_id: string; // "avatar-1"~"avatar-7". 같은 선배는 항상 같은 값. 그림은 lib/avatar.ts 가 고른다
 };
 
 // [추가] 카드형 답변. components/AnswerCards.tsx 가 그린다
 export type StructuredAnswer = {
+  result_line?: string | null; // [추가] 머리말 위 작은 회색 한 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있을 때만
   headline: string; // 질문에 대한 한 문장 답
   sub_headline?: string | null; // [추가] 머리말 바로 아래 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말보다 작고 덜 굵게 그린다
   compare: string | null; // 선배들의 길이 어떻게 다른지 한 줄 (카드 2장 이상일 때만)
@@ -70,6 +71,7 @@ export type AskResponse = {
   // [추가] 글이 물은 주제를 직접 다루지 않아 가까운 이야기로 답했는지. true 면 show_mentors 도 true 다
   topic_indirect?: boolean;
   show_mentors?: boolean;
+  // 멘토 추천에 그대로 넘기는 말. "학생의 질문 ‖ 백엔드가 덧붙인 말" 모양일 수 있다. 화면에 보여 주지 않는다
   mentor_query?: string | null;
   no_more?: boolean;
   // [추가] 상담 번호가 들어 있는 안내(위기 안내 등)였는지. 받으면 같은 대화의 다음 요청부터 safety_notice_shown 을 보낸다
@@ -231,7 +233,7 @@ export type Mentor = {
   exit_year: number; // 엑시트(졸업) 연도
   career_paths: string[]; // 진로 경로 (대학 진학 / 해외 대학 / 취업 / 창업 / 디자인·예술 / 개발 / 기타 경로)
   path_summary: string; // 진로 경로 한 줄 요약
-  summary: string; // 경험 요약 1~2줄
+  summary?: string; // 경험 요약 1~2줄. 학생 화면은 쓰지 않는다. 채팅 추천(/mentors/recommend)에는 오지 않는다 (backend RecommendedMentor)
   tags: string[]; // 경험 태그
   topics: string[]; // 답변 가능 주제
   available: boolean; // 지금 연락 가능한지

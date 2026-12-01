@@ -28,12 +28,23 @@ from dataclasses import dataclass, field
 
 from app.rag.cards import (
     MAX_MIXED_SUMMARY_PARAGRAPHS,
+    apply_interview_tense,
     apply_senior_labels,
     assemble_cards,
     assemble_summary,
+    card_copy_lengths,
     compose_text,
     lift_sub_headline,
+    result_line_for,
     valid_summary,
+)
+from app.rag.conditions import (
+    FIELD_DETAIL_TERMS,
+    field_details_in,
+    join_mentor_query,
+    normalize_for_search,
+    only_non_it_dev,
+    parse_conditions,
 )
 from app.rag.config import RagSettings
 from app.rag.embedding import Embedder
@@ -44,11 +55,15 @@ from app.rag.intent import (
     LISTEN_MESSAGE,
     IntentAnalyzer,
     IntentResult,
+    apply_conditions,
     emotional_reply_for,
+    excluded_tags,
+    exclusion_words,
     MENTOR_MESSAGE,
     MENTOR_POINTED_MESSAGE,
     fixed_reply_for,
     mentor_query,
+    mentor_query_extra,
     mentor_words,
     has_emotion_word,
     preface_for,
@@ -86,13 +101,36 @@ def strip_author(title: str, nickname: str) -> str:
     return title
 
 
+_BRACKETED = re.compile(r"\s*\[[^\]]{1,20}\]\s*")
+
+
+def strip_nickname(title: str, nickname: str) -> str:
+    """
+    제목 속 별명을 지운다. 예: "공동체 삶을 고민하는 [공주] 이야기" → "공동체 삶을 고민하는 이야기"
+    gschool.kr 글 39개 중 10개는 글쓴이 표기를 지운 뒤에도 제목 가운데에 별명이 남아 있었다 (9개는 [별명], 1개는 "루뎅이야기").
+    별명은 원문 사이트에서 이름을 찾는 열쇠가 된다 (3단계, 2026-11-30).
+      - [ ] 로 싼 말은 별명이든 아니든 모두 지운다 (별명이 바뀌어도 걸리게)
+      - 괄호 없이 붙은 그 글의 별명도 지운다
+      - 지운 뒤 끝이 '이야기'가 아니면 '이야기'를 붙인다 ("…전달하는 [허브]" → "…전달하는 이야기")
+    """
+    cleaned = _BRACKETED.sub(" ", title)
+    if nickname:
+        cleaned = cleaned.replace(nickname, " ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if cleaned != title.strip() and not cleaned.endswith("이야기"):
+        cleaned = f"{cleaned} 이야기"
+    return cleaned
+
+
 def public_title(chunk: Chunk) -> str:
     """
-    글 제목. L3 만 쓰고(글쓴이 표기는 지운다) L1·L2 는 빈 문자열.
+    글 제목. L3 만 쓰고(글쓴이 표기와 별명은 지운다) L1·L2 는 빈 문자열.
     인터뷰 제목에 졸업생 이름이 들어 있는 경우가 많아, 익명 글의 제목을 쓰면 누구인지 드러난다.
     (Claude 에게 넘기는 근거와 출처 모두에 적용)
     """
-    return strip_author(chunk.title, chunk.nickname) if chunk.visibility == "L3" else ""
+    if chunk.visibility != "L3":
+        return ""
+    return strip_nickname(strip_author(chunk.title, chunk.nickname), chunk.nickname)
 
 
 def to_source(chunk: Chunk) -> RagSource:
@@ -110,11 +148,13 @@ def to_source(chunk: Chunk) -> RagSource:
 
 MAX_MENTOR_TARGETS = 4  # 멘토 요청에서 참고할 앞 답변의 글 수 (카드 최대 4장)
 EXCLUDE_SEARCH_FACTOR = 4  # 이미 본 글을 뺄 때는 이만큼 더 넉넉히 찾는다
+DETAIL_SCAN = 8  # '의대' 같은 분야 상세 값으로 찾은 선배의 글에서 앞쪽 몇 조각을 살펴볼지
+DETAIL_CHUNKS = 2  # 그중 그 말이 나오는 조각을 몇 개까지 쓸지
 
 # 질문 기록에 함께 남기는 설정값 (나중에 "이 답은 어떤 설정에서 나왔나"를 알 수 있게)
 TRACED_SETTINGS = (
     "top_k", "max_posts", "similarity_floor", "neighbor_window", "tag_reserved_posts", "tag_top_k",
-    "tag_similarity_floor", "embedding_model", "claude_model", "claude_effort", "intent_model",
+    "tag_similarity_floor", "exclude_penalty", "embedding_model", "claude_model", "claude_effort", "intent_model",
 )
 
 
@@ -220,21 +260,41 @@ class RagPipeline:
         그 태그가 있는 선배의 chunk 만 한 번 더 찾아서 합친다 → build_context 가 그 선배들의 글을 먼저 고른다.
         """
         s = self.settings
-        vector = self.embedder.embed([question])[0]
+        # "자기개발" → "자기계발": 맞춤법 실수 때문에 IT 개발 글이 걸리지 않게 (app/rag/conditions.py)
+        vector = self.embedder.embed([normalize_for_search(question)])[0]
         # exclude_sources: 이미 보여 준 글 ("다른 선배 얘기도 들려줘"). 그 글을 빼도 남는 게 있게 더 넉넉히 찾는다
         exclude = exclude_sources or set()
-        widen = EXCLUDE_SEARCH_FACTOR if exclude else 1
+        # 학생이 뺀 길·분야 ("대학 못 간", "취업 안 하고"). 의도 분석이 없으면 규칙으로만 찾는다
+        unwanted = excluded_tags(intent) if intent else parse_conditions(question).excluded
+        # 깎을 대상만 정한다 (답변 모델에 '뺀 조건'으로 알리지는 않는다): '개발'이 동음이의어뿐이면 IT 선배를 뒤로
+        penalized = unwanted | ({"dev_it"} if only_non_it_dev(question) else set())
+        # 뺀 길의 조각이 뒤로 가도 남는 게 있게, 뺀 것이 있으면 더 넉넉히 찾는다 ("대학 말고 다른 길"은 대학 글이 많이 걸린다)
+        widen = EXCLUDE_SEARCH_FACTOR if exclude or penalized else 1
         hits = [
-            h
+            self.penalize(h, penalized)
             for h in self.store.search(vector, s.top_k * widen)
             if h.score >= s.similarity_floor
             and h.chunk.visibility in PUBLIC_VISIBILITY
             and h.chunk.source_id not in exclude
         ]
+        hits.sort(key=lambda h: h.score, reverse=True)
+        # 넓게 찾은 건 '깎은 뒤에도 남을 후보'를 얻으려는 것뿐이다. 답변 모델에 넘기는 양은 그대로 두려고,
+        # 다시 줄 세운 뒤 원래 개수(top_k)만 남긴다. (이미 본 글을 빼는 경우는 예전처럼 넉넉히 둔다)
+        trim = bool(penalized) and not exclude
+        if trim:
+            hits = hits[: s.top_k]
         paths = intent.career_paths if intent else []
         fields = intent.career_fields if intent else []
-        if s.tag_reserved_posts <= 0 or not (paths or fields):
+        # 정식 태그가 없는 분야("의대" → field_detail "의학")를 가진 선배의 글. 태그가 맞는 선배처럼 자리를 먼저 준다
+        detail = self.detail_hits(question, hits[0].score if hits else s.similarity_floor, exclude, unwanted)
+        if s.tag_reserved_posts <= 0 or not (paths or fields or detail):
             return Retrieval(hits=hits)
+        if not (paths or fields):
+            merged = {h.chunk.chunk_id: h for h in [*detail, *hits]}
+            return Retrieval(
+                hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
+                tagged_sources={h.chunk.source_id for h in detail},
+            )
 
         tagged = [
             h
@@ -244,12 +304,51 @@ class RagPipeline:
             if h.score >= s.tag_similarity_floor
             and h.chunk.visibility in PUBLIC_VISIBILITY
             and h.chunk.source_id not in exclude
+            and not unwanted & {*h.chunk.career_paths, *h.chunk.career_fields}  # 뺀 길의 선배에게는 자리를 먼저 주지 않는다
         ]
+        if trim:
+            tagged = tagged[: s.tag_top_k]
+        tagged = [*detail, *tagged]
         merged = {h.chunk.chunk_id: h for h in [*tagged, *hits]}  # 같은 chunk 는 한 번만
         return Retrieval(
             hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
             tagged_sources={h.chunk.source_id for h in tagged},
         )
+
+    def detail_hits(self, question: str, score: float, exclude: set[str], unwanted: set[str]) -> list[ScoredChunk]:
+        """
+        질문에 '의대'처럼 정식 태그가 없는 분야의 말이 있으면, 그 분야 상세 값(people.field_detail)을 가진 선배의 글에서
+        그 말이 나오는 조각을 고른다 (글마다 최대 DETAIL_CHUNKS 개, 없으면 첫 조각).
+        score: 붙일 점수. 이번 검색의 1등 점수를 준다 (학생이 콕 집어 물은 분야라 가장 앞에 둔다).
+        저장소가 상세 값 찾기를 못 하면(테스트용 메모리 저장소) 빈 목록.
+        """
+        find = getattr(self.store, "sources_with_field_detail", None)
+        details = field_details_in(question)
+        if find is None or not details:
+            return []
+        found: list[ScoredChunk] = []
+        for detail in details:
+            pattern = FIELD_DETAIL_TERMS[detail]
+            for source_id in find(detail):
+                if source_id in exclude:
+                    continue
+                chunks = [
+                    c for c in self.store.get_chunks(source_id, list(range(1, DETAIL_SCAN + 1)))
+                    if c.visibility in PUBLIC_VISIBILITY and not unwanted & {*c.career_paths, *c.career_fields}
+                ]
+                picked = [c for c in chunks if pattern.search(c.content)][:DETAIL_CHUNKS] or chunks[:1]
+                found += [ScoredChunk(chunk=c, score=score) for c in picked]
+        return found
+
+    def penalize(self, hit: ScoredChunk, unwanted: set[str]) -> ScoredChunk:
+        """
+        학생이 뺀 길·분야를 간 선배의 조각은 점수를 깎아 뒤로 보낸다 (아예 빼지는 않는다).
+        "돈이 없어서 대학 못 간 선배" 에는 처음엔 못 갔다가 나중에 대학에 간 선배도 맞는 답일 수 있어서다.
+        그런 선배가 쓰이면 답변 모델이 그 사실을 밝힌다 (generator 지시문 20번).
+        """
+        if unwanted and unwanted & {*hit.chunk.career_paths, *hit.chunk.career_fields}:
+            return hit.model_copy(update={"score": hit.score - self.settings.exclude_penalty})
+        return hit
 
     # ---- 3. 앞뒤 chunk 붙이고 글 단위로 묶기 ----
     def build_context(self, found: Retrieval | list[ScoredChunk]) -> list[ContextDoc]:
@@ -286,10 +385,16 @@ class RagPipeline:
         return docs
 
     @staticmethod
-    def related_mentor_query(question: str, used: list[RagSource], given: dict[str, Chunk]) -> str:
+    def related_mentor_query(
+        question: str, used: list[RagSource], given: dict[str, Chunk], intent: IntentResult | None = None
+    ) -> str:
         """답변에 쓴 선배들의 길·분야를 멘토 추천에 넘길 말로 만든다 (학생의 말 + 길·분야 이름)."""
         tags = [t for s in used if s.chunk_id in given for t in [*given[s.chunk_id].career_paths, *given[s.chunk_id].career_fields]]
-        return " ".join([question, *mentor_words(tags)]).strip()
+        if intent is not None:  # 학생이 뺀 길은 멘토 추천에도 빼라고 적어 보낸다
+            tags = [t for t in tags if t not in excluded_tags(intent)]
+        extra = exclusion_words(intent) if intent is not None else []
+        # 선배들의 길은 질문 속 말이 아니다 → 표시(MENTOR_QUERY_SEP) 뒤에 붙인다 (멘토 추천 이유가 '질문 속'이라고 하지 않게)
+        return join_mentor_query(question, [*mentor_words(tags), *extra])
 
     # ---- 멘토 요청 ----
     def mentor_answer(self, intent: IntentResult, question: str, previous_source_ids: list[str], meta: dict) -> RagAnswer:
@@ -318,7 +423,7 @@ class RagPipeline:
             answer_type="off_topic",
             answer=MENTOR_POINTED_MESSAGE if pointed else MENTOR_MESSAGE,
             sources=[to_source(c) for c in heads] if pointed else [],  # 가리킨 선배의 글 (원문 링크)
-            mentor_query=" ".join([mentor_query(intent, question), *words]).strip(),
+            mentor_query=join_mentor_query(intent.standalone_question or question, [*mentor_query_extra(intent), *words]),
             **meta,
         )
 
@@ -438,6 +543,8 @@ class RagPipeline:
             question = intent.standalone_question  # 이어지는 질문은 앞 질문과 합쳐 고쳐 쓴 것으로 찾고 답한다
             is_follow_up = True
             trace.is_follow_up, trace.standalone_question = True, question
+        if intent is not None:  # 부정 표현("대학 못 간")·동음이의어("자기개발")를 규칙으로 한 번 더 본다
+            apply_conditions(intent, question)
         # 멘토·프로필·연락할 선배를 찾는 말: 인터뷰 검색·답변 모델을 건너뛰고 멘토 카드를 보여 준다
         if intent is not None and intent.intent == "mentor_request":
             result = self.mentor_answer(intent, question, previous_source_ids or [], meta)
@@ -472,6 +579,8 @@ class RagPipeline:
             with timed(trace, "context"):  # 검색된 조각의 앞뒤 조각 붙이기
                 docs = self.build_context(found)
             trace.retrieval = retrieval_record(found, docs, intent, wants_other)
+            # 답변 모델에도 고친 말("자기개발" → "자기계발")로 묻는다. 그대로 두면 '개발' 이야기로 끌려간다
+            question = normalize_for_search(question)
             with timed(trace, "generate"):  # 답변 모델
                 if intent is None:
                     output = self.generator.generate(question, docs)
@@ -523,7 +632,14 @@ class RagPipeline:
         # 별명 대신 '선배 A/B/C' 라벨을 붙인다 (카드 제목·본문·출처가 같은 라벨을 쓴다)
         doc_labels = dict(zip([d.source_id for d in docs], senior_labels(len(docs))))
         structured = apply_senior_labels(structured, doc_labels)
-        used = [s for card in structured.cards for s in card.sources] + structured.summary_sources
+        structured = apply_interview_tense(structured)  # '지금은 ~' → '인터뷰 당시에는 ~' (카드 본문은 1인칭 과거형이라 빼고)
+        # 머리말 위 작은 회색 한 줄: "선배 이야기 N개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요" (카드가 있을 때만)
+        structured.result_line = result_line_for(structured, is_follow_up, previous_source_ids or [])
+        # 카드 본문이 원문을 얼마나 그대로 옮겼는지 (가장 긴 연속 일치 글자 수). 지금은 기록만 한다. 숫자만 찍고 글은 찍지 않는다
+        trace.copy_lengths = card_copy_lengths(structured, given)
+        if trace.copy_lengths:
+            logger.info("카드 본문 최장 일치 글자 수: %s", trace.copy_lengths)
+        used =[s for card in structured.cards for s in card.sources] + structured.summary_sources
         shown = seen | {s.source_id for s in used}
         has_more = not more_hint_shown and bool(found.tagged_sources - shown)
         structured.closing = with_more_hint(structured.closing, has_more)
@@ -543,7 +659,7 @@ class RagPipeline:
             question_type=intent.question_type if intent else None,
             # 글이 물은 주제를 직접 다루지 않으면(유형 F) 솔직히 밝힌 답변 아래에 멘토도 함께 보여 준다
             topic_indirect=indirect,
-            mentor_query=self.related_mentor_query(question, used, given) if indirect else None,
+            mentor_query=self.related_mentor_query(question, used, given, intent) if indirect else None,
             **meta,
         )
 
