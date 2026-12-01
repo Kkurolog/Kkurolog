@@ -1,6 +1,9 @@
 // 처음 방문한 사람에게만 한 번 보여주는 인트로 "빼꼼 꾸로록" (메인 화면 "/" 에서만, 약 2.5초)
 // 흐름: 노트 줄 종이만 보임 → 아래에서 노란 돔(꾸로록)이 눈을 뜬 채 통통 올라와 메인 화면의 돔 자리에 앉음
-//       → 한 번 깜빡, 좌우로 두리번 → 종이가 스르르 사라지며 메인 화면이 나타남
+//       → 한 번 깜빡, 좌우로 두리번 → 화면 요소가 나타남:
+//         사이드바(data-intro="fade")는 페이드인, 가운데 글·입력창(data-intro="rise")은 살짝 아래에서 떠오르며 페이드인,
+//         오른쪽 아래 가이드 귀퉁이는 펼쳐져 있다가 같이 접힌다 (GuidePage 가 'kkurolog:intro-reveal' 신호를 받아 접음)
+// 인트로 동안 화면 요소는 globals.css 가 숨겨 둔다 (html[data-first-visit] [data-intro] …). 바탕은 메인 화면의 노트 줄 그대로.
 //
 // '처음 방문'은 이 브라우저 기준이다: 방문 표시(VISITED_KEY)도 대화 기록도 없으면 처음으로 본다.
 //  - 판단은 app/layout.tsx 의 <head> 작은 스크립트(FIRST_VISIT_SCRIPT)가 화면을 그리기 전에 한다.
@@ -18,12 +21,13 @@ const CHATS_KEY = "kkurolog-chats-v1"; // lib/useChat.ts 의 STORAGE_KEY (대화
 // <head> 에 넣는 스크립트 (React 보다 먼저 실행). 처음 방문 + 메인 화면 + 동작 줄이기 꺼짐이면 표시를 붙인다
 export const FIRST_VISIT_SCRIPT = `try{if(location.pathname==="/"&&!localStorage.getItem("${VISITED_KEY}")&&!localStorage.getItem("${CHATS_KEY}")&&!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.setAttribute("data-first-visit","")}}catch(e){}`;
 
+export const INTRO_REVEAL_EVENT = "kkurolog:intro-reveal"; // GuidePage 가 이 신호에 귀퉁이를 접는다
+const SOFT_OUT = "cubic-bezier(0.22, 1, 0.36, 1)"; // 빠르게 나와 부드럽게 멈춤
 const BOUNCE = "cubic-bezier(0.34, 1.4, 0.64, 1)"; // 살짝 지나쳤다 돌아오는 '통통'
 const EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
 
 export default function FirstVisitIntro() {
   const rootRef = useRef<HTMLDivElement>(null);
-  const paperRef = useRef<HTMLDivElement>(null);
   const domeRef = useRef<HTMLDivElement>(null);
   const eyesRef = useRef<HTMLDivElement>(null);
 
@@ -38,18 +42,32 @@ export default function FirstVisitIntro() {
     if (!showing) return;
 
     const root = rootRef.current!;
-    const paper = paperRef.current!;
     const dome = domeRef.current!;
     const eyesBox = eyesRef.current!;
     const animations: Animation[] = [];
     const timers: number[] = [];
     let done = false;
 
+    // 화면 요소 나타내기: 숨김(CSS)을 풀고, 시작 모습(투명·살짝 아래)에서 애니메이션으로 제자리에
+    function reveal() {
+      document.querySelectorAll<HTMLElement>("[data-intro]").forEach((el) => {
+        const rise = el.dataset.intro === "rise";
+        el.animate(
+          rise
+            ? [{ opacity: 0, translate: "0 28px" }, { opacity: 1, translate: "0 0" }]
+            : [{ opacity: 0 }, { opacity: 1 }],
+          { duration: rise ? 750 : 500, delay: rise ? 100 : 0, easing: SOFT_OUT, fill: "backwards" },
+        );
+      });
+      window.dispatchEvent(new Event(INTRO_REVEAL_EVENT));
+    }
+
     function finish() {
       if (done) return;
       done = true;
       timers.forEach(clearTimeout);
       animations.forEach((a) => a.cancel());
+      reveal();
       html.removeAttribute("data-first-visit");
       root.removeEventListener("pointerdown", finish);
       window.removeEventListener("keydown", finish);
@@ -60,15 +78,12 @@ export default function FirstVisitIntro() {
     // 메인 화면의 진짜 돔·눈 위치에 맞춰 덮개의 돔·눈을 놓는다 (끝나는 순간 그대로 이어지게)
     const realDome = document.querySelector<HTMLElement>("[data-kkuro-dome]");
     const realEyes = realDome?.querySelector("svg");
-    const main = document.querySelector<HTMLElement>("main.paper-lines");
     if (!realDome || !realEyes) {
       finish();
       return;
     }
     const d = realDome.getBoundingClientRect();
     const e = realEyes.getBoundingClientRect();
-    // 노트 줄을 메인 화면의 줄과 같은 높이에 맞춘다 (휴대폰은 위쪽 막대만큼 내려가 있다)
-    if (main) paper.style.backgroundPosition = `0 ${main.getBoundingClientRect().top}px`;
     Object.assign(dome.style, { left: `${d.left}px`, top: `${d.top}px`, width: `${d.width}px`, height: `${d.height}px` });
     Object.assign(eyesBox.style, { left: `${e.left}px`, top: `${e.top}px`, width: `${e.width}px`, height: `${e.height}px` });
     dome.style.visibility = eyesBox.style.visibility = "visible";
@@ -104,21 +119,14 @@ export default function FirstVisitIntro() {
       ),
     );
 
-    // 종이가 스르르 사라지며 메인 화면이 나타난다
-    timers.push(
-      window.setTimeout(() => {
-        const fade = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: "forwards" });
-        animations.push(fade);
-        fade.finished.then(finish).catch(() => {});
-      }, 2200),
-    );
+    // 두리번이 끝나면 화면 요소가 나타난다 (진짜 돔이 덮개의 돔과 같은 자리에서 이어받는다)
+    timers.push(window.setTimeout(finish, 2300));
 
     return finish;
   }, []);
 
   return (
     <div ref={rootRef} aria-hidden="true" className="first-visit-intro fixed inset-0 z-[200] cursor-pointer">
-      <div ref={paperRef} className="paper-lines absolute inset-0 bg-canvas" />
       <div ref={domeRef} className="invisible absolute rounded-full bg-accent" />
       <div ref={eyesRef} className="invisible absolute">
         <KkuroEyes className="size-full" />

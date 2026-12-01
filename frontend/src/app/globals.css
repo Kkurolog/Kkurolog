@@ -186,12 +186,20 @@
   }
 }
 
-/* 처음 방문 인트로 덮개 (components/FirstVisitIntro.tsx). <head> 스크립트가 <html data-first-visit> 를 붙였을 때만 보인다 */
+/* 처음 방문 인트로 (components/FirstVisitIntro.tsx). <head> 스크립트가 <html data-first-visit> 를 붙였을 때만:
+   덮개(돔·눈)를 보이고, 화면 요소(data-intro)·진짜 돔·가이드 귀퉁이(data-intro-hide)는 숨겨 둔다. 인트로가 끝나면 차례로 나타난다 */
 .first-visit-intro {
   display: none;
 }
 html[data-first-visit] .first-visit-intro {
   display: block;
+}
+html[data-first-visit] [data-intro] {
+  opacity: 0;
+}
+html[data-first-visit] [data-kkuro-dome],
+html[data-first-visit] [data-intro-hide] {
+  visibility: hidden;
 }
 
 /* 노트 줄무늬 바탕 (메인·채팅 화면). 64px 간격의 연한 블루 줄 */

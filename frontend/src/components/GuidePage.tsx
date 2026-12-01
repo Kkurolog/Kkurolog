@@ -3,6 +3,7 @@
 // - 귀퉁이를 왼쪽 위로 끌면 종이가 넘어가듯 뒷장(가이드)이 드러난다. 충분히 끌고 놓으면 끝까지 넘어가고,
 //   조금만 끌고 놓으면 제자리로 돌아간다. 귀퉁이(흰 접힌 면이나 블루 '?' 어디든)를 눌러도 넘어간다.
 // - 가이드 왼쪽 위 ← 를 누르면 종이만 다시 덮인다.
+// - 처음 방문 인트로(FirstVisitIntro) 중에는 귀퉁이가 펼쳐져(접히지 않은 상태) 있다가, 화면이 나타날 때 같이 접힌다.
 // - 가이드에서 '시작하기'를 누르면 종이가 다시 덮이고 바로 질문을 쓸 수 있게 입력창에 커서가 간다.
 //   Esc 를 누르면 종이만 다시 덮인다.
 //
@@ -11,7 +12,7 @@
 // 뒷장은 오른쪽 아래 삼각형만큼 보이고(clip-path), 접힌 면은 그 위의 삼각형으로 그린다.
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ArrowLeftIcon, CloseIcon } from "./icons";
 
@@ -56,11 +57,31 @@ export default function GuidePage() {
   const [open, setOpen] = useState(false);
   const [showHint, setShowHint] = useState(false); // '넘겨서 사용 가이드 보기' 말풍선
 
-  // 처음 온 학생에게만, 화면이 뜨고 잠시 뒤 말풍선을 띄운다
+  // 처음 방문 인트로 중이면: 귀퉁이를 펼친(0) 상태로 두고, 인트로가 화면을 보여줄 때 접는다.
+  // 화면을 그리기 전에 바꿔야 접힌 귀퉁이가 잠깐 보이지 않는다 (useLayoutEffect)
+  const [introPending, setIntroPending] = useState(false);
+  // 접을 때는 '그때의' 크기·함수를 쓴다 (휴대폰인지는 화면이 뜬 뒤에 알게 돼서, 처음 값으로 접으면 PC 크기로 커졌다 줄어든다)
+  const latest = useRef<{ rest: number; animateTo: (target: number, duration?: number, done?: () => void, toRest?: boolean) => void }>(
+    { rest: REST, animateTo: () => {} },
+  );
+  useLayoutEffect(() => {
+    if (!document.documentElement.hasAttribute("data-first-visit")) return;
+    setPeel(0); // eslint-disable-line react-hooks/set-state-in-effect -- 그리기 전에 펼친 상태로 바꿔야 한다
+    setIntroPending(true);
+    function fold() {
+      setIntroPending(false);
+      latest.current.animateTo(latest.current.rest, 700, undefined, true);
+    }
+    window.addEventListener("kkurolog:intro-reveal", fold, { once: true });
+    return () => window.removeEventListener("kkurolog:intro-reveal", fold);
+  }, []);
+
+  // 처음 온 학생에게만, 화면이 뜨고 잠시 뒤 말풍선을 띄운다 (인트로 중이면 인트로가 끝나고 귀퉁이가 접힌 뒤)
   useEffect(() => {
+    if (introPending) return;
     const timer = setTimeout(() => setShowHint(!hintDismissed()), 900);
     return () => clearTimeout(timer);
-  }, []);
+  }, [introPending]);
 
   function dismissHint() {
     setShowHint(false);
@@ -173,14 +194,20 @@ export default function GuidePage() {
     else animateTo(REST, 350, undefined, true);
   }
 
+  useEffect(() => {
+    latest.current = { rest: REST, animateTo };
+  });
+
   const covering = open; // 가이드가 화면을 다 덮었는지
-  const peekOpacity = Math.max(0, 1 - (peel - HOVER) / 120); // 넘길수록 '?'가 사라진다
+  // 넘길수록 '?'가 사라진다. 펼친 상태(인트로)에서 접힐 때는 귀퉁이가 커지면서 같이 나타난다
+  const peekOpacity = Math.max(0, Math.min(1, peel / REST, 1 - (peel - HOVER) / 120));
   const clip = covering
     ? "none"
     : `polygon(100% calc(100% - ${peel}px), 100% 100%, calc(100% - ${peel}px) 100%)`;
 
   return (
-    <div ref={areaRef} className="pointer-events-none absolute inset-0 z-30">
+    // data-intro-hide: 처음 방문 인트로 동안 숨겨 둔다 (그 사이 귀퉁이를 펼친 상태로 바꿔 둠)
+    <div ref={areaRef} data-intro-hide className="pointer-events-none absolute inset-0 z-30">
       {/* 뒷장: 꾸로록 사용 가이드 (블루 바탕 위 크림 창) */}
       <section
         aria-labelledby="guide-title"
