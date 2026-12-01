@@ -186,6 +186,14 @@
   }
 }
 
+/* 처음 방문 인트로 덮개 (components/FirstVisitIntro.tsx). <head> 스크립트가 <html data-first-visit> 를 붙였을 때만 보인다 */
+.first-visit-intro {
+  display: none;
+}
+html[data-first-visit] .first-visit-intro {
+  display: block;
+}
+
 /* 노트 줄무늬 바탕 (메인·채팅 화면). 64px 간격의 연한 블루 줄 */
 @utility paper-lines {
   /* 64px 마다 1px 줄 (각 칸의 63~64px 자리). Figma '꾸로록 답변창 (줄 간격 수정안)'.

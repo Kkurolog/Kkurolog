@@ -68,6 +68,7 @@ function KkuroCharacter({
         type="button"
         onClick={onClick}
         aria-label="꾸로록에게 추천 질문 받기 (입력창에 질문이 써져요)"
+        data-kkuro-dome // 처음 방문 인트로(FirstVisitIntro)가 이 돔·눈 위치에 맞춰 올라온다
         className="group pointer-events-auto absolute top-2 left-1/2 size-[900px] -translate-x-1/2 cursor-pointer sm:size-[1100px] rounded-full bg-accent transition-transform duration-300 ease-out hover:-translate-y-2 focus-visible:-translate-y-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-brand active:translate-y-0 lg:size-[1504px]"
       >
         <KkuroEyes
