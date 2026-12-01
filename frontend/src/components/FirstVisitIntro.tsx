@@ -1,8 +1,8 @@
 // 처음 방문한 사람에게만 한 번 보여주는 인트로 "빼꼼 꾸로록" (메인 화면 "/" 에서만, 약 2.5초)
 // 흐름: 노트 줄 종이만 보임 → 아래에서 노란 돔(꾸로록)이 눈을 뜬 채 통통 올라와 메인 화면의 돔 자리에 앉음
 //       → 한 번 깜빡, 좌우로 두리번 → 화면 요소가 나타남:
-//         사이드바(data-intro="fade")는 페이드인, 가운데 글·입력창(data-intro="rise")은 살짝 아래에서 떠오르며 페이드인,
-//         오른쪽 아래 가이드 귀퉁이는 펼쳐져 있다가 같이 접힌다 (GuidePage 가 'kkurolog:intro-reveal' 신호를 받아 접음)
+//         ① 사이드바(data-intro="fade") 페이드인 + 가운데 글·입력창(data-intro="rise") 살짝 아래에서 떠오르며 페이드인 — 동시에
+//         ② 그다음 오른쪽 아래 가이드 귀퉁이가 펼쳐져 있다가 접힌다 (GuidePage 가 'kkurolog:intro-reveal' 신호를 받아 접음)
 // 인트로 동안 화면 요소는 globals.css 가 숨겨 둔다 (html[data-first-visit] [data-intro] …). 바탕은 메인 화면의 노트 줄 그대로.
 //
 // '처음 방문'은 이 브라우저 기준이다: 방문 표시(VISITED_KEY)도 대화 기록도 없으면 처음으로 본다.
@@ -23,6 +23,7 @@ export const FIRST_VISIT_SCRIPT = `try{if(location.pathname==="/"&&!localStorage
 
 export const INTRO_REVEAL_EVENT = "kkurolog:intro-reveal"; // GuidePage 가 이 신호에 귀퉁이를 접는다
 const SOFT_OUT = "cubic-bezier(0.22, 1, 0.36, 1)"; // 빠르게 나와 부드럽게 멈춤
+const APPEAR = 700; // 사이드바(페이드인)와 가운데 요소(떠오르기)가 함께 나타나는 시간 (ms). 그다음 귀퉁이가 접힌다
 const BOUNCE = "cubic-bezier(0.34, 1.4, 0.64, 1)"; // 살짝 지나쳤다 돌아오는 '통통'
 const EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
 
@@ -56,10 +57,11 @@ export default function FirstVisitIntro() {
           rise
             ? [{ opacity: 0, translate: "0 28px" }, { opacity: 1, translate: "0 0" }]
             : [{ opacity: 0 }, { opacity: 1 }],
-          { duration: rise ? 750 : 500, delay: rise ? 100 : 0, easing: SOFT_OUT, fill: "backwards" },
+          { duration: APPEAR, easing: SOFT_OUT, fill: "backwards" },
         );
       });
-      window.dispatchEvent(new Event(INTRO_REVEAL_EVENT));
+      // 사이드바·가운데 요소가 다 나타난 뒤에 가이드 귀퉁이를 접는다
+      window.setTimeout(() => window.dispatchEvent(new Event(INTRO_REVEAL_EVENT)), APPEAR);
     }
 
     function finish() {
