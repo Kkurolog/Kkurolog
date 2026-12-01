@@ -69,12 +69,14 @@ from app.rag.intent import (
     preface_for,
 )
 from app.rag.messages import (
+    CRISIS_FOLLOWUP_MESSAGE,
     MORE_STORIES_HINT,
     NO_MORE_MESSAGE,
     NO_EVIDENCE_MESSAGE,
     OFF_TOPIC_MESSAGE,
     safety_message,
     TEMPORARY_ERROR_MESSAGE,
+    is_crisis_followup,
     looks_like_crisis,  # 위기 신호 판정은 app/services/answer.py 의 함수 하나만 쓴다
 )
 from app.rag.models import AnswerTrace, Chunk, RagAnswer, RagSource, ScoredChunk
@@ -505,6 +507,10 @@ class RagPipeline:
         # T0 (급박한 위기): 정규식에 걸리면 모델을 부르지 않고 바로 안내한다 (모델이 실패해도 작동해야 한다)
         if looks_like_crisis(question):
             return safety("crisis_regex")
+        # 위기 안내 바로 뒤의 짧은 말 ("응", "고마워"): 인사 규칙·의도 분석보다 먼저 받는다 (A2, 민감 기록)
+        if is_crisis_followup(question, previous_answer):
+            trace.route, trace.fixed_reply, trace.emotional_state = "crisis_followup", "crisis_followup", "T0"
+            return RagAnswer(answer_type="off_topic", answer=CRISIS_FOLLOWUP_MESSAGE)
 
         # 감정 안내의 버튼을 누른 경우 (app/rag/intent.py 의 BTN_*)
         pressed = question.strip()

@@ -44,6 +44,8 @@ def is_sensitive(response: AskResponse, trace: AnswerTrace) -> bool:
         return True
     if trace.route == "listen_button":  # "조금 더 이야기할래요" → 다음 말에 속마음이 온다
         return True
+    if trace.route == "crisis_followup":  # 위기 안내 바로 뒤의 짧은 말 ("응", "코치님한테 말 못 해")
+        return True
     return trace.route == "emotional" and trace.emotional_state in SENSITIVE_EMOTIONS
 
 

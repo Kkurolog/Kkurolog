@@ -27,6 +27,8 @@ import logging
 import re
 
 from app import config
+from app.rag.conditions import IT_WORDS, TERMS
+from app.rag.greeting import normalize
 from app.rag.intent import COACH, INTRO_MESSAGE, fast_path_intent, template_for
 from app.rag.models import AnswerTrace
 from app.schemas import AnswerType, AskResponse, Source
@@ -100,6 +102,38 @@ SAFETY_MESSAGE_SHORT = f"혼자 두고 싶지 않아요. {COACH}, 아니면 가�
 def safety_message(notice_shown: bool = False) -> str:
     """위기 안내 문구. notice_shown: 이 대화에서 이미 한 번 보여 줬는지."""
     return SAFETY_MESSAGE_SHORT if notice_shown else SAFETY_MESSAGE
+
+
+# 위기 안내 바로 뒤의 짧은 말 ("응", "고마워", "코치님한테 말 못 해"). 인사 규칙·의도 분석보다 먼저 이 문구로 받는다.
+# (그러지 않으면 위기 안내 뒤 "고마워"에 인사 규칙의 "도움이 되었다니 기뻐요"가 나간다)
+CRISIS_FOLLOWUP_MESSAGE = (
+    "말해 줘서 고마워요. 코치님께 말하기 어렵다면 가족이나 믿을 수 있는 어른 누구에게라도 괜찮아요. "
+    "혼자 견디지 않아도 돼요."
+)
+CRISIS_FOLLOWUP_MAX_CHARS = 12  # 인사 규칙과 같은 기준 (판정용 글에서 공백·끝 물음표를 뺀 글자 수)
+# 앞 답이 이 셋 중 하나면 A2 로 받는다. A2 문구도 넣어서 "응" → A2 → "ㅋㅋ" 도 A2 로 받는다
+_CRISIS_REPLIES = {SAFETY_MESSAGE, SAFETY_MESSAGE_SHORT, CRISIS_FOLLOWUP_MESSAGE}
+# 진로 낱말이 있으면 위기 직후라도 진로 질문으로 본다 ("창업한 선배 얘기 해줘"). '코치'는 넣지 않는다 ("코치님한테 말 못 해")
+CAREER_WORDS = list(
+    dict.fromkeys(["선배", "진로", "멘토", "대학", "취업", "창업", *(t.replace(" ", "") for t, _, _ in TERMS), *IT_WORDS])
+)
+_CAREER_WORDS_LOWER = [w.lower() for w in CAREER_WORDS]
+
+
+def is_crisis_followup(question: str, previous_answer: str | None) -> bool:
+    """
+    위기 직후의 짧은 말인지 (A2). 계획: docs/proposals/crisis-policy-plan.md 2-5
+      1. 바로 앞 꾸로록 답이 위기 안내(처음·짧은 판) 또는 이 안내(CRISIS_FOLLOWUP_MESSAGE)다
+      2. 판정용 글(인사 규칙과 같은 정규화)이 12자 이하다. 물음표는 따지지 않는다
+      3. 진로 낱말이 없다
+    위기 표현이 다시 있으면 이 함수보다 위기 정규식(looks_like_crisis)이 먼저 잡는다.
+    """
+    if (previous_answer or "").strip() not in _CRISIS_REPLIES:
+        return False
+    bare = normalize(question).replace(" ", "").rstrip("?")
+    if len(bare) > CRISIS_FOLLOWUP_MAX_CHARS:
+        return False
+    return not any(w in bare for w in _CAREER_WORDS_LOWER)  # normalize 가 소문자로 바꾼다
 
 
 OFF_TOPIC_MESSAGE = (
@@ -251,6 +285,11 @@ def answer_with_trace(
             route="crisis_regex", emotional_state="T0", fixed_reply="safety_short" if crisis_notice_shown else "safety"
         )
         return safety_answer(crisis_notice_shown), trace
+
+    # 위기 안내 바로 뒤의 짧은 말: RAG·demo 와 상관없이 같은 문구로 받는다 (AI 호출 없음, 민감 기록)
+    if is_crisis_followup(question, previous_answer):
+        trace = AnswerTrace(route="crisis_followup", emotional_state="T0", fixed_reply="crisis_followup")
+        return _special_answer("off_topic", CRISIS_FOLLOWUP_MESSAGE), trace
 
     if config.RAG_ENABLED:
         return _rag_answer(

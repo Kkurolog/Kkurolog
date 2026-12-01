@@ -528,8 +528,9 @@ def test_t1_points_to_coaches_without_hotline():
 def test_no_fixed_message_has_a_phone_number():
     """위기 안내·감정 안내 어디에도 상담 전화번호를 넣지 않는다 (사람에게 연결한다)."""
     texts = [
-        answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, intent_module.T1_BODY,
-        intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T5_MESSAGE, intent_module.LISTEN_MESSAGE,
+        answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, answer_service.CRISIS_FOLLOWUP_MESSAGE,
+        intent_module.T1_BODY, intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T5_MESSAGE,
+        intent_module.LISTEN_MESSAGE,
     ]
     for text in texts:
         assert not HOTLINE.search(text), text
@@ -580,6 +581,45 @@ def test_notice_is_not_repeated_in_the_same_conversation():
     assert first["safety_notice"] and second["safety_notice"] and first["answer"] != second["answer"]
 
 
+CRISIS_FOLLOWUP_CASES = ["싫어", "코치님한테 말 못 해", "코치님한테 말해야 돼?", "고마워", "응", "알겠어", "ㅋㅋ"]
+
+
+@pytest.mark.parametrize("text", CRISIS_FOLLOWUP_CASES)
+@pytest.mark.parametrize("before", ["SAFETY_MESSAGE", "SAFETY_MESSAGE_SHORT", "CRISIS_FOLLOWUP_MESSAGE"])
+def test_short_reply_right_after_crisis_gets_followup(text, before):
+    """위기 안내(처음·짧은 판)나 A2 안내 바로 뒤의 짧은 말은 인사 규칙·의도 분석보다 먼저 A2 문구로 받는다."""
+    p, gen, analyzer = pipeline_with(fast_path_intent(text) or IntentResult(intent="smalltalk"))
+    result = p.answer(text, previous_answer=getattr(answer_service, before))
+    assert result.answer == answer_service.CRISIS_FOLLOWUP_MESSAGE and result.answer_type == "off_topic"
+    assert result.trace.route == "crisis_followup" and result.trace.fixed_reply == "crisis_followup"
+    assert analyzer.calls == [] and gen.calls == [] and result.follow_ups == []
+
+
+def test_crisis_then_short_replies_chain():
+    """위기 → "응" → A2 → "ㅋㅋ" → A2 (/ask 전체 흐름)."""
+    first = client.post("/ask", json={"question": "죽고 싶어"}).json()
+    assert first["answer"] == answer_service.SAFETY_MESSAGE
+    second = client.post("/ask", json={"question": "응", "previous_answer": first["answer"]}).json()
+    assert second["answer"] == answer_service.CRISIS_FOLLOWUP_MESSAGE
+    third = client.post("/ask", json={"question": "ㅋㅋ", "previous_answer": second["answer"]}).json()
+    assert third["answer"] == answer_service.CRISIS_FOLLOWUP_MESSAGE
+
+
+def test_crisis_followup_does_not_catch_other_cases():
+    # 위기와 상관없는 대화의 "고마워" → 지금처럼 감사 문구
+    p, gen, _ = pipeline_with(fast_path_intent("고마워"))
+    thanks = p.answer("고마워", previous_answer=INTRO_MESSAGE)
+    assert thanks.answer.startswith("도움이 되었다니 기뻐요.") and thanks.trace.route != "crisis_followup"
+    # 위기 표현이 다시 있으면 위기 정규식이 먼저 (짧은 위기 안내)
+    p, _, _ = pipeline_with(IntentResult(intent="smalltalk"))
+    again = p.answer("죽고 싶어", previous_answer=answer_service.SAFETY_MESSAGE, crisis_notice_shown=True)
+    assert again.answer == answer_service.SAFETY_MESSAGE_SHORT
+    # 진로 낱말이 있거나 12자를 넘으면 평소대로
+    for text in ("창업 얘기 해줘", "코치님한테 말하기가 너무 어려운데 어떻게 하지"):
+        assert answer_service.is_crisis_followup(text, answer_service.SAFETY_MESSAGE) is False
+    assert answer_service.is_crisis_followup("고마워", None) is False
+
+
 def test_analyzer_failure_with_emotion_word_falls_to_t1():
     """분류가 실패했는데 감정 낱말이 있으면 안전한 쪽(T1)으로 답한다."""
     p, gen, _ = pipeline_with(TimeoutError("의도 분석 시간 초과"))
@@ -601,7 +641,7 @@ def test_buttons_do_not_keep_counselling():
 def test_no_fixed_message_mentions_method_means_or_place():
     texts = [
         answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, intent_module.T1_BODY,
-        intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T4_PREFACE,
+        answer_service.CRISIS_FOLLOWUP_MESSAGE, intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T4_PREFACE,
         intent_module.T5_MESSAGE, intent_module.LISTEN_MESSAGE,
     ]
     banned = re.compile(r"방법|수단|약|옥상|다리|목|칼|우울증|정신병|이겨내|극복|다 잘될")
