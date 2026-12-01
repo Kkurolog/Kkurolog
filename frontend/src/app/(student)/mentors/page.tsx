@@ -2,7 +2,7 @@
 // backend /mentors 에서 참여에 동의한 멘토 목록을 받아와 편지봉투로 보여준다 (넓은 화면에서 한 줄에 3명).
 // 제목 아래 카테고리 필을 누르면 그 진로 경로(career_paths)의 멘토만 보인다 (기본: 전체).
 // 편지지에 적힌 태그는 경험 태그(tags)라서, 필 이름과 태그가 달라도 괜찮다.
-// 멘토가 모두 예시 데이터(이름 끝에 "(demo)")면 이름에서 "(demo)"를 빼고, 제목 아래에 안내 한 줄을 보여준다.
+// 멘토가 모두 예시 데이터(이름 끝에 "(demo)")면 이름에서 "(demo)"를 빼고, 대신 제목 끝에 "(demo)"를 붙인다.
 // 봉투에 마우스를 올리면 편지지가 올라오고, '메일 보내기'를 누르면 메일 작성 창(ContactModal)이 열린다.
 "use client";
 
@@ -60,10 +60,11 @@ export default function MentorsPage() {
   return (
     <main className="paper-lines w-full flex-1 px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
       <div className="mx-auto flex w-full max-w-[878px] flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-display text-[30px] leading-[40px] text-brand sm:text-[36px] sm:leading-[48px]">멘토 찾아보기</h1>
-          {allDemo && <p className="text-[13px] leading-5 text-muted sm:text-sm">지금 보이는 멘토는 모두 예시(demo) 데이터예요. 실제 선배 정보가 아니에요.</p>}
-        </div>
+        {/* 멘토가 모두 예시 데이터면 제목 끝에 작게 "(demo)" */}
+        <h1 className="font-display text-[30px] leading-[40px] text-brand sm:text-[36px] sm:leading-[48px]">
+          멘토 찾아보기
+          {allDemo && <span className="ml-1 align-baseline text-[18px] text-muted sm:text-[20px]">(demo)</span>}
+        </h1>
 
         {/* 불러오는 중·오류·빈 목록: 거꾸로 매달린 꾸로록 */}
         {(loading || error || mentors.length === 0) && (
