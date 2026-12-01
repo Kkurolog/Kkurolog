@@ -30,6 +30,7 @@ def test_ask_keeps_old_fields():
     assert isinstance(data["answer"], str) and data["answer"]
     assert data["has_enough_evidence"] is True
     assert data["answer_type"] == "answer"
+    assert data["sensitive"] is False
     for source in data["sources"]:
         assert source["alumni"] and source["interview_id"]
         assert source["excerpt"]  # L1 이 아닌 출처는 excerpt 를 계속 채운다
@@ -56,6 +57,7 @@ def test_ask_crisis_returns_safety_message(question):
     assert data["has_enough_evidence"] is True
     assert data["sources"] == []
     assert "109" in data["answer"]
+    assert data["sensitive"] is True  # 질문 기록을 끄고 있어도(demo) 대화 제목을 중립으로 고정하라고 알린다
 
 
 def test_ask_rejects_empty_question():

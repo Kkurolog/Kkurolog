@@ -187,6 +187,9 @@ class AskResponse(BaseModel):
     safety_notice: bool = Field(False, description="상담 번호 안내가 들어 있는 답인지")
     # [추가] 위기 안내(answer_type safety)였는지. 받으면 다음 요청부터 crisis_notice_shown=true 를 보낸다
     crisis_notice: bool = Field(False, description="위기 안내였는지")
+    # [추가] 민감한 답인지 (위기 안내, 감정 안내 T1~T3, 들어주기 버튼 등). 질문 기록의 민감 판정(asklog/recorder.is_sensitive)과 같은 기준.
+    # 프론트는 이걸 받으면 그 대화의 제목을 학생 글 대신 중립 제목("12월 2일 대화")으로 고정한다
+    sensitive: bool = Field(False, description="민감한 답인지 (위기·감정 안내). 대화 제목에 학생 글을 쓰지 않는다")
     # [추가] 맺음말에 "다른 선배 이야기도 더 있어요"를 붙였는지. 받으면 다음 요청부터 more_hint_shown=true 를 보낸다
     more_hint: bool = Field(False, description="'다른 선배 이야기도 더 있어요'를 붙였는지")
     # [추가] 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때 "막막한 게 당연해요. …"). 없으면 null
