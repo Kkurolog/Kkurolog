@@ -1,11 +1,15 @@
 // 멘토 봉투 하나. 멘토 찾아보기 화면에서 멘토 1명을 편지봉투로 보여준다. (Figma '멘토리스트 – 개발 전달 (A안 확정)')
 // - 처음에는 편지지 위쪽의 이름 + 태그 2개만 보인다.
-// - 마우스를 올리면(또는 Tab 으로 고르면) 봉투가 살짝 기울고 편지지가 80px 올라오면서
+// - 마우스를 올리면(또는 Tab 으로 고르면·손가락으로 탭하면) 봉투가 살짝 기울고 편지지가 80px 올라오면서
 //   경력 → 졸업 연도 → '메일 보내기' 버튼이 나타난다.
 // 봉투 색(파랑·노랑)은 globals.css 의 .envelope-grid 가 순서에 따라 정해 준다 (--env-front / --env-flap / --env-back).
 // 연락이 불가능한 멘토(available=false)는 버튼이 흐리게 보이고 누를 수 없다.
+// - 마우스가 있는 PC: 봉투 아무 데나 눌러도 메일 쓰기 창이 열린다. 커서를 봉투 밖으로 옮기면 봉투가 닫힌다.
+// - 태블릿·휴대폰(손가락): 한 번 탭하면 봉투가 열리고, '메일 보내기' 버튼을 눌러야 메일 쓰기 창이 열린다.
+//   (태블릿은 화면이 PC처럼 넓어도 커서가 없으므로 손가락 기준으로 동작한다. 화면 크기가 아니라 누른 도구로 구분)
 // - 편지지의 태그 2개는 멘토마다 자유롭게 적은 '경험 태그'(tags)의 앞 2개다. 보여주고 싶은 단어를 앞에 적는다.
 //   (카테고리 필은 정해진 보기인 '진로 경로'(career_paths)로 거른다: mentors/page.tsx)
+import { useRef } from "react";
 import type { Mentor } from "@/lib/api";
 
 type Props = {
@@ -18,6 +22,22 @@ const MOVE = "transition-transform duration-[250ms] ease-out motion-reduce:trans
 
 export default function MentorEnvelope({ mentor, onContact }: Props) {
   const tags = mentor.tags.slice(0, 2).map((tag) => `#${tag}`);
+  const pointerType = useRef<string>(""); // 마지막으로 누른 도구: "mouse" | "touch" | "pen"
+
+  // 마우스로 봉투를 누르면 바로 메일 쓰기 (버튼을 누른 경우는 버튼이 처리)
+  function handleClick(e: React.MouseEvent<HTMLElement>) {
+    if (pointerType.current !== "mouse" || !mentor.available) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+    onContact(mentor);
+  }
+
+  // 마우스 커서가 봉투 밖으로 나가면, 클릭으로 생긴 선택(포커스)을 풀어 봉투를 닫는다.
+  // (키보드 Tab·손가락 탭으로 연 봉투는 그대로 열어 둔다)
+  function handlePointerLeave(e: React.PointerEvent<HTMLElement>) {
+    if (e.pointerType !== "mouse") return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur();
+  }
 
   return (
     // tabIndex: 키보드(Tab)와 휴대폰(탭)으로도 봉투를 열 수 있게 한다. 열린 뒤 Tab 을 한 번 더 누르면 버튼으로 간다.
@@ -25,7 +45,13 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
     <article
       tabIndex={0}
       aria-label={`${mentor.name} 멘토`}
-      className="group relative h-[274px] w-[250px] rounded-lg outline-offset-4 outline-brand focus-visible:outline-2"
+      onPointerDown={(e) => (pointerType.current = e.pointerType)}
+      onClick={handleClick}
+      onPointerLeave={handlePointerLeave}
+      // 마우스가 있는 기기에서만 손가락 모양 커서 (연락 가능한 멘토일 때)
+      className={`group relative h-[274px] w-[250px] rounded-lg outline-offset-4 outline-brand focus-visible:outline-2 ${
+        mentor.available ? "[@media(hover:hover)_and_(pointer:fine)]:cursor-pointer" : ""
+      }`}
     >
       {/* 봉투 전체: 왼쪽 위를 기준으로 왼쪽 7px·아래 7px 이동 + 반시계 3° */}
       <div
