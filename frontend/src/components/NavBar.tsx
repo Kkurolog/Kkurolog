@@ -81,7 +81,7 @@ export default function NavBar() {
   return (
     <>
       {/* 휴대폰: 위쪽 막대. 손가락으로 누르기 쉽게 버튼은 44px. 노치에 가리지 않게 위쪽 안전 영역만큼 띄운다 */}
-      <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b-2 border-brand bg-sky px-2 pt-[env(safe-area-inset-top)] sm:hidden">
+      <header data-intro="fade" className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b-2 border-brand bg-sky px-2 pt-[env(safe-area-inset-top)] sm:hidden">
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -106,7 +106,7 @@ export default function NavBar() {
       </header>
 
       {/* 닫힌 레일 (넓은 화면에서 항상 자리를 차지한다) */}
-      <header className="sticky top-0 z-20 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-7 border-r-2 border-brand bg-sky pt-5 sm:flex">
+      <header data-intro="fade" className="sticky top-0 z-20 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-7 border-r-2 border-brand bg-sky pt-5 sm:flex">
         <button type="button" onClick={() => setOpen(true)} aria-label="사이드바 열기" className={iconButton}>
           <span className="group-hover:hidden group-focus-visible:hidden">
             <Logo />
@@ -152,6 +152,7 @@ export default function NavBar() {
         <>
           <div className="fixed inset-0 z-30 bg-ink/30 lg:hidden motion-safe:animate-fade-in" onClick={() => setOpen(false)} aria-hidden="true" />
           <aside
+            data-intro="fade"
             aria-label="사이드바"
             className="fixed inset-y-0 left-0 z-40 flex w-[280px] max-w-[85vw] flex-col border-r-2 border-brand bg-sky pt-[env(safe-area-inset-top)] lg:sticky lg:top-0 lg:z-20 lg:-ml-[72px] lg:h-screen lg:shrink-0 motion-safe:animate-slide-left"
           >
@@ -235,7 +236,10 @@ export default function NavBar() {
             </section>
 
             <p className="mx-3 mt-3 mb-5 rounded-[14px] bg-butter p-3 text-xs leading-relaxed text-body">
-              이 목록은 이 브라우저에만 저장돼요. 같이 쓰는 컴퓨터라면 다 쓴 뒤 지워 주세요.
+              {/* 문장마다 한 줄씩 (사이드바 폭 280px 고정이라 두 문장 모두 한 줄에 들어간다) */}
+              이 목록은 이 브라우저에만 저장돼요.
+              <br />
+              같이 쓰는 컴퓨터라면 다 쓴 뒤 지워 주세요.
             </p>
           </aside>
         </>

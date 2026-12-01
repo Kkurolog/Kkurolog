@@ -26,6 +26,7 @@ frontend/src/
 │  ├─ NavBar.tsx          # 사이드바: 닫힘(72px 아이콘 레일 + 툴팁) / 열림(280px 메뉴 + 최근 대화 기록, 대화 지우기)
 │  ├─ Logo.tsx            # 꾸로록 로고 (노란 얼굴 + 눈)
 │  ├─ Kkuro.tsx           # 꾸로록 캐릭터 '빼꼼 꾸로록' 눈·작은 돔. 표정: 기본/듣는 중/생각 중/찾았다!/거꾸로
+│  ├─ FirstVisitIntro.tsx # 처음 방문 인트로 (이 브라우저로 처음 온 사람, 메인 화면에서 한 번): 노트 종이 → 노란 돔이 올라와 깜빡·두리번 → 메인 화면. app/layout.tsx 의 <head> 스크립트가 처음인지 먼저 판단
 │  ├─ QuestionForm.tsx    # 질문 입력창 + 보내기 (Enter 보내기, Shift+Enter 줄바꿈)
 │  ├─ ChatMessageView.tsx # 채팅 메시지 하나 (질문 말풍선 / 답변 글 + 출처 링크 / 근거 부족 시 추천 멘토)
 │  ├─ AnswerFeedback.tsx  # 답변 아래 작은 좋아요·싫어요 (선배 이야기·근거 부족 답변에만, log_id 가 있을 때만). 싫어요를 누르면 이유 4개. 한 번 누르면 고정

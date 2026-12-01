@@ -1,15 +1,15 @@
 // 관리자 멘토 목록 (주소 "/admin/mentors", 와이어프레임 04-5)
 // 참여 동의하지 않은 멘토와 메일 주소까지 모두 보인다 (관리자만).
-// 오른쪽 아래 '멘토 수정'을 누르면 수정 창이 뜨고, 창의 멘토 ID 드롭다운에서 수정할 멘토를 고른다.
-// 표에서 줄을 미리 눌러 두면 그 멘토가 골라진 채로 열린다 (두 번 누르거나 Enter 면 바로 열림). '멘토 추가'는 그 옆.
-// '연락 가능'은 읽기 전용 체크 표시. 바꾸려면 '멘토 수정'.
-// 화면에는 멘토 삭제 버튼을 두지 않는다 (쉬게 하려면 '멘토 수정'에서 연락 가능·참여 동의를 끈다).
+// 줄마다 오른쪽 끝 연필 아이콘을 누르면 그 멘토의 수정 창이 바로 뜬다. '멘토 추가'는 오른쪽 아래.
+// '연락 가능'은 읽기 전용 체크 표시. 바꾸려면 연필(수정).
+// 화면에는 멘토 삭제 버튼을 두지 않는다 (쉬게 하려면 수정 창에서 연락 가능·참여 동의를 끈다).
 // backend 는 멘토 전체를 한 번에 주므로, 쪽 나누기(10명씩)는 화면에서만 한다.
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
 import MentorFormModal from "@/components/admin/MentorFormModal";
-import { AdminPage, ErrorNotice, PageTitle, Pagination, rowLink, tableWrap, td, th } from "@/components/admin/ui";
+import { AdminPage, ErrorNotice, PageTitle, Pagination, tableWrap, td, th } from "@/components/admin/ui";
+import { PencilIcon } from "@/components/icons";
 import { AdminApiError, fetchAdminMentors, PAGE_SIZE, type AdminMentor } from "@/lib/adminApi";
 
 const pillButton =
@@ -18,11 +18,10 @@ const pillButton =
 export default function AdminMentorsPage() {
   const [mentors, setMentors] = useState<AdminMentor[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // 열린 창: 추가 / 수정(처음 고른 멘토, 없으면 null) / 닫힘(null)
-  const [editing, setEditing] = useState<{ mode: "new" } | { mode: "edit"; initial: AdminMentor | null } | null>(null);
+  // 열린 창: 추가 / 수정(연필을 누른 멘토) / 닫힘(null)
+  const [editing, setEditing] = useState<{ mode: "new" } | { mode: "edit"; initial: AdminMentor } | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null); // 고른 멘토 (줄을 눌러 고른다)
 
   useEffect(() => {
     fetchAdminMentors()
@@ -42,7 +41,6 @@ export default function AdminMentorsPage() {
       return next;
     });
     setNotice({ text: editing?.mode === "new" ? `'${saved.name}' 멘토를 추가했어요.` : `'${saved.name}' 멘토 정보를 저장했어요.`, error: false });
-    setSelectedId(saved.id);
     setEditing(null);
   }
 
@@ -50,10 +48,8 @@ export default function AdminMentorsPage() {
   const lastPage = Math.max(1, Math.ceil((mentors?.length ?? 0) / PAGE_SIZE));
   const shownPage = Math.min(page, lastPage);
   const shown = mentors?.slice((shownPage - 1) * PAGE_SIZE, shownPage * PAGE_SIZE);
-  // 다른 쪽으로 넘기면 고른 것이 안 보이므로, 지금 쪽에 있는 멘토만 고른 것으로 본다
-  const selected = shown?.find((m) => m.id === selectedId) ?? null;
 
-  function openEditor(target: { mode: "new" } | { mode: "edit"; initial: AdminMentor | null }) {
+  function openEditor(target: { mode: "new" } | { mode: "edit"; initial: AdminMentor }) {
     setNotice(null);
     setEditing(target);
   }
@@ -82,6 +78,7 @@ export default function AdminMentorsPage() {
               <col className="w-[100px]" />
               <col />
               <col className="w-[90px]" />
+              <col className="w-[64px]" />
             </colgroup>
             <thead>
               <tr>
@@ -90,37 +87,25 @@ export default function AdminMentorsPage() {
                 <th scope="col" className={th}>엑시트 연도</th>
                 <th scope="col" className={th}>메일 주소</th>
                 <th scope="col" className={`${th} text-center`}>연락 가능</th>
+                <th scope="col" className={th}>
+                  <span className="sr-only">수정</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {!mentors && (
                 <tr className="border-t border-line">
-                  <td colSpan={5} className={`${td} text-center text-muted`}>불러오는 중…</td>
+                  <td colSpan={6} className={`${td} text-center text-muted`}>불러오는 중…</td>
                 </tr>
               )}
               {mentors?.length === 0 && (
                 <tr className="border-t border-line">
-                  <td colSpan={5} className={`${td} text-center text-muted`}>아직 등록된 멘토가 없어요.</td>
+                  <td colSpan={6} className={`${td} text-center text-muted`}>아직 등록된 멘토가 없어요.</td>
                 </tr>
               )}
               {shown?.map((m) => {
-                const isSelected = selected?.id === m.id;
                 return (
-                  <tr
-                    key={m.id}
-                    aria-selected={isSelected}
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") openEditor({ mode: "edit", initial: m });
-                      if (e.key === " ") {
-                        e.preventDefault();
-                        setSelectedId(isSelected ? null : m.id);
-                      }
-                    }}
-                    onClick={() => setSelectedId(isSelected ? null : m.id)}
-                    onDoubleClick={() => openEditor({ mode: "edit", initial: m })} // 두 번 누르면 바로 수정 창
-                    className={`${rowLink} ${isSelected ? "bg-sky" : ""}`}
-                  >
+                  <tr key={m.id} className="border-t border-line">
                     <td className={`${td} font-medium`}>{m.id}</td>
                     <td className={td}>
                       <span className="flex min-w-0 items-center gap-2">
@@ -147,6 +132,17 @@ export default function AdminMentorsPage() {
                         className="size-4 align-middle accent-brand opacity-60"
                       />
                     </td>
+                    <td className={`${td} text-center`}>
+                      <button
+                        type="button"
+                        onClick={() => openEditor({ mode: "edit", initial: m })}
+                        aria-label={`${m.name} 수정`}
+                        title="수정"
+                        className="inline-flex size-9 items-center justify-center rounded-full text-body hover:bg-sky"
+                      >
+                        <PencilIcon className="size-[18px]" />
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
@@ -155,20 +151,12 @@ export default function AdminMentorsPage() {
         </div>
       )}
 
-      {/* 아래 줄: (빈칸) · 가운데 쪽 번호 · 오른쪽 버튼 (수정 · 추가) */}
+      {/* 아래 줄: (빈칸) · 가운데 쪽 번호 · 오른쪽 '멘토 추가' */}
       <div className="mt-4 flex flex-col gap-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center">
         <span />
         {/* 쪽이 하나뿐이면 Pagination 이 아무것도 그리지 않으므로, 칸 자리를 늘 남겨 둬야 버튼이 오른쪽 칸에 머문다 */}
         <div>{mentors && <Pagination page={shownPage} total={mentors.length} pageSize={PAGE_SIZE} onChange={setPage} className="" />}</div>
         <div className="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => openEditor({ mode: "edit", initial: selected })}
-            disabled={!mentors || mentors.length === 0}
-            className={pillButton}
-          >
-            멘토 수정
-          </button>
           <button type="button" onClick={() => openEditor({ mode: "new" })} disabled={!mentors} className={pillButton}>
             멘토 추가
           </button>
@@ -178,7 +166,6 @@ export default function AdminMentorsPage() {
       {editing && (
         <MentorFormModal
           mode={editing.mode}
-          mentors={mentors ?? []}
           initial={editing.mode === "edit" ? editing.initial : null}
           onClose={close}
           onSaved={handleSaved}

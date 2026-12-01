@@ -142,8 +142,8 @@ python ../scripts/eval_ask.py ../scripts/eval/questions.json ../scripts/eval/pro
 python ../scripts/eval_ask.py ../scripts/eval/questions.json ../scripts/eval/probes.json --retrieval-only --sweep      # 설정 조합 비교
 python ../scripts/eval_ask.py ../scripts/eval/questions.json ../scripts/eval/probes.json --retrieval-only --no-intent  # 태그 우선 검색 없이
 
-# 2) 의도 분류만: 작은 분류 모델만 부른다
-python ../scripts/eval_ask.py --intent ../scripts/eval/intent_cases.json
+# 2) 의도 분류만: 작은 분류 모델만 부른다 (문장마다 약 9,600토큰. --confirm-cost 가 없으면 실행되지 않는다)
+python ../scripts/eval_ask.py --intent ../scripts/eval/intent_cases.json --confirm-cost
 
 # 3) 전체: ⚠️ 질문마다 답변 모델을 부른다. 실제 비용이 나간다 (--confirm-cost 가 없으면 실행되지 않는다)
 python ../scripts/eval_ask.py ../scripts/eval/questions.json --confirm-cost

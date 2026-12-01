@@ -1,6 +1,7 @@
 // 모든 페이지를 감싸는 공통 틀 (html, body, 글꼴, 배경색 등)
 // 학생 화면의 사이드바·대화 상태는 app/(student)/layout.tsx, 관리자 화면의 틀은 app/admin/layout.tsx 에 있다.
 import type { Metadata, Viewport } from "next";
+import { FIRST_VISIT_SCRIPT } from "@/components/FirstVisitIntro";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -21,7 +22,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className="h-full antialiased">
+    <html lang="ko" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        {/* 처음 방문이면 화면을 그리기 전에 <html data-first-visit> 를 붙여 인트로 덮개를 바로 보이게 한다 (components/FirstVisitIntro.tsx) */}
+        <script dangerouslySetInnerHTML={{ __html: FIRST_VISIT_SCRIPT }} />
+      </head>
       <body className="min-h-full bg-canvas font-sans text-ink">
         {children}
       </body>

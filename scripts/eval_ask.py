@@ -10,8 +10,8 @@ RAG 성능 측정. 설정·지시문·검색 방법을 바꿀 때마다 돌려�
          --sweep      : 유사도 하한·조각 수·글 수·태그 자리 수를 바꿔 가며 비교 (추가 비용 없음)
          --no-intent  : 의도 분석을 건너뛴다 (태그 우선 검색 없이, 예전 방식의 검색만 본다)
 
-  2) 의도 분류만 — 작은 분류 모델만 부른다
-       python ../scripts/eval_ask.py --intent ../scripts/eval/intent_cases.json
+  2) 의도 분류만 — 작은 분류 모델만 부른다. 그래도 비용이 나가므로 --confirm-cost 를 붙여야 실행된다
+       python ../scripts/eval_ask.py --intent ../scripts/eval/intent_cases.json --confirm-cost
 
   3) 전체 — ⚠️ 질문마다 답변 모델(Claude)을 부른다. 실제 비용이 나간다. --confirm-cost 를 붙여야만 실행된다
        python ../scripts/eval_ask.py ../scripts/eval/questions.json --confirm-cost
@@ -329,6 +329,11 @@ def run_intent(args, settings: RagSettings) -> None:
     from app.rag.intent import ClaudeIntentAnalyzer
 
     cases = json.loads(Path(args.intent).read_text(encoding="utf-8"))
+    if not args.confirm_cost:
+        # 지시문(약 9,600토큰)을 문장마다 보내서, 문장 수가 많으면 생각보다 많이 든다 (캐시에 있는 문장은 부르지 않는다)
+        print(f"의도 분류 시험은 문장 {len(cases)}개마다 분류 모델({settings.intent_model})을 부릅니다 "
+              "(캐시에 없는 문장만). 실제 비용이 나갑니다.\n실행하려면 --confirm-cost 를 붙이세요.")
+        sys.exit(2)
     analyzer = CachingIntentAnalyzer(
         ClaudeIntentAnalyzer(settings.intent_model, timeout=settings.intent_timeout_seconds), settings.intent_model
     )
