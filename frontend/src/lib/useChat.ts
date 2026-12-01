@@ -8,6 +8,8 @@
 // - 그와 별개로, backend 는 질문과 답변을 한 건씩 이름 없이 저장한다 (서비스 품질을 높이는 용도. 누가 물었는지,
 //   어느 대화였는지는 남지 않는다 → backend/app/asklog). 여기서 대화를 지워도 그 기록은 지워지지 않는다.
 // - '새 채팅'은 지금 대화를 기록에 남겨 두고 빈 화면으로 간다. 사이드바의 '최근 대화'에서 다시 열 수 있다.
+// - 지금 보는 대화 id 는 이 탭의 sessionStorage 에 적어 두고, 새로고침하면 그 대화를 다시 연다 (새 채팅·지우기면 지운다).
+// - 대화 제목은 중립 제목("12월 2일 대화")으로 시작해 첫 진짜 질문으로 정한다. 위기·감정 대화는 중립 제목 그대로 (withReplyTitle).
 // - backend 에는 지금 질문과 '바로 앞 질문과 그 답 하나'만 보낸다 (이어지는 질문을 이해하는 용도. 이 값은 따로 저장하지 않는다).
 "use client";
 
@@ -17,6 +19,7 @@ import type { AskContext, FeedbackRating, FeedbackReason, Intent } from "./api";
 import type { AssistantMessage, ChatMessage, Conversation } from "./types";
 
 const STORAGE_KEY = "kkurolog-chats-v1"; // 대화 기록을 저장하는 브라우저 저장소 이름 (형식이 바뀌면 v2 로)
+const CURRENT_KEY = "kkurolog-current-chat"; // 지금 보는 대화 id (sessionStorage: 이 탭에서만, 새로고침 뒤 다시 열려고)
 const MAX_CONVERSATIONS = 30; // 이보다 많으면 오래된 대화부터 지운다
 
 // 브라우저 저장소는 막혀 있거나(시크릿 모드 등) 내용이 망가져 있을 수 있어서, 실패해도 화면이 멈추지 않게 감싼다.
@@ -43,6 +46,24 @@ function neutralizeOldSensitiveTitle(conversation: Conversation): Conversation {
   const sensitive = conversation.messages.some((m) => m.role === "assistant" && (m.crisisNotice || m.sensitive));
   if (!sensitive) return conversation;
   return { ...conversation, title: neutralTitle(conversationStart(conversation)), titleNeutral: true, titlePending: false };
+}
+
+// 지금 보는 대화 id 읽기·쓰기 (null 이면 지운다). 저장소를 못 쓰면 조용히 넘어간다 (새로고침하면 새 채팅 화면)
+function readCurrentId(): string | null {
+  try {
+    return sessionStorage.getItem(CURRENT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberCurrentId(id: string | null) {
+  try {
+    if (id) sessionStorage.setItem(CURRENT_KEY, id);
+    else sessionStorage.removeItem(CURRENT_KEY);
+  } catch {
+    // 막혀 있으면 기억하지 않는다
+  }
 }
 
 function saveConversations(conversations: Conversation[]) {
@@ -162,7 +183,13 @@ async function buildReply(question: string, context: AskContext): Promise<Assist
 
 function useChatState() {
   const [conversations, setConversations] = useState<Conversation[]>([]); // 최근 대화가 앞쪽
-  const [currentId, setCurrentId] = useState<string | null>(null); // 지금 보고 있는 대화 (null 이면 새 채팅 화면)
+  const [currentId, setCurrentIdState] = useState<string | null>(null); // 지금 보고 있는 대화 (null 이면 새 채팅 화면)
+  // 보고 있는 대화를 바꿀 때마다 이 탭의 sessionStorage 에도 적는다 (새로고침 뒤 같은 대화를 다시 열려고).
+  // 새 채팅·로고·지운 대화(null)면 지운다. 탭을 닫으면 sessionStorage 는 사라진다
+  function setCurrentId(id: string | null) {
+    setCurrentIdState(id);
+    rememberCurrentId(id);
+  }
   const [pendingIds, setPendingIds] = useState<string[]>([]); // 답변을 기다리는 대화들
   const memory = useRef<Conversation[]>([]); // 저장소를 못 쓸 때를 대비해 화면이 들고 있는 목록
 
@@ -180,6 +207,10 @@ function useChatState() {
     const timer = setTimeout(() => {
       memory.current = loadConversations() ?? [];
       setConversations(memory.current);
+      // 새로고침 전에 보던 대화가 아직 목록에 있으면 다시 연다. 없으면(지워졌거나 30개를 넘어 밀려남) 새 채팅 화면
+      const remembered = readCurrentId();
+      if (remembered && memory.current.some((c) => c.id === remembered)) setCurrentIdState(remembered);
+      else if (remembered) rememberCurrentId(null);
     }, 0);
     // 다른 탭에서 대화를 보내거나 지우면 이 탭의 목록도 맞춘다
     function handleStorage(e: StorageEvent) {
