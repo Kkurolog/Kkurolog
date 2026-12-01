@@ -670,7 +670,9 @@ def emotional_reply_for(result: IntentResult, notice_shown: bool = False) -> Fix
     """
     state = result.emotional_state
     if state == "T1":
-        return FixedReply(text=T1_BODY, follow_ups=[BTN_SENIORS, BTN_TALK])
+        # 꾸로록이 상담을 이어 가지 않는다: "조금 더 이야기할래요"는 빼고 선배 이야기 버튼 하나만 둔다
+        # (바꿔치기 질문 검색에 힘든 시기를 지나온 글이 걸리는 것을 확인함: crisis-policy-plan.md 3-1)
+        return FixedReply(text=T1_BODY, follow_ups=[BTN_SENIORS])
     if state == "T2":
         felt = FEELINGS.get(result.feeling or "", FEELINGS["힘듦"])[0]
         return FixedReply(text=T2_MESSAGE.format(felt=felt), follow_ups=[BTN_TELL, BTN_SENIORS])

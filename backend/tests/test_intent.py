@@ -521,7 +521,7 @@ def test_t1_points_to_coaches_without_hotline():
     assert result.answer_type == "off_topic" and gen.calls == []
     assert result.answer == intent_module.T1_BODY and intent_module.COACH in result.answer
     assert not HOTLINE.search(result.answer) and not result.safety_notice
-    assert result.follow_ups == [intent_module.BTN_SENIORS, intent_module.BTN_TALK]
+    assert result.follow_ups == [intent_module.BTN_SENIORS]  # "조금 더 이야기할래요"는 뺐다
     assert result.answer != answer_service.SAFETY_MESSAGE
 
 
