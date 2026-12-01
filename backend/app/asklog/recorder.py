@@ -77,7 +77,8 @@ def build_row(log_id: str, question: str, response: AskResponse, trace: AnswerTr
         "total_ms": total_ms,
         "timings": trace.timings or None,
         "answer_model": answer_usage.model if answer_usage else None,
-        "intent_model": intent_usage.model if intent_usage else None,
+        # 규칙이 의도를 정했으면 "rule:bye" 처럼 판정 주체를, 분석 모델을 불렀으면 모델 이름을 적는다 (이 칸을 세는 코드는 없다)
+        "intent_model": trace.intent_stage or (intent_usage.model if intent_usage else None),
         "input_tokens": sum(u.input_tokens for u in trace.usage.values()) if usage else None,
         "output_tokens": sum(u.output_tokens for u in trace.usage.values()) if usage else None,
         "usage": usage or None,

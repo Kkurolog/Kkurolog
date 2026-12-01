@@ -8,8 +8,8 @@
     그래서 '무슨 말인지(intent)'와 '인사가 섞였는지(has_greeting)'를 따로 본다.
 
 흐름
-  1. 빠른 경로: 입력 전체가 인사말 목록과 정확히 같으면 LLM 없이 greeting (아래 FAST_GREETINGS)
-     ⚠️ 이건 보조다. 목록을 늘려서 해결하려 하지 않는다. 목록에 없으면 LLM 이 문맥으로 판단한다.
+  1. 빠른 경로: 인사·안부·작별·감사·웃음만 있는 말이면 LLM 없이 greeting (app/rag/greeting.py + intent_rules.json)
+     ⚠️ 이건 보조다. 확실한 말만 잡고, 조금이라도 다른 내용이 섞이면 LLM 이 문맥으로 판단한다.
   2. 작은 모델(Claude Haiku)로 JSON 하나를 받는다 → IntentResult
   3. 실패하면(오류·시간 초과·거절) None → 호출한 쪽이 진로 질문처럼 기존 파이프라인으로 보낸다
 
@@ -30,6 +30,8 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, Field
 
 from app.rag.conditions import has_it_word, join_mentor_query, parse_conditions
+from app.rag.greeting import REPLIES as GREETING_REPLIES
+from app.rag.greeting import match_greeting
 from app.rag.models import Usage, usage_from
 
 logger = logging.getLogger("uvicorn.error")
@@ -131,6 +133,10 @@ class IntentResult(BaseModel):
     oos_kind: OosKind | None = None
     topic: str | None = None  # 무엇을 물었는지 20자 이내 명사구 (예: "경제학의 수요 곡선"). 화면에 나가기 전 clean_topic 을 거친다
     bridge_field: str | None = None  # 이어 줄 진로 분야 (CAREER_FIELD_TAGS 의 code). 있으면 추천 질문 버튼 하나
+    # 규칙(app/rag/greeting.py)이 인사로 확정했을 때만: hello·howareyou·bye·thanks·laugh. 분석 모델은 채우지 않는다 (스키마에 없음)
+    greeting_kind: str | None = None
+    # 누가 판정했는지 (예: "rule:bye", "rule:hello(영타)"). 질문 기록의 intent_model 칸에 적는다. 분석 모델이 판정하면 None
+    decided_by: str | None = Field(None, exclude=True)
     # 이 분석에 쓴 토큰 수 (모델이 쓴 값이 아니라 호출 뒤에 붙인다). 질문 기록(ask_logs)용이라 model_dump 에는 넣지 않는다
     usage: Usage | None = Field(None, exclude=True)
 
@@ -152,16 +158,15 @@ class IntentAnalyzer(Protocol):
 # ---------------------------------------------------------------------------
 # 빠른 경로 (LLM 호출 없음)
 # ---------------------------------------------------------------------------
-FAST_GREETINGS = {"안녕", "안녕하세요", "하이", "hi", "ㅎㅇ", "ㅎㅇㅎㅇ", "방가", "반가워"}
-_EDGE_PUNCTUATION = re.compile(r"^[\s!?.~,]+|[\s!?.~,]+$")
-
-
 def fast_path_intent(question: str) -> IntentResult | None:
-    """입력 전체가 인사말 목록과 같을 때만 greeting. 그 외에는 None (LLM 에게 넘긴다)."""
-    text = _EDGE_PUNCTUATION.sub("", question).lower()
-    if text in FAST_GREETINGS:
-        return IntentResult(intent="greeting", has_greeting=True)
-    return None
+    """
+    인사·안부·작별·감사·웃음만 있는 말이면 규칙으로 greeting (app/rag/greeting.py, 규칙은 intent_rules.json).
+    그 외에는 None (LLM 에게 넘긴다). 예전에는 목록 8개와 글자가 똑같을 때만 잡았다 (2026-12-02 바꿈).
+    """
+    match = match_greeting(question)
+    if match is None:
+        return None
+    return IntentResult(intent="greeting", has_greeting=True, greeting_kind=match.kind, decided_by=match.stage)
 
 
 # ---------------------------------------------------------------------------
@@ -675,6 +680,11 @@ def emotional_reply_for(result: IntentResult, notice_shown: bool = False) -> Fix
     return None
 
 
+# 안부(howareyou) 답 아래의 예시 질문 버튼. 작별·감사·웃음은 버튼 없이 문구만 (2026-12-02 정함).
+# Q_WORRY_STORY 는 2026-12-02 /ask 1회 확인: answer, 카드 3장 (진로를 고민한 선배 이야기)
+GREETING_FOLLOW_UPS: dict[str, list[str]] = {"howareyou": [Q_WORRY_STORY, Q_JOB]}
+
+
 def fixed_reply_for(result: IntentResult) -> FixedReply | None:
     """
     고정 문구로 끝낼 수 있으면 그 답변, 검색·답변 생성으로 가야 하면 None.
@@ -695,6 +705,10 @@ def fixed_reply_for(result: IntentResult) -> FixedReply | None:
         return FixedReply(
             text=about_message(aspect), about_aspect=aspect, follow_ups=entry.follow_ups, emphasis=entry.emphasis
         )
+    # 규칙이 kind 를 정한 인사(안부·작별·감사·웃음)는 kind 별 문구 (intent_rules.json). hello·분석 모델의 greeting 은 INTRO_MESSAGE
+    if result.intent == "greeting" and result.greeting_kind in GREETING_REPLIES:
+        kind = result.greeting_kind
+        return FixedReply(text=GREETING_REPLIES[kind], follow_ups=GREETING_FOLLOW_UPS.get(kind, []))
     return FixedReply(text=_TEMPLATES[result.intent])
 
 
