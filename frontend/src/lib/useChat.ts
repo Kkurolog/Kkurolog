@@ -13,7 +13,7 @@
 
 import { createContext, createElement, useContext, useEffect, useRef, useState } from "react";
 import { askQuestion, recommendMentors, sendFeedback } from "./api";
-import type { AskContext, FeedbackRating, FeedbackReason } from "./api";
+import type { AskContext, FeedbackRating, FeedbackReason, Intent } from "./api";
 import type { AssistantMessage, ChatMessage, Conversation } from "./types";
 
 const STORAGE_KEY = "kkurolog-chats-v1"; // 대화 기록을 저장하는 브라우저 저장소 이름 (형식이 바뀌면 v2 로)
@@ -39,10 +39,43 @@ function saveConversations(conversations: Conversation[]) {
   }
 }
 
-// 대화 제목: 첫 질문을 30자까지 자른다
-function titleFrom(question: string) {
-  const text = question.replace(/\s+/g, " ").trim();
-  return text.length > 30 ? `${text.slice(0, 30)}…` : text;
+// ---- 대화 제목 (사이드바 '최근 대화'에 보이는 글. 같은 기기를 쓰는 사람도 열지 않고 볼 수 있다) ----
+// 1. 새 대화는 중립 제목("12월 2일 대화")으로 만든다. 학생 글은 답이 오기 전에 제목으로 저장하지 않는다
+//    (위기 표현이 답을 기다리는 동안 목록·저장소에 들어가지 않게)
+// 2. 인사·잡담·막연한 말(greeting·smalltalk·unclear)이 아닌 첫 답이 오면 그 질문 글로 정한다 (titleFrom)
+// 3. 민감한 답(sensitive: 위기·감정 안내, 들어주기)이 한 번이라도 오면 중립 제목으로 고정한다. 그 뒤로는 바꾸지 않는다
+// 계획: docs/proposals/chat-title-plan.md
+const TITLE_MAX_CHARS = 30;
+const TITLE_WAIT_INTENTS: ReadonlySet<Intent> = new Set<Intent>(["greeting", "smalltalk", "unclear"]);
+
+// 질문 글로 만든 제목: 30자까지 자른다. 글자 단위(Array.from)로 잘라 이모지가 반쪽으로 깨지지 않게 한다
+export function titleFrom(question: string) {
+  const chars = Array.from(question.replace(/\s+/g, " ").trim());
+  return chars.length > TITLE_MAX_CHARS ? `${chars.slice(0, TITLE_MAX_CHARS).join("")}…` : chars.join("");
+}
+
+// 중립 제목: 대화를 만든 날짜 ("12월 2일 대화"). 이 브라우저의 시간대로 센다
+export function neutralTitle(time: number) {
+  const date = new Date(time);
+  return `${date.getMonth() + 1}월 ${date.getDate()}일 대화`;
+}
+
+// 대화를 만든 시각. 예전 대화에는 createdAt 이 없어서 첫 메시지 id 앞부분(만든 시각, newId)을 읽고, 그것도 없으면 updatedAt
+export function conversationStart(conversation: Conversation) {
+  if (conversation.createdAt) return conversation.createdAt;
+  const first = Number(conversation.messages[0]?.id.split("-")[0]);
+  return Number.isFinite(first) && first > 0 ? first : conversation.updatedAt;
+}
+
+// 답 하나가 온 뒤의 대화 제목 (위 2·3번 규칙)
+export function withReplyTitle(conversation: Conversation, reply: AssistantMessage): Conversation {
+  if (conversation.titleNeutral) return conversation; // 이미 중립 제목으로 고정
+  if (reply.sensitive) {
+    return { ...conversation, title: neutralTitle(conversationStart(conversation)), titleNeutral: true, titlePending: false };
+  }
+  if (!conversation.titlePending || reply.isError) return conversation; // 이미 정했거나, 답을 받지 못했다
+  if (reply.intent && TITLE_WAIT_INTENTS.has(reply.intent)) return conversation; // 인사·잡담이면 다음 질문을 기다린다
+  return { ...conversation, title: titleFrom(reply.question), titlePending: false };
 }
 
 // 메시지마다 붙이는 고유 ID (화면에서 목록을 그릴 때 key 로 쓴다)
@@ -87,6 +120,8 @@ async function buildReply(question: string, context: AskContext): Promise<Assist
       noMore: result.no_more ?? false,
       safetyNotice: result.safety_notice ?? false,
       crisisNotice: result.crisis_notice ?? false,
+      sensitive: result.sensitive ?? false,
+      intent: result.intent ?? null,
       moreHint: result.more_hint ?? false,
       preface: result.preface ?? null,
       temporaryError: result.temporary_error ?? false,
@@ -149,12 +184,13 @@ function useChatState() {
   const messages = current?.messages ?? [];
   const loading = currentId !== null && pendingIds.includes(currentId);
 
-  // 대화 하나에 메시지를 붙이고, 그 대화를 목록 맨 앞으로 올린다
+  // 대화 하나에 메시지를 붙이고, 그 대화를 목록 맨 앞으로 올린다. 답이면 제목도 정한다 (withReplyTitle)
   function append(conversationId: string, message: ChatMessage) {
     mutate((list) => {
       const target = list.find((c) => c.id === conversationId);
       if (!target) return list; // 기다리는 사이 지워진 대화면 버린다 (되살리지 않는다)
-      const updated = { ...target, messages: [...target.messages, message], updatedAt: Date.now() };
+      const appended = { ...target, messages: [...target.messages, message], updatedAt: Date.now() };
+      const updated = message.role === "assistant" ? withReplyTitle(appended, message) : appended;
       return [updated, ...list.filter((c) => c.id !== conversationId)];
     });
   }
@@ -179,10 +215,14 @@ function useChatState() {
     const crisisNoticeShown = messages.some((m) => m.role === "assistant" && m.crisisNotice);
     const userMessage: ChatMessage = { id: newId(), role: "user", content: question };
     if (conversationId === null) {
+      // 제목은 중립 제목으로 시작한다. 질문 글은 답을 받은 뒤에야 제목이 될 수 있다 (withReplyTitle)
+      const now = Date.now();
       const created: Conversation = {
         id: newId(),
-        title: titleFrom(question),
-        updatedAt: Date.now(),
+        title: neutralTitle(now),
+        titlePending: true,
+        createdAt: now,
+        updatedAt: now,
         messages: [userMessage],
       };
       conversationId = created.id;
