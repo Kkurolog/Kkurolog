@@ -1,19 +1,37 @@
-// 멘토 리스트 화면 (주소 "/mentors", 와이어프레임 03-1)
-// backend /mentors 에서 참여에 동의한 멘토 목록을 받아와 한 줄에 4명씩 카드로 보여준다.
-// 멘토가 늘면 아래로 줄이 추가된다. 카드의 메일 버튼을 누르면 메일 작성 창(ContactModal)이 열린다.
+// 멘토 리스트 화면 (주소 "/mentors", Figma '멘토리스트 – 개발 전달 (A안 확정)' 03-1)
+// backend /mentors 에서 참여에 동의한 멘토 목록을 받아와 편지봉투로 보여준다 (넓은 화면에서 한 줄에 3명).
+// 제목 아래 카테고리 필을 누르면 그 진로 경로(career_paths)의 멘토만 보인다 (기본: 전체).
+// 편지지에 적힌 태그는 경험 태그(tags)라서, 필 이름과 태그가 달라도 괜찮다.
+// 봉투에 마우스를 올리면 편지지가 올라오고, '메일 보내기'를 누르면 메일 작성 창(ContactModal)이 열린다.
 "use client";
 
 import { useEffect, useState } from "react";
 import ContactModal from "@/components/ContactModal";
 import { MiniKkuro } from "@/components/Kkuro";
-import MentorCard from "@/components/MentorCard";
+import MentorEnvelope from "@/components/MentorEnvelope";
 import { fetchMentors, type Mentor } from "@/lib/api";
+
+const ALL = "전체";
+
+// 카테고리 필 순서. backend 의 진로 경로(career_paths) 값과 같다. 여기 없는 값은 맨 뒤에 붙는다.
+const PATH_ORDER = ["대학 진학", "해외 대학", "취업", "창업", "디자인·예술", "개발", "기타 경로"];
+
+// 받아온 멘토들이 실제로 가진 진로 경로만 필로 만든다 (누르면 아무도 안 나오는 필이 없게)
+function toCategories(mentors: Mentor[]) {
+  const paths = [...new Set(mentors.flatMap((m) => m.career_paths))];
+  const rank = (path: string) => {
+    const i = PATH_ORDER.indexOf(path);
+    return i === -1 ? PATH_ORDER.length : i;
+  };
+  return [ALL, ...paths.sort((a, b) => rank(a) - rank(b))];
+}
 
 export default function MentorsPage() {
   const [mentors, setMentors] = useState<Mentor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [contactMentor, setContactMentor] = useState<Mentor | null>(null); // 메일 창을 연 멘토 (null 이면 닫힘)
+  const [category, setCategory] = useState(ALL); // 고른 카테고리 필
 
   // 화면이 처음 열릴 때 멘토 목록을 한 번 받아온다
   useEffect(() => {
@@ -23,9 +41,12 @@ export default function MentorsPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  const categories = toCategories(mentors);
+  const shown = category === ALL ? mentors : mentors.filter((m) => m.career_paths.includes(category));
+
   return (
-    <main className="w-full px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
-      <div className="mx-auto flex w-full max-w-[1048px] flex-col gap-8 sm:gap-12">
+    <main className="paper-lines w-full flex-1 px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
+      <div className="mx-auto flex w-full max-w-[878px] flex-col gap-4">
         <h1 className="font-display text-[30px] leading-[40px] text-brand sm:text-[36px] sm:leading-[48px]">멘토 찾아보기</h1>
 
         {/* 불러오는 중·오류·빈 목록: 거꾸로 매달린 꾸로록 */}
@@ -52,11 +73,33 @@ export default function MentorsPage() {
         )}
 
         {mentors.length > 0 && (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-10 sm:gap-y-14 md:grid-cols-3 lg:grid-cols-4">
-            {mentors.map((mentor) => (
-              <MentorCard key={mentor.id} mentor={mentor} onContact={setContactMentor} />
-            ))}
-          </div>
+          <>
+            <div role="group" aria-label="카테고리" className="flex flex-wrap gap-2">
+              {categories.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={category === name}
+                  onClick={() => setCategory(name)}
+                  // 휴대폰에서는 손가락으로 누르기 쉽게 44px
+                  className="h-11 cursor-pointer rounded-full border-2 border-brand bg-surface px-4 text-sm font-bold text-brand aria-pressed:bg-brand aria-pressed:text-white sm:h-10"
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+
+            {/* 봉투 그리드. 열 수·간격·봉투 색은 globals.css 의 .envelope-grid */}
+            <div className="envelope-grid-box mt-4">
+              <ul className="envelope-grid">
+                {shown.map((mentor) => (
+                  <li key={mentor.id}>
+                    <MentorEnvelope mentor={mentor} onContact={setContactMentor} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>
         )}
       </div>
 

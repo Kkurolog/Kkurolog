@@ -142,20 +142,46 @@ python ../scripts/eval_ask.py ../scripts/eval/questions.json ../scripts/eval/pro
 python ../scripts/eval_ask.py ../scripts/eval/questions.json ../scripts/eval/probes.json --retrieval-only --sweep      # 설정 조합 비교
 python ../scripts/eval_ask.py ../scripts/eval/questions.json ../scripts/eval/probes.json --retrieval-only --no-intent  # 태그 우선 검색 없이
 
-# 2) 의도 분류만: 작은 분류 모델만 부른다
-python ../scripts/eval_ask.py --intent ../scripts/eval/intent_cases.json
+# 2) 의도 분류만: 작은 분류 모델만 부른다 (문장마다 약 9,600토큰. --confirm-cost 가 없으면 실행되지 않는다)
+python ../scripts/eval_ask.py --intent ../scripts/eval/intent_cases.json --confirm-cost
 
 # 3) 전체: ⚠️ 질문마다 답변 모델을 부른다. 실제 비용이 나간다 (--confirm-cost 가 없으면 실행되지 않는다)
 python ../scripts/eval_ask.py ../scripts/eval/questions.json --confirm-cost
+python ../scripts/eval_ask.py ../scripts/eval/questions.json --confirm-cost --judge   # + 답변마다 판정 모델이 채점 (근거 충실성·질문 관련성)
+
+# 4) 비교만: 저장된 결과 파일 두 개를 나란히 본다. 아무것도 부르지 않는다
+python ../scripts/eval_ask.py --compare ../data/eval/full-이전.json ../data/eval/full-이번.json
 ```
+
+### 무언가를 고쳤을 때 돌리는 순서
+
+검색 설정·지시문·데이터·태그를 고쳤으면 아래 순서로 확인한다. 평가 질문 29개는 고칠 때마다 똑같이 쓰는 **고정 시험**이다.
+
+1. **검색만** (거의 무료): `--retrieval-only`. 정답 글 전달률·태그 일치율이 떨어지지 않았는지 본다. 여기서 나빠졌으면 답변 모델을 부를 필요가 없다.
+2. **전체 + 판정** (유료): `--confirm-cost --judge`. 질문 29개 기준 답변 모델 약 25번 + 판정 모델 약 22번이다. 2026-11-29 기준 실제로 든 토큰은 [answer-quality-audit.md](../docs/proposals/answer-quality-audit.md) 13장에 있다.
+3. **이전 결과와 비교**: 2번에 `--compare ../data/eval/full-이전.json` 을 붙이거나, 끝난 뒤 4)로 두 파일을 비교한다. 좋아진 질문 / 나빠진 질문 / 엇갈린 질문이 나온다. 기준 점수는 audit 문서 13장의 표다.
+
+판정(`--judge`)이 보는 것:
+
+| 항목 | 뜻 |
+|---|---|
+| 충실성 | 답변을 문장으로 나눠(머리말·카드 제목·한 줄 소개·본문·맺음말) 문장마다 "그 내용이 전달된 근거 조각에 실제로 있는가"를 본다. 근거 없는 문장이 하나도 없으면 통과. 근거 없는 문장과 그 이유가 결과 파일에 남는다 |
+| 질문 관련성 | 답변이 학생의 질문에 답하는가. 0(상관없음) / 1(일부만, 또는 가까운 다른 이야기) / 2(직접 답함) + 한 줄 이유 |
+
+- 판정 모델은 답변 모델과 **다른 모델**을 쓴다 (기본 `claude-sonnet-5-5`). `--judge-model 이름` 또는 환경변수 `KKUROLOG_JUDGE_MODEL`로 바꾼다.
+- 판정 지시문은 `eval_ask.py` 안의 `JUDGE_PROMPT`이고 버전(`JUDGE_VERSION`)이 붙어 있다. **지시문을 바꾸면 버전을 올린다.** 버전이나 판정 모델이 다른 결과끼리는 충실성·관련성을 비교할 수 없어서 `--compare`가 그 점수를 빼고 보여 준다.
+- 판정 결과도 캐시한다 (`data/eval/cache/judge.json`). 답변이 글자 하나까지 같을 때만 다시 쓴다. 답변 모델은 캐시하지 않는다 (고친 것이 반영됐는지 봐야 하므로 매번 부른다).
+- 판정 모델도 틀릴 수 있다. 숫자는 "이전보다 좋아졌나"를 보는 데 쓰고, 근거 없는 문장으로 잡힌 것은 결과 파일에서 직접 읽어 확인한다.
+- 평가 실행은 `/ask`를 거치지 않아서 학생 질문 기록(`ask_logs`)에 섞이지 않는다.
+- 응답 시간은 의도 분석·질문 임베딩을 캐시에서 읽은 뒤 잰 것이라 실제 서비스보다 1~2초 짧다. 이전 결과와 비교하는 데 쓴다.
 
 | 파일 | 내용 |
 |---|---|
 | `eval/questions.json` | 평가 질문 29개와 정답 글번호 (정답표는 초안, 데이터 담당 검수 중) |
 | `eval/probes.json` | 확인용 질문 34개: 꾸로록이 권하는 질문, 창업 질문 9가지 표현, 경로·분야별 질문, 짧은 질문. `expected_tags`에 "이 태그가 있는 선배의 글이 나와야 한다"를 적는다 |
-| `eval/intent_cases.json` | 의도 분류 시험 문장 69개와 기대하는 갈래·측면·태그 |
+| `eval/intent_cases.json` | 의도 분류 시험 문장(166개)과 기대하는 갈래·측면·태그 |
 
-- 지표: **하나라도 전달**(정답 글 중 하나라도 답변 모델에게 전달된 질문 수), **전달률**(정답 글이 들어갈 자리 중 실제로 들어간 비율), **태그 일치율**(전달된 글 중 기대 태그가 있는 선배의 글의 비율).
+- 지표: **하나라도 전달**(정답 글 중 하나라도 답변 모델에게 전달된 질문 수), **전달률**(정답 글이 들어갈 자리 중 실제로 들어간 비율), **태그 일치율**(전달된 글 중 기대 태그가 있는 선배의 글의 비율. `expected_tags`가 있는 질문만), **뽑은 태그 일치율**(의도 분석이 질문에서 태그를 뽑은 질문에서, 전달된 글 중 그 태그가 있는 선배의 글의 비율. `questions.json`에는 기대 태그가 없어서 전체 모드에서는 이쪽을 본다).
 - 질문 임베딩과 의도 분석 결과는 `data/eval/cache/`에 저장해 두고 다시 쓴다. 같은 질문을 여러 번 돌려도 유료 호출은 처음 한 번뿐이다 (분류 지시문을 고치면 의도 분석만 새로 부른다).
 - 결과는 `data/eval/`에 저장된다 (git에 올라가지 않는다). 전체 모드는 답변 문장도 저장하니 밖에 올리지 않는다.
 - **꾸로록이 권하는 질문을 바꿀 때는**(`backend/app/rag/intent.py`의 `Q_*`, `frontend/src/app/page.tsx`의 추천 질문) `probes.json`에도 넣고 검색만 측정으로 맞는 글이 전달되는지 확인한다.

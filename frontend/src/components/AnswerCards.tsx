@@ -95,7 +95,44 @@ function RuledDivider() {
   return <div ref={ref} aria-hidden="true" className="bg-line" style={{ height: DIVIDER_HEIGHT }} />;
 }
 
-// 출처 목록. "#2024년 11월 글 · “글 제목”" 한 줄씩. 선배 카드 아래와 정리형 답변 맨 아래에서 같이 쓴다.
+// 출처 칩에 들어갈 글 정보. 예: "2024년 10월 「다음 선택을 하는 힘」". 날짜나 제목이 없으면 있는 것만 쓴다.
+function chipSourceLabel(source: Source) {
+  const when = source.date ? formatSourceDate(source.date) : null;
+  const what = source.title ? `「${source.title}」` : null;
+  return [when, what].filter(Boolean).join(" ") || "선배 글";
+}
+
+// 원문이 공개된 글(L3)의 출처 칩: "원문 보기 | 2024년 10월 「글 제목」 ↗"
+// Figma '꾸로록 출처 버튼 시안' > 출처 칩 (최종). 흰 알약 모양 + 옅은 그림자.
+// 마우스를 올리거나 키보드로 고르면(focus-visible): 바탕 #F4F8FE, 그림자 진하게, 글자 밑줄.
+// 시안은 본문 21px 기준으로 그려져 있어서, 꾸로록 본문(15px)에 맞게 글자·여백을 같은 비율(약 1/1.4)로 줄였다.
+// (시안: 글자 21px / 구분선 18px / 여백 10px 20px / 간격 12px → 여기: 15px / 13px / 7px 14px / 9px)
+function SourceChip({ source, href }: { source: Source; href: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group inline-flex max-w-full items-center gap-[9px] rounded-full bg-surface px-3.5 py-[7px] text-[15px] leading-[22px] text-chip-ink shadow-[0_2px_8px_rgba(20,41,84,0.10)] transition-[background-color,box-shadow] outline-none hover:bg-chip-hover hover:shadow-[0_3px_12px_rgba(20,41,84,0.16)] focus-visible:bg-chip-hover focus-visible:shadow-[0_3px_12px_rgba(20,41,84,0.16)]"
+    >
+      <span className="shrink-0 font-bold underline-offset-4 group-hover:underline group-focus-visible:underline">원문 보기</span>
+      <span aria-hidden="true" className="shrink-0 text-[13px] font-light text-chip-divider">
+        |
+      </span>
+      {/* 휴대폰처럼 좁은 화면에서 제목이 길면 두 줄이 되지 않게 끝을 "…"로 줄인다 (칩은 늘 한 줄 알약 모양) */}
+      <span className="min-w-0 truncate font-medium underline-offset-4 group-hover:underline group-focus-visible:underline">
+        {chipSourceLabel(source)}
+      </span>
+      {/* ↗ 아이콘 (Figma 에서 내보낸 그대로). 새 탭으로 열린다는 표시라 화면 읽기 프로그램용 문구를 따로 둔다 */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/icons/arrow-up-right.svg" alt="" aria-hidden="true" width={16} height={16} className="shrink-0" />
+      <span className="sr-only">(새 탭에서 열림)</span>
+    </a>
+  );
+}
+
+// 출처 목록. 선배 카드 아래와 정리형 답변 맨 아래에서 같이 쓴다.
+// 원문이 공개된 글은 출처 칩(SourceChip), 익명 글은 "#2024년 11월 글" 글자 링크(누르면 오른쪽 출처 패널)로 보여 준다.
 export function SourceLinks({
   sources,
   onOpenSource,
@@ -107,19 +144,12 @@ export function SourceLinks({
 }) {
   if (sources.length === 0) return null;
   return (
-    <footer className={`flex flex-col gap-1 text-xs leading-5 text-muted ${className}`}>
+    <footer className={`flex flex-col items-start gap-2 text-xs leading-5 text-muted ${className}`}>
       {sources.map((source) => (
-        <div key={source.interview_id}>
+        <div key={source.interview_id} className="max-w-full">
           {source.visibility === "L3" && source.url ? (
-            // 원문 주소가 있으면(공개 등급 L3): 누르면 원문 글이 새 탭으로 열린다
-            <a
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-              className="break-keep text-brand underline-offset-4 hover:underline focus-visible:underline"
-            >
-              {cardSourceLabel(source)}
-            </a>
+            // 원문 주소가 있으면(공개 등급 L3): 출처 칩. 누르면 원문 글이 새 탭으로 열린다
+            <SourceChip source={source} href={source.url} />
           ) : (
             // 원문 주소가 없으면(익명 글): 예전처럼 오른쪽 출처 패널을 연다 ("원문이 공개되지 않아요" 안내)
             <button
