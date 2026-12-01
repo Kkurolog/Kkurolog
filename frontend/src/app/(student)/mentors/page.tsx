@@ -60,10 +60,9 @@ export default function MentorsPage() {
   return (
     <main className="paper-lines w-full flex-1 px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
       <div className="mx-auto flex w-full max-w-[878px] flex-col gap-4">
-        {/* 멘토가 모두 예시 데이터면 제목 끝에 작게 "(demo)" */}
+        {/* 멘토가 모두 예시 데이터면 제목 끝에 "(demo)" (제목과 같은 글꼴·크기·색) */}
         <h1 className="font-display text-[30px] leading-[40px] text-brand sm:text-[36px] sm:leading-[48px]">
-          멘토 찾아보기
-          {allDemo && <span className="ml-1 align-baseline text-[18px] text-muted sm:text-[20px]">(demo)</span>}
+          멘토 찾아보기{allDemo && "(demo)"}
         </h1>
 
         {/* 불러오는 중·오류·빈 목록: 거꾸로 매달린 꾸로록 */}
