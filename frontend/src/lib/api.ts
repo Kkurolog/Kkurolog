@@ -85,7 +85,7 @@ export type AskResponse = {
   // [추가] 꾸로록 자신에 대한 질문(왜·누가 만들었는지, 자료, 신뢰, 질문 저장, 누가 보는지)에 고정 문구로 답했을 때 어느 측면인지.
   // 선배 글이 아니라 꾸로록의 설명이라 sources 는 비어 있다. answer 끝에 "꾸로록이 직접 알려드리는 내용이에요."가 붙는다
   about_aspect?: AboutAspect | null;
-  follow_ups?: string[]; // [추가] 다음에 물어볼 예시 질문 (about_service 일 때 2개). answer 글에도 들어 있다
+  follow_ups?: string[]; // [추가] 다음에 물어볼 예시 질문 (about_service 일 때 2개, answer 글에도 있음 / out_of_scope 이고 이어 줄 분야가 있으면 1개, answer 글에는 없음)
   emphasis?: string | null; // [추가] answer 안에서 굵게 강조할 문장 (글자 그대로 answer 에 들어 있다). 없으면 null
   // [추가] 이 질문·답변을 backend 가 저장한 기록의 번호. 좋아요/싫어요를 보낼 때 쓴다.
   // 저장하지 않았으면(기록 꺼짐 등) null → 평가 버튼을 보이지 않는다
@@ -110,7 +110,8 @@ export type AboutAspect =
 
 // [추가] 1차 의도 분석 결과 (backend/app/schemas.py 의 Intent 와 같다)
 // greeting·about_service·smalltalk·unclear 는 backend 가 고정 안내 문구로 답한다 (answer_type 은 off_topic)
-export type Intent = "greeting" | "about_service" | "career_question" | "mentor_request" | "smalltalk" | "unclear";
+// out_of_scope: [추가] 진로·거캠 밖의 질문·부탁 (교과 개념·시사·실시간 정보·과제 대행). answer_type 은 off_topic
+export type Intent = "greeting" | "about_service" | "career_question" | "mentor_request" | "smalltalk" | "unclear" | "out_of_scope";
 
 // [추가] 브라우저별 익명 ID. backend 가 '학생 한 명당 질문 횟수'를 셀 때 쓴다.
 // 학교 와이파이는 모두 IP가 같아서 IP로는 학생을 구분할 수 없다.

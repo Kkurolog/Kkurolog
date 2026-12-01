@@ -34,6 +34,7 @@ const INTENT_LABEL: Record<string, string> = {
   mentor_request: "멘토 요청",
   smalltalk: "잡담",
   unclear: "막연한 고민",
+  out_of_scope: "답변 범위 밖 질문",
 };
 const QUESTION_TYPE_LABEL: Record<string, string> = {
   how_to: "방법·팁",

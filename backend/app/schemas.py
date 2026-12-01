@@ -108,9 +108,11 @@ AnswerType = Literal["answer", "no_evidence", "off_topic", "safety"]
 #   greeting        : 인사만
 #   about_service   : 꾸로록이 뭔지·뭘 할 수 있는지·어떻게 쓰는지
 #   career_question : 진로·거캠 생활 질문 (검색 + 답변 생성)
-#   smalltalk       : 잡담·감사·무관한 말
+#   smalltalk       : 감사·칭찬·웃음처럼 묻지 않는 가벼운 말
 #   unclear         : 막연해서 분야를 못 잡음 → 되묻기
-Intent = Literal["greeting", "about_service", "career_question", "mentor_request", "smalltalk", "unclear"]
+#   out_of_scope    : [추가] 진로·거캠 밖의 질문·부탁 (교과 개념·시사·실시간 정보·과제 대행 등) → 고정 문구.
+#                     answer_type 은 off_topic. 이어 줄 진로 분야가 있으면 follow_ups 에 추천 질문 하나
+Intent = Literal["greeting", "about_service", "career_question", "mentor_request", "smalltalk", "unclear", "out_of_scope"]
 
 # about_service 안에서 무엇을 묻는지 (app/rag/intent.py 의 AboutAspect 와 같아야 한다)
 #   what: 뭘 할 수 있어 / why: 왜 만들었어 / who: 누가 만들었어
@@ -235,7 +237,11 @@ class AskResponse(BaseModel):
         ),
     )
     follow_ups: list[str] = Field(
-        default_factory=list, description="다음에 물어볼 만한 예시 질문 (about_service 일 때 2개). answer 글에도 들어 있다"
+        default_factory=list,
+        description=(
+            "다음에 물어볼 만한 예시 질문. about_service 일 때 2개(answer 글에도 들어 있다), "
+            "감정 안내일 때 버튼 문구, out_of_scope 이고 이어 줄 진로 분야가 있을 때 1개(answer 글에는 없다)"
+        ),
     )
     emphasis: str | None = Field(
         None,

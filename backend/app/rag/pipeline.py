@@ -551,12 +551,14 @@ class RagPipeline:
             trace.route = "mentor"
             trace.fixed_reply = "mentor_pointed" if result.answer == MENTOR_POINTED_MESSAGE else "mentor"
             return result
-        # 인사·서비스 소개·잡담·막연한 고민은 고정 문구로 끝낸다 (검색·큰 모델 호출 없음)
+        # 인사·서비스 소개·잡담·막연한 고민·범위 밖 질문은 고정 문구로 끝낸다 (검색·큰 모델 호출 없음)
         if intent is not None:
             fixed = fixed_reply_for(intent)
             if fixed is not None:
                 trace.route = "fixed"
                 trace.fixed_reply = f"about:{fixed.about_aspect}" if fixed.about_aspect else intent.intent
+                if intent.intent == "out_of_scope":
+                    trace.fixed_reply = f"oos:{intent.oos_kind or 'other'}"  # 질문 기록에는 종류만 (예: oos:theory)
                 return RagAnswer(
                     answer_type="off_topic",
                     answer=fixed.text,
