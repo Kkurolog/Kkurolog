@@ -69,6 +69,7 @@ function KkuroCharacter({
         onClick={onClick}
         aria-label="꾸로록에게 추천 질문 받기 (입력창에 질문이 써져요)"
         data-kkuro-dome // 처음 방문 인트로(FirstVisitIntro)가 이 돔·눈 위치에 맞춰 올라온다
+        data-tour="kkuro-dome" // 온보딩 투어가 비추는 곳 (components/OnboardingTour.tsx)
         className="group pointer-events-auto absolute top-2 left-1/2 size-[900px] -translate-x-1/2 cursor-pointer sm:size-[1100px] rounded-full bg-accent transition-transform duration-300 ease-out hover:-translate-y-2 focus-visible:-translate-y-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-brand active:translate-y-0 lg:size-[1504px]"
       >
         <KkuroEyes
@@ -225,7 +226,7 @@ export default function Home() {
           </h1>
           <div className="relative mt-4 w-full lg:mt-7">
             {/* 자동 초점(autoFocus)을 주지 않는다: 처음에는 스티커가 보이고, 입력창을 누르면 떨어지게 (Figma 메인 1 → 2) */}
-            <div className="relative z-20">
+            <div data-tour="ask-form" className="relative z-20">
               <QuestionForm
                 value={draft}
                 onChange={setDraft}

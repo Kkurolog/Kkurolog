@@ -86,6 +86,7 @@ export default function NavBar() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="메뉴 열기"
+          data-tour="mobile-menu"
           className="inline-flex size-11 items-center justify-center rounded-xl text-brand active:bg-surface"
         >
           <MenuIcon className="size-6" />
@@ -99,6 +100,7 @@ export default function NavBar() {
           type="button"
           onClick={handleNewChat}
           aria-label="새 채팅"
+          data-tour="mobile-new-chat"
           className="inline-flex size-11 items-center justify-center rounded-xl text-brand active:bg-surface"
         >
           <NewChatIcon className="size-6" />
@@ -120,6 +122,7 @@ export default function NavBar() {
             type="button"
             onClick={handleNewChat}
             aria-label="새 채팅"
+            data-tour="rail-new-chat"
             aria-current={onNewChat ? "page" : undefined}
             className={`${iconButton} ${onNewChat ? "bg-surface" : ""}`}
           >
@@ -129,6 +132,7 @@ export default function NavBar() {
           <Link
             href="/mentors"
             aria-label="멘토 리스트"
+            data-tour="rail-mentors"
             aria-current={onMentors ? "page" : undefined}
             className={`${iconButton} ${onMentors ? "bg-surface" : ""}`}
           >
@@ -139,6 +143,7 @@ export default function NavBar() {
             type="button"
             onClick={() => setOpen(true)}
             aria-label="최근 대화 보기"
+            data-tour="rail-history"
             className={`${iconButton} ${onChat && currentId !== null ? "bg-surface" : ""}`}
           >
             <HistoryIcon className="size-6" />

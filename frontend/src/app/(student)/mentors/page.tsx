@@ -90,7 +90,7 @@ export default function MentorsPage() {
 
         {mentors.length > 0 && (
           <>
-            <div role="group" aria-label="카테고리" className="flex flex-wrap gap-2">
+            <div role="group" aria-label="카테고리" data-tour="mentor-filters" className="flex flex-wrap gap-2">
               {categories.map((name) => (
                 <button
                   key={name}
@@ -107,9 +107,10 @@ export default function MentorsPage() {
 
             {/* 봉투 그리드. 열 수·간격·봉투 색은 globals.css 의 .envelope-grid */}
             <div className="envelope-grid-box mt-4">
-              <ul className="envelope-grid">
-                {shown.map((mentor) => (
-                  <li key={mentor.id}>
+              <ul className="envelope-grid" data-tour="envelope-grid">
+                {shown.map((mentor, i) => (
+                  // 첫 봉투는 온보딩 투어가 비춘다 (components/OnboardingTour.tsx)
+                  <li key={mentor.id} data-tour={i === 0 ? "first-envelope" : undefined}>
                     <MentorEnvelope mentor={mentor} onContact={setContactMentor} />
                   </li>
                 ))}
