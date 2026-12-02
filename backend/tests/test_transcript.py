@@ -77,8 +77,32 @@ def test_participant_and_time_only():
     assert out.report.dropped_backchannels == 1
 
     out = t.standardize(TIME_ONLY, {})
-    assert out.text == "왜 그 길을 골랐어요?\n\n재밌어 보여서요."  # 말한 사람 표시가 없으면 말만 남긴다
-    assert (out.report.format, out.report.turns) == ("time_only", 2)
+    # 말한 사람 표시가 없으면 말만 남긴다. 누가 한 맞장구인지 알 수 없어서 "네."도 남긴다
+    assert out.text == "왜 그 길을 골랐어요?\n\n네.\n\n재밌어 보여서요."
+    assert (out.report.format, out.report.turns, out.report.dropped_backchannels) == ("time_only", 3, 0)
+
+
+def test_yes_answer_to_a_question_is_kept():
+    """질문 바로 뒤의 "네."는 대답이다. 빼면 진행자의 두 질문이 한 차례로 붙어 버린다."""
+    raw = "하루 / 00:01\n엑시트하고 바로 취업했어요?\n감자 / 00:03\n네.\n하루 / 00:05\n그럼 대학은요?\n감자 / 00:07\n2년 뒤에 갔어요."
+    out = t.standardize(raw, {})
+    assert out.text == "하루: 엑시트하고 바로 취업했어요?\n\n감자: 네.\n\n하루: 그럼 대학은요?\n\n감자: 2년 뒤에 갔어요."
+    assert out.report.dropped_backchannels == 0
+
+
+def test_backchannel_at_the_edges_is_kept():
+    """앞이나 뒤에 이어 말할 사람이 없으면 끼어든 맞장구가 아니다."""
+    raw = "하루 / 00:01\n네\n감자 / 00:03\n안녕하세요 반가워요.\n하루 / 00:05\n시작할게요.\n감자 / 00:07\n네"
+    out = t.standardize(raw, {})
+    assert out.text.startswith("하루: 네\n\n") and out.text.endswith("감자: 네")
+    assert out.report.dropped_backchannels == 0
+
+
+def test_article_with_a_few_time_lines_is_plain():
+    """기사 안에 시간표 몇 줄이 있어도 대본으로 보지 않는다 (시간 줄이 지워지지 않게)."""
+    article = ["행사는 이렇게 진행됐다.", "10:00", "개회", "11:30", "발표", "13:00", "점심"] + [f"본문 문단 {i}" for i in range(20)]
+    assert t.detect_format(article) == "plain"
+    assert t.standardize("\n".join(article), {}).text == "\n".join(article)
 
 
 def test_labels_are_stripped_when_cutting_chunks():
