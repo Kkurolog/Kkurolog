@@ -75,6 +75,15 @@ class Correction(BaseModel):
     after: str = Field(..., max_length=50)
 
 
+class CleanStats(BaseModel):
+    """'원문 확인' 단계에서 사람이 고른 처리를 원문에 적용한 개수 (app/ingest/scan.py). 글자는 남기지 않는다."""
+
+    dropped_lines: int = 0
+    masked: int = 0
+    rewritten: int = 0
+    kept: int = 0
+
+
 class PrepReport(BaseModel):
     """올릴 때 자동으로 한 정리 기록. 검토 화면에 그대로 보여준다 (무엇을 건드렸는지 사람이 알 수 있게)."""
 
@@ -85,6 +94,7 @@ class PrepReport(BaseModel):
     header: dict[str, str] = Field(default_factory=dict)  # 머리말에서 읽은 값 (date, nickname, speakers, visibility …)
     corrections: list[Correction] = Field(default_factory=list)
     corrections_total: int = 0
+    cleaned: CleanStats | None = None  # 원문 확인을 끝냈으면 그 개수 (훑기 단계를 거치지 않은 파일은 None)
 
 
 class Standardized(BaseModel):

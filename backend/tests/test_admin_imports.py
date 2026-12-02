@@ -12,6 +12,7 @@ from app.admin import imports as imports_api
 from app.ingest import store as store_module
 from app.ingest.analyzer import AnalyzeError
 from app.ingest.draft import AiResult
+from app.ingest.scan import AiScan, ScanError
 from app.mail.store import StoreError
 from app.main import app
 from tests.test_ingest_logic import RAW, ai_result
@@ -192,6 +193,121 @@ def test_upload_transcript_is_standardized(env, headers):
     assert client.post(f"/admin/imports/{import_id}/analyze", headers=headers).status_code == 200
     again = client.get(f"/admin/imports/{import_id}", headers=headers).json()
     assert again["draft"]["prep"] == prep
+
+
+# ---------------------------------------------------------------- 훑기 → 원문 확인 (IMPORT_SCAN_STAGE=true)
+SCAN_RAW = """---
+가려달라는요청: 있음
+---
+하루 / 00:01
+안녕하세요, 녹음 시작할게요.
+
+감자 / 00:05
+솔직히 다른 데는 겉멋만 든 것 같았어요.
+그래서 별빛대학교로 갔어요.
+
+하루 / 00:20
+그 뒤로는 어땠어요?
+
+감자 / 00:25
+지금은 재밌게 다니고 있어요.
+"""
+
+
+class FakeScanner:
+    model = "fake-scan"
+
+    def __init__(self):
+        self.calls = 0
+        self.result = AiScan.model_validate({"note": None, "findings": [
+            {"kind": "trim", "start": 5, "end": 5, "text": None, "pii_kind": None, "suggestion": "drop", "reason": "인사"},
+            {"kind": "requested", "start": 7, "end": 7, "text": None, "pii_kind": None, "suggestion": "rewrite", "reason": "범위 확인 필요"},
+            {"kind": "pii", "start": 8, "end": 8, "text": "별빛대학교", "pii_kind": "school", "suggestion": "mask", "reason": "학교"},
+        ]})
+
+    def scan(self, filename, lines):
+        self.calls += 1
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+@pytest.fixture
+def staged(env, monkeypatch):
+    monkeypatch.setenv("IMPORT_SCAN_STAGE", "true")
+    env["scanner"] = FakeScanner()
+    monkeypatch.setattr(imports_api, "get_scanner", lambda: env["scanner"])
+    env["analyzer"].result = ai_result(segments=[], pii=[])
+    return env
+
+
+def test_scan_stage_flow(staged, headers):
+    """올리기 → 훑기 → 원문 확인(처리 고르기) → 확정 → 고친 원문으로 조각 나누기."""
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": SCAN_RAW}]}, headers=headers)
+    import_id = res.json()[0]["id"]
+    assert staged["scanner"].calls == 1 and staged["analyzer"].calls == 0  # 조각 나누기는 아직 하지 않는다
+
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert detail["item"]["status"] == "cleaning" and detail["draft"] is None
+    findings = detail["scan"]["findings"]
+    assert [(f["kind"], f["start"], f["action"]) for f in findings] == [("trim", 5, None), ("requested", 7, None), ("pii", 8, None)]
+
+    # 처리를 고르기 전에는 확정할 수 없다
+    assert client.post(f"/admin/imports/{import_id}/scan/confirm", headers=headers).status_code == 422
+    assert client.post(f"/admin/imports/{import_id}/analyze", headers=headers).status_code == 409
+
+    findings[0]["action"] = "drop"
+    findings[1]["action"] = "keep"
+    findings[2].update(action="mask", replacement="○○대")
+    saved = client.put(f"/admin/imports/{import_id}/scan", json={"findings": findings, "header_ack": False}, headers=headers).json()
+    assert len(saved["problems"]) == 1 and "가려달라는요청" in saved["problems"][0]  # 머리말에 요청이 있는데 가린 구간이 없다
+    assert "○○대로 갔어요." in saved["cleaned_text"] and "녹음 시작" not in saved["cleaned_text"]
+
+    findings[1].update(action="rewrite", replacement="다른 곳은 저와 잘 안 맞았어요.")
+    saved = client.put(f"/admin/imports/{import_id}/scan", json={"findings": findings, "header_ack": False}, headers=headers).json()
+    assert saved["problems"] == []
+
+    res = client.post(f"/admin/imports/{import_id}/scan/confirm", headers=headers)
+    assert res.status_code == 200, res.text
+    assert staged["analyzer"].calls == 1
+    row = staged["store"].rows[import_id]
+    assert row["scan"] is None  # 가린 글자가 든 목록은 지운다
+    assert "별빛대학교" not in row["raw_text"] and "겉멋" not in row["raw_text"]
+    assert row["raw_text"].endswith("감자: 다른 곳은 저와 잘 안 맞았어요.\n그래서 ○○대로 갔어요.\n\n하루: 그 뒤로는 어땠어요?\n\n감자: 지금은 재밌게 다니고 있어요.")
+
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert detail["item"]["status"] == "review" and detail["scan"] is None
+    assert detail["draft"]["prep"]["cleaned"] == {"dropped_lines": 1, "masked": 1, "rewritten": 1, "kept": 0}
+
+    # 검토 단계에서 '다시 분석'은 훑기로 돌아가지 않고 조각 나누기만 다시 한다
+    assert client.post(f"/admin/imports/{import_id}/analyze", headers=headers).status_code == 200
+    assert staged["scanner"].calls == 1 and staged["analyzer"].calls == 2
+    assert client.post(f"/admin/imports/{import_id}/scan/rerun", headers=headers).status_code == 409
+
+
+def test_scan_failure_and_rerun(staged, headers):
+    staged["scanner"].result = ScanError("AI 서버에 연결하지 못했어요.")
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": SCAN_RAW}]}, headers=headers)
+    import_id = res.json()[0]["id"]
+    item = client.get(f"/admin/imports/{import_id}", headers=headers).json()["item"]
+    assert item["status"] == "failed" and "연결" in item["error"]
+
+    staged["scanner"].result = FakeScanner().result
+    assert client.post(f"/admin/imports/{import_id}/analyze", headers=headers).status_code == 200  # 실패한 단계(훑기)부터 다시
+    assert client.get(f"/admin/imports/{import_id}", headers=headers).json()["item"]["status"] == "cleaning"
+    assert staged["analyzer"].calls == 0
+
+    bad = [{"id": "x", "kind": "trim", "start": 99, "end": 99}]
+    assert client.put(f"/admin/imports/{import_id}/scan", json={"findings": bad}, headers=headers).status_code == 422
+    assert client.post(f"/admin/imports/{import_id}/scan/rerun", headers=headers).status_code == 200
+    assert staged["scanner"].calls == 3
+
+
+def test_scan_stage_is_off_by_default(env, headers):
+    ids = upload(headers)
+    detail = client.get(f"/admin/imports/{ids[0]}", headers=headers).json()
+    assert detail["item"]["status"] == "review" and detail["scan"] is None  # 기존 흐름 그대로
+    assert client.get(f"/admin/imports/{ids[0]}/scan", headers=headers).status_code == 409
 
 
 def test_upload_rejects_empty_and_too_many(env, headers):

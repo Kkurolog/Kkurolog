@@ -43,6 +43,7 @@ backend/
 │     ├─ models.py       # 초안(draft)·요청·응답 형식
 │     ├─ text.py         # 줄 번호, 말머리 떼기, 긴 답변 나누기, 개인정보 규칙(전화·메일)
 │     ├─ transcript.py   # 받아쓰기 대본을 올릴 때 한 가지 모양으로 (형식 알아보기, 맞장구 빼기, 받아쓰기 교정, 머리말)
+│     ├─ scan.py         # '훑기' 단계: 가리거나 뺄 곳 찾기(AI), 사람이 고른 처리를 원문에 적용 (IMPORT_SCAN_STAGE)
 │     ├─ draft.py        # AI 결과 → 초안, 공개 전 검사, 공개할 행(sources·people·chunks) 만들기
 │     ├─ analyzer.py     # Claude 로 초안 받기 (줄 번호만, 태그는 목록 안에서만)
 │     └─ store.py        # Supabase import_files·people 읽기·쓰기, publish_import 함수 부르기
