@@ -5,7 +5,7 @@
 //  - 클릭 막이: 화면 전체를 덮는 투명한 막. 구멍 자리를 포함해 뒤 화면이 눌리지 않는다 (서랍·봉투·메일 창을 열지 않는다)
 //  - 흐림 막: 남색 반투명 + 흐림(blur 3px). 비출 곳만 SVG mask 로 구멍을 낸다 (흐림이 구멍 안쪽을 덮지 않는다)
 //  - 스포트라이트 테두리: 구멍 둘레의 노란(accent) 테두리
-//  - 말풍선: 진행 점 · "n / 5" · 제목 · 본문 · 건너뛰기 · 이전 · 다음(마지막은 "시작하기")
+//  - 말풍선: 진행 점 · "n / 5" · 제목 · 본문 · 건너뛰기(1단계만) · 이전 · 다음(마지막은 "시작하기")
 // 키보드: → 다음, ← 이전, Esc 건너뛰기. Tab 은 말풍선 안에서만 돈다. '동작 줄이기'면 움직임 없이.
 // 화면 이동: 멘토 화면은 router.push("/mentors"), 첫 화면은 로고와 같이 goHome() + router.push("/") (페이지를 새로 부르지 않는다).
 // 이동 뒤에는 비출 요소가 나타날 때까지 기다린다. 멘토 목록은 최대 15초 ("선배 목록을 불러오고 있어요"), 없으면 3·4단계를 건너뛴다.
@@ -385,7 +385,8 @@ export default function OnboardingTour() {
         style={pos ? { left: pos.left, top: pos.top, opacity: ready || waiting ? 1 : 0.4 } : { left: 0, top: 0, opacity: 0 }}
       >
         {current && waiting ? (
-          <div className="flex items-center justify-between gap-3">
+          // 멘토 목록을 기다리는 동안 (3단계라 건너뛰기 없음. 15초가 지나면 저절로 5단계로 간다)
+          <div className="flex min-h-11 items-center">
             <p id="kkurolog-tour-title" role="status" className="text-[14.5px] text-body">
               {MENTOR_LOADING_TEXT}
               <span aria-hidden="true">…</span>
@@ -393,9 +394,6 @@ export default function OnboardingTour() {
             <span id="kkurolog-tour-body" className="sr-only">
               {total}단계 중 {step + 1}단계
             </span>
-            <button type="button" onClick={finish} className={`${btn} shrink-0 px-1 font-medium text-muted`}>
-              건너뛰기
-            </button>
           </div>
         ) : current ? (
           <>
@@ -419,10 +417,13 @@ export default function OnboardingTour() {
             <p id="kkurolog-tour-body" className="mb-2.5 text-[14.5px] leading-[1.65] break-keep text-body">
               {current.body(mobile)}
             </p>
-            <div className="flex items-center justify-between">
-              <button type="button" onClick={finish} className={`${btn} px-1 font-medium text-muted`}>
-                건너뛰기
-              </button>
+            {/* 건너뛰기는 1단계에만 둔다. 2단계부터는 이전 · 다음(마지막은 "시작하기")만 */}
+            <div className={`flex items-center ${step === 0 ? "justify-between" : "justify-end"}`}>
+              {step === 0 && (
+                <button type="button" onClick={finish} className={`${btn} px-1 font-medium text-muted`}>
+                  건너뛰기
+                </button>
+              )}
               <div className="flex items-center gap-1">
                 {step > 0 && (
                   <button type="button" onClick={() => go(prevOf(step))} className={`${btn} px-2.5 text-brand`}>
