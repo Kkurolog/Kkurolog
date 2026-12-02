@@ -574,8 +574,6 @@ const ABOUT_ASPECT_LABEL: Record<string, string> = {
   goal: "바라는 것",
   stage: "지금 어느 단계인지",
   who: "누가 만들었는지",
-  who_team: "만든 팀(전공·팀 소개)",
-  who_detail: "만든 팀원 개인 정보 (알려 주지 않음)",
   data: "어떤 자료를 쓰는지",
   trust: "믿어도 되는지",
   privacy: "질문이 저장되는지",

@@ -229,3 +229,4 @@
 - **확인 못 한 것** [추정함]: 운영에서 메일 기능(`MAIL_ENABLED`)이 켜져 있는지. 꺼져 있으면 "바로 메일로 전해 줘요"가 틀린다. 팀 확인 필요.
 - **관리자 화면 이름표는 바꾸지 않는다** (결정, 2026-12-02): `frontend/src/lib/adminApi.ts`의 `ABOUT_ASPECT_LABEL`에 `contact`를 더하지 않는다. 학생 질문 목록에는 "꾸로록 소개: contact"로 보인다 (`fixedReplyLabel`이 모르는 이름을 그대로 보여 줌, `adminApi.ts:596`).
 - **시험**: 의도 분류 시험 사례 3개를 더했다 (`scripts/eval/intent_cases.json`). Haiku 호출이 필요해 아직 돌리지 않았다 (허락 필요, 전체 약 0.2달러).
+- 같은 결정으로 `who_team`·`who_detail`의 관리자 이름표 2줄(이 PR의 `2380131`에서 더했던 것)도 되돌렸다. 관리자 화면에는 "꾸로록 소개: who_team", "꾸로록 소개: who_detail"로 보인다. 이름표는 관리자 화면 담당 팀원이 정한다.
