@@ -81,6 +81,7 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
       4. 답변 만들기
       5. 질문 기록: 질문과 답변을 이름 없이 ask_logs 에 남긴다 (app/asklog). 답변을 보낸 뒤에 저장하므로
          저장이 느리거나 실패해도 답변에는 영향이 없다. IP·익명 ID(http_request)는 기록 쪽에 넘기지 않는다.
+         같은 민감 판정(is_sensitive)을 응답의 sensitive 에도 넣는다 (프론트가 대화 제목을 중립으로 둔다).
     """
     started = time.perf_counter()
     # 위기 신호, 또는 위기 안내 바로 뒤의 짧은 말이면 answer_with_trace 가 바로 고정 안내를 돌려준다 (횟수에 세지 않음)
@@ -94,6 +95,8 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
         request.previous_source_ids,
     )
     total_ms = round((time.perf_counter() - started) * 1000)
+    # 민감한 답(위기·감정 안내 등)인지. 질문 기록과 같은 기준을 쓴다. 프론트는 이 대화의 제목에 학생 글을 쓰지 않는다
+    response.sensitive = ask_log.is_sensitive(response, trace)
     response.log_id = ask_log.schedule(background, request.question, response, trace, total_ms)
     return response
 
