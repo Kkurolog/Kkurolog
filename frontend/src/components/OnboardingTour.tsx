@@ -61,6 +61,9 @@ const TIP_OUT_MS = 120;
 const TIP_IN_MS = 200;
 const TIP_RISE_PX = 8;
 const GLIDE_MS = 380;
+// 스포트라이트를 미끄러뜨리지 않는 넘김(단계 표의 glide: false)에서는 새 자리에 스포트라이트가 생긴 뒤
+// 이만큼 더 기다렸다가 말풍선이 떠오른다 (비춘 곳을 먼저 보게)
+const NO_GLIDE_HOLD_MS = 200;
 const RING_SLOTS = 3; // 노란 테두리 자리 수 (한 단계의 구멍 수보다 많게. 옮겨 가는 도중에는 두 단계 구멍 수 중 큰 쪽만큼 쓴다)
 
 // 사이드바가 미끄러져 나오는 움직임이 끝난 순간 done 을 부른다 (움직임이 없으면 바로, 늦어도 SIDEBAR_SLIDE_MAX_MS).
@@ -272,6 +275,7 @@ export default function OnboardingTour() {
   const spotsRef = useRef<Spot[]>([]);
   const posRef = useRef<Pos | null>(null);
   const fromRef = useRef<{ spots: Spot[] } | null>(null);
+  const holdRef = useRef(false); // 이번 넘김이 glide: false 라 말풍선을 NO_GLIDE_HOLD_MS 늦게 띄울지
   const reduceMotionRef = useRef(reduceMotion);
   const [gliding, setGliding] = useState(false);
   useEffect(() => {
@@ -323,6 +327,7 @@ export default function OnboardingTour() {
     const here = shownRef.current;
     const noGlide = [here, next].some((i) => i !== null && i >= 0 && TOUR_STEPS[i]?.glide === false);
     fromRef.current = reduceMotionRef.current || noGlide ? null : { spots: spotsRef.current };
+    holdRef.current = noGlide && !reduceMotionRef.current;
     setReady(false); // 옛 자리에서 옛 글 그대로 사라진다
     setStep(next);
   }, []);
@@ -559,7 +564,18 @@ export default function OnboardingTour() {
   useLayoutEffect(() => {
     const from = fromRef.current;
     const veil = veilRef.current;
-    if (!ready || !from || !veil) return;
+    if (!ready || !veil) return;
+    if (!from) {
+      // 미끄러지지 않는 넘김: 스포트라이트는 이미 새 자리에 있다. 말풍선만 조금 늦게 띄운다
+      if (!holdRef.current) return;
+      holdRef.current = false;
+      setGliding(true); // 기다리는 동안 말풍선을 숨기고 버튼을 받지 않는다
+      const timer = window.setTimeout(() => setGliding(false), NO_GLIDE_HOLD_MS);
+      return () => {
+        window.clearTimeout(timer);
+        setGliding(false);
+      };
+    }
     fromRef.current = null;
     const toSpots = spots;
     const showRings = step !== WELCOME;
