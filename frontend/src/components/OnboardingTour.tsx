@@ -302,6 +302,17 @@ export default function OnboardingTour() {
     setReady(true);
   }, [step, mobile]);
 
+  // 투어가 떠 있는 동안 아래 화면의 반복 움직임(스티커 둥실·반짝이·눈 깜빡임 등)을 멈춘다 (globals.css html[data-tour-open]).
+  // 흐림 막(backdrop-blur)은 아래 화면이 조금이라도 움직이면 화면 전체를 매 프레임 다시 흐리게 그려서 버벅인다
+  // (1920×1080 측정: 움직임을 멈추면 초당 약 10 → 60프레임)
+  const tourOpen = step !== null;
+  useEffect(() => {
+    if (!tourOpen) return;
+    const html = document.documentElement;
+    html.setAttribute("data-tour-open", "");
+    return () => html.removeAttribute("data-tour-open");
+  }, [tourOpen]);
+
   // 단계가 바뀌면 지금 단계를 적어 둔다 (같은 탭 새로고침 때 이어 한다)
   useEffect(() => {
     if (step !== null) writeSession(step);
@@ -476,7 +487,9 @@ export default function OnboardingTour() {
         ref={veilRef}
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[rgba(11,37,89,0.38)] backdrop-blur-[3px]"
-        style={spots.length ? maskStyle(spots) : undefined}
+        // 시작 화면은 자리(꾸로록 구멍)를 잡기 전에는 막을 그리지 않는다. 안 그러면 구멍 없는 막이
+        // 한두 프레임 화면 전체(꾸로록 포함)를 덮었다가 사라진 뒤 다시 페이드인되어 '깜빡'으로 보인다
+        style={{ ...(spots.length ? maskStyle(spots) : {}), ...(step === WELCOME && !ready ? { opacity: 0 } : {}) }}
       />
       {/* 스포트라이트 테두리 (시작 화면의 꾸로록 구멍에는 두르지 않는다) */}
       {step !== WELCOME && spots.map((s, i) => (
