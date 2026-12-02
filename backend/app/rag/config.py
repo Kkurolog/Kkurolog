@@ -48,6 +48,13 @@ class RagSettings:
     intent_model: str = "claude-haiku-5-5"  # 인사인지 질문인지만 가르므로 작고 빠른 모델
     intent_timeout_seconds: float = 10.0  # 넘기면 분석을 건너뛰고 기존 흐름으로 간다
 
+    # ---- 꾸로록 설명 생성 답 (app/rag/about_writer.py, D안) ----
+    # 켜면 "꾸로록이 뭐야?"(about_service·what)에 고정 문구 대신 사실표 안에서 고른 짧은 답을 쓴다.
+    # 질문 하나에 Haiku 1번이 더 든다. 품질 시험(계획 7절 3단계) 전에는 켜지 않는다
+    about_generation: bool = False
+    about_model: str = "claude-haiku-5-5"
+    about_timeout_seconds: float = 5.0  # 넘기면 기다리지 않고 대체 답
+
     # ---- 관리자 '인터뷰 넣기' 분석 (app/ingest/analyzer.py) ----
     # txt 원문에서 말한 사람·조각·태그를 찾는다. 학생이 기다리는 게 아니라 뒤에서 돌므로 시간이 넉넉하다
     import_model: str = "claude-sonnet-5-5"
