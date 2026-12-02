@@ -63,7 +63,7 @@ const TIP_RISE_PX = 8;
 const GLIDE_MS = 380;
 // 스포트라이트를 미끄러뜨리지 않는 넘김(단계 표의 glide: false)에서는 새 자리에 스포트라이트가 생긴 뒤
 // 이만큼 더 기다렸다가 말풍선이 떠오른다 (비춘 곳을 먼저 보게)
-const NO_GLIDE_HOLD_MS = 200;
+const NO_GLIDE_HOLD_MS = 240;
 const RING_SLOTS = 3; // 노란 테두리 자리 수 (한 단계의 구멍 수보다 많게. 옮겨 가는 도중에는 두 단계 구멍 수 중 큰 쪽만큼 쓴다)
 
 // 사이드바가 미끄러져 나오는 움직임이 끝난 순간 done 을 부른다 (움직임이 없으면 바로, 늦어도 SIDEBAR_SLIDE_MAX_MS).
