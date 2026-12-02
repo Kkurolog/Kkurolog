@@ -261,6 +261,8 @@ export default function OnboardingTour() {
   const [ready, setReady] = useState(false); // 이번 단계의 자리를 다 잡았는지 (잡는 동안은 흐리게)
   const [waiting, setWaiting] = useState(false); // 멘토 목록을 기다리는 중 (말풍선에 안내 문구)
   const [mentorsMissing, setMentorsMissing] = useState(false); // 멘토 목록을 못 불러와 3·4단계를 건너뛰었는지
+  // 비교용: 주소에 blur=1 이 있으면 막 뒤 화면을 흐리게 (#97 에서 버벅임 때문에 뺀 3px 흐림). 처음 열 때 한 번만 읽는다
+  const [blur] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("blur") === "1");
   const tipRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
@@ -653,7 +655,7 @@ export default function OnboardingTour() {
         ref={veilRef}
         aria-hidden="true"
         // 색은 잉크 네이비(--color-ink = rgba(11,37,89)) 38%. bg-[rgba(...)] 로 쓰면 빌드 CSS 에 클래스가 만들어지지 않아 막이 투명했다
-        className="pointer-events-none absolute inset-0 bg-ink/[0.38]"
+        className={`pointer-events-none absolute inset-0 bg-ink/[0.38]${blur ? " backdrop-blur-[3px]" : ""}`}
         // 시작 화면은 자리(꾸로록 구멍)를 잡기 전에는 막을 그리지 않는다. 안 그러면 구멍 없는 막이
         // 한두 프레임 화면 전체(꾸로록 포함)를 덮었다가 사라진 뒤 다시 페이드인되어 '깜빡'으로 보인다
         style={{ ...(spots.length ? maskStyle(spots) : {}), ...(step === WELCOME && !ready ? { opacity: 0 } : {}) }}
