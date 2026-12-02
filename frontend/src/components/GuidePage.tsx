@@ -392,6 +392,7 @@ export default function GuidePage() {
           {/* 말풍선: 귀퉁이를 가리키는 꼬리. 누르면 가이드가 열리고, X 를 누르면 사라진다 */}
           {showHint && (
             <div
+              data-guide-hint
               className="pointer-events-auto absolute right-3 motion-safe:animate-pop-in sm:right-5"
               // 휴대폰에서는 노란 반원(꾸로록 눈)을 가리지 않게 반원 위쪽에 띄운다
               style={{
