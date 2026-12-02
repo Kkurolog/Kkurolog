@@ -180,6 +180,15 @@ def test_crisis_shown_again_is_recorded_as_short_notice(store):
     assert store.rows[0]["fixed_reply"] == "safety_short"
 
 
+def test_short_reply_right_after_crisis_is_saved_as_sensitive(store):
+    """위기 안내 바로 뒤의 짧은 말(A2)은 민감 기록. 고정 문구라 답변 글은 저장하지 않는다."""
+    data = ask("고마워", previous_answer=answer_service.SAFETY_MESSAGE).json()
+    row = store.rows[0]
+    assert data["answer"] == answer_service.CRISIS_FOLLOWUP_MESSAGE and data["answer_type"] == "off_topic"
+    assert (row["route"], row["fixed_reply"], row["sensitive"]) == ("crisis_followup", "crisis_followup", True)
+    assert row["emotional_state"] == "T0" and row["answer"] is None
+
+
 def test_demo_fast_greeting_and_keywords_are_saved(store):
     ask("안녕")
     ask("주제밖 질문이에요")
@@ -424,13 +433,3 @@ def test_supabase_store_error_never_carries_the_question():
     with pytest.raises(store_module.StoreError) as err:
         store.insert({"id": "x", "question": "테스트용 문장"})
     assert "테스트용 문장" not in str(err.value) and err.value.code == "23514"
-
-
-def test_title_is_sent_for_questions_and_dropped_for_sensitive_answers(store, monkeypatch):
-    """대화 제목 후보(title)는 응답으로 나간다. 민감한 답이면 main.py 가 비운다 (화면은 날짜 제목)."""
-    use_pipeline(monkeypatch, IntentResult(intent="career_question", title="창업한 선배 이야기"))
-    assert ask("창업한 선배 있어?").json()["title"] == "창업한 선배 이야기"
-    use_pipeline(monkeypatch, IntentResult(intent="unclear", emotional_state="T1", title="잘못 들어온 제목"))
-    data = ask("테스트용 문장").json()
-    assert data["sensitive"] is True and data["title"] is None
-    assert ask("죽고 싶어").json()["title"] is None  # 위기 정규식은 의도 분석 전이라 처음부터 없다

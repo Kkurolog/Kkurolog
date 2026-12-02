@@ -31,7 +31,7 @@ from app.admin.questions import router as admin_questions_router
 from app.admin.router import router as admin_router
 from app.mail.router import router as mail_router
 from app.rate_limit import limit_ask, limit_feedback
-from app.services.answer import answer_with_trace, looks_like_crisis
+from app.services.answer import answer_with_trace, is_crisis_followup, looks_like_crisis
 from app.services.contact import deliver_contact_request
 from app.services.mentors import get_mentor, list_mentors, recommend_mentors
 
@@ -76,6 +76,7 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
     학생의 질문을 받아 답변과 출처를 돌려준다. 처리 순서가 중요하다:
       1. 입력 검사: FastAPI 가 이 함수가 불리기 전에 한다. 형식이 틀리면 422 (횟수에 세지 않음)
       2. 위기 신호 검사: 걸리면 횟수 제한과 상관없이 바로 상담 안내 (횟수에 세지 않음, API 비용 없음)
+         위기 안내 바로 뒤의 짧은 말("응", "고마워")도 같다 (answer.is_crisis_followup)
       3. 호출 횟수 제한: 넘으면 429 (수치는 app/config.py, 이유는 app/rate_limit.py)
       4. 답변 만들기
       5. 질문 기록: 질문과 답변을 이름 없이 ask_logs 에 남긴다 (app/asklog). 답변을 보낸 뒤에 저장하므로
@@ -83,7 +84,8 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
          같은 민감 판정(is_sensitive)을 응답의 sensitive 에도 넣는다 (프론트가 대화 제목을 중립으로 둔다).
     """
     started = time.perf_counter()
-    if not looks_like_crisis(request.question):  # 위기 신호면 answer_with_trace 가 바로 상담 안내를 돌려준다
+    # 위기 신호, 또는 위기 안내 바로 뒤의 짧은 말이면 answer_with_trace 가 바로 고정 안내를 돌려준다 (횟수에 세지 않음)
+    if not (looks_like_crisis(request.question) or is_crisis_followup(request.question, request.previous_answer)):
         limit_ask(http_request)
     response, trace = answer_with_trace(
         request.question, request.previous_question, request.previous_answer, request.seen_source_ids,
@@ -95,8 +97,6 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
     total_ms = round((time.perf_counter() - started) * 1000)
     # 민감한 답(위기·감정 안내 등)인지. 질문 기록과 같은 기준을 쓴다. 프론트는 이 대화의 제목에 학생 글을 쓰지 않는다
     response.sensitive = ask_log.is_sensitive(response, trace)
-    if response.sensitive:
-        response.title = None  # 민감한 대화에는 학생 글에서 나온 주제도 남기지 않는다 (날짜 제목)
     response.log_id = ask_log.schedule(background, request.question, response, trace, total_ms)
     return response
 

@@ -78,7 +78,6 @@ export type AskResponse = {
   safety_notice?: boolean;
   more_hint?: boolean; // [추가] 맺음말에 "다른 선배 이야기도 더 있어요"가 붙었는지. 받으면 다음 요청부터 more_hint_shown 을 보낸다
   crisis_notice?: boolean; // [추가] 위기 안내였는지. 받으면 다음 요청부터 crisis_notice_shown 을 보낸다
-  title?: string | null; // [추가] 대화 목록 제목 후보 (핵심 주제, 15자 이내). 대화의 첫 진짜 질문의 답에서만 쓴다 (lib/useChat.ts)
   sensitive?: boolean; // [추가] 민감한 답인지 (위기·감정 안내, 들어주기 등). 참이면 이 대화의 제목을 중립 제목으로 고정한다 (lib/useChat.ts)
   // [추가] 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때 "막막한 게 당연해요. …"). 없으면 null
   preface?: string | null;
@@ -87,7 +86,7 @@ export type AskResponse = {
   // [추가] 꾸로록 자신에 대한 질문(왜·누가 만들었는지, 자료, 신뢰, 질문 저장, 누가 보는지)에 고정 문구로 답했을 때 어느 측면인지.
   // 선배 글이 아니라 꾸로록의 설명이라 sources 는 비어 있다. answer 끝에 "꾸로록이 직접 알려드리는 내용이에요."가 붙는다
   about_aspect?: AboutAspect | null;
-  follow_ups?: string[]; // [추가] 다음에 물어볼 예시 질문 (about_service 일 때 2개). answer 글에도 들어 있다
+  follow_ups?: string[]; // [추가] 다음에 물어볼 예시 질문 (about_service 일 때 2개, answer 글에도 있음 / out_of_scope 이고 이어 줄 분야가 있으면 1개, answer 글에는 없음)
   emphasis?: string | null; // [추가] answer 안에서 굵게 강조할 문장 (글자 그대로 answer 에 들어 있다). 없으면 null
   // [추가] 이 질문·답변을 backend 가 저장한 기록의 번호. 좋아요/싫어요를 보낼 때 쓴다.
   // 저장하지 않았으면(기록 꺼짐 등) null → 평가 버튼을 보이지 않는다
@@ -105,14 +104,18 @@ export type AboutAspect =
   | "goal" // 바라는 것
   | "stage" // 지금 어느 단계인지
   | "who"
+  | "who_team" // [추가] 만든 학생들이 어떤 학생들인지 (전공·팀 소개)
+  | "who_detail" // [추가] 팀원 개인에 대한 더 깊은 질문 (이름·학년·연락처 등은 알려 주지 않음)
   | "data"
   | "trust"
   | "privacy" // 질문이 저장되는지
-  | "privacy_who"; // 질문을 누가 보는지 (직접 물었을 때만)
+  | "privacy_who" // 질문을 누가 보는지 (직접 물었을 때만)
+  | "contact"; // [추가] 선배에게 보낸 메일이 어떻게 전해지는지 (바로 가는지, 답장은 어디로 오는지)
 
 // [추가] 1차 의도 분석 결과 (backend/app/schemas.py 의 Intent 와 같다)
 // greeting·about_service·smalltalk·unclear 는 backend 가 고정 안내 문구로 답한다 (answer_type 은 off_topic)
-export type Intent = "greeting" | "about_service" | "career_question" | "mentor_request" | "smalltalk" | "unclear";
+// out_of_scope: [추가] 진로·거캠 밖의 질문·부탁 (교과 개념·시사·실시간 정보·과제 대행). answer_type 은 off_topic
+export type Intent = "greeting" | "about_service" | "career_question" | "mentor_request" | "smalltalk" | "unclear" | "out_of_scope";
 
 // [추가] 브라우저별 익명 ID. backend 가 '학생 한 명당 질문 횟수'를 셀 때 쓴다.
 // 학교 와이파이는 모두 IP가 같아서 IP로는 학생을 구분할 수 없다.

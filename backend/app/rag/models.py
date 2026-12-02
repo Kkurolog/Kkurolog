@@ -62,6 +62,8 @@ class AnswerTrace(BaseModel):
     used_chunk_ids: list[str] = Field(default_factory=list)  # 답변이 실제로 근거로 삼은 조각
     # 카드마다: 본문과 그 카드가 인용한 원문 사이의 가장 긴 연속 일치 글자 수 (cards.card_copy_lengths). 기록만 한다
     copy_lengths: list[int] = Field(default_factory=list)
+    # 의도를 규칙이 정했으면 그 판정 주체 (예: "rule:bye"). 질문 기록의 intent_model 칸에 모델 이름 대신 적는다
+    intent_stage: str | None = None
     timings: dict[str, int] = Field(default_factory=dict)  # 단계별 걸린 시간(ms): intent, retrieve, context, generate, total
     usage: dict[str, Usage] = Field(default_factory=dict)  # 'intent'(의도 분석), 'answer'(답변 생성)
     settings: dict = Field(default_factory=dict)  # 그때의 주요 설정값 (top_k, max_posts, 유사도 하한 등)
@@ -189,7 +191,6 @@ class RagAnswer(BaseModel):
     # 1차 의도 분석 결과 (app/rag/intent.py). 분석을 안 했거나 실패했으면 None
     intent: str | None = None
     user_context: str | None = None
-    title: str | None = None  # 대화 목록 제목 후보 (의도 분석의 핵심 주제, clean_title 을 거침)
     # 꾸로록 자신에 대한 질문(about_service)에 고정 문구로 답했을 때: 어느 측면인지, 다음에 물어볼 예시
     about_aspect: str | None = None
     follow_ups: list[str] = Field(default_factory=list)
@@ -205,7 +206,7 @@ class RagAnswer(BaseModel):
     failed: bool = False
     # 이어지는 질문("다른 선배 얘기도", "더 자세히")에 더 전할 이야기가 없어서 no_evidence 로 답했는지
     no_more: bool = False
-    safety_notice: bool = False  # 상담 번호가 들어 있는 안내인지 (위기 안내, T1 안내)
+    safety_notice: bool = False  # 위기 안내였는지 (예전에는 상담 번호가 든 안내. 지금은 번호를 넣지 않는다)
     crisis_notice: bool = False  # 위기 안내(T0)였는지
     more_hint: bool = False  # 맺음말에 "다른 선배 이야기도 더 있어요"를 붙였는지 (대화당 한 번만 붙이려고 표시한다)
     preface: str | None = None  # 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때)

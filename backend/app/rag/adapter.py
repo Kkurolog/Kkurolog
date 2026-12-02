@@ -83,7 +83,6 @@ def to_ask_response(result: RagAnswer) -> AskResponse:
         temporary_error=result.failed,  # 검색·AI 호출이 실패해 임시 안내로 대신 답한 경우
         intent=result.intent,
         user_context=result.user_context,
-        title=result.title,
         about_aspect=result.about_aspect,
         follow_ups=result.follow_ups,
         emphasis=result.emphasis,

@@ -108,15 +108,20 @@ AnswerType = Literal["answer", "no_evidence", "off_topic", "safety"]
 #   greeting        : 인사만
 #   about_service   : 꾸로록이 뭔지·뭘 할 수 있는지·어떻게 쓰는지
 #   career_question : 진로·거캠 생활 질문 (검색 + 답변 생성)
-#   smalltalk       : 잡담·감사·무관한 말
+#   smalltalk       : 감사·칭찬·웃음처럼 묻지 않는 가벼운 말
 #   unclear         : 막연해서 분야를 못 잡음 → 되묻기
-Intent = Literal["greeting", "about_service", "career_question", "mentor_request", "smalltalk", "unclear"]
+#   out_of_scope    : [추가] 진로·거캠 밖의 질문·부탁 (교과 개념·시사·실시간 정보·과제 대행 등) → 고정 문구.
+#                     answer_type 은 off_topic. 이어 줄 진로 분야가 있으면 follow_ups 에 추천 질문 하나
+Intent = Literal["greeting", "about_service", "career_question", "mentor_request", "smalltalk", "unclear", "out_of_scope"]
 
 # about_service 안에서 무엇을 묻는지 (app/rag/intent.py 의 AboutAspect 와 같아야 한다)
-#   what: 뭘 할 수 있어 / why: 왜 만들었어 / who: 누가 만들었어
+#   what: 뭘 할 수 있어 / why: 왜 만들었어 / who: 누가·어디서 만들었어
+#   who_team: [추가] 만든 학생들이 어떤 학생들인지 / who_detail: [추가] 팀원 개인에 대한 더 깊은 질문 (알려 주지 않음)
 #   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼 / privacy_who: 내 질문 누가 봐
+#   contact: [추가] 선배에게 보낸 메일이 어떻게 전해지는지 (바로 가는지, 답장은 어디로 오는지)
 AboutAspect = Literal[
-    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
+    "trust", "privacy", "privacy_who", "contact",
 ]
 
 
@@ -230,9 +235,6 @@ class AskResponse(BaseModel):
             "질문 기록(ask_logs)에 질문과 함께 저장한다"
         ),
     )
-    # [추가] 대화 목록 제목 후보: 의도 분석이 정한 핵심 주제 (15자 이내, 이름·학교·연락처·감정 표현은 검사로 버림).
-    # 화면은 대화의 첫 진짜 질문의 답에서만 쓰고, 없으면 질문 글로 제목을 정한다. 민감한 답(sensitive)이면 늘 null
-    title: str | None = Field(None, description="대화 목록 제목 후보 (핵심 주제). 없으면 null")
     about_aspect: AboutAspect | None = Field(
         None,
         description=(
@@ -241,7 +243,11 @@ class AskResponse(BaseModel):
         ),
     )
     follow_ups: list[str] = Field(
-        default_factory=list, description="다음에 물어볼 만한 예시 질문 (about_service 일 때 2개). answer 글에도 들어 있다"
+        default_factory=list,
+        description=(
+            "다음에 물어볼 만한 예시 질문. about_service 일 때 2개(answer 글에도 들어 있다), "
+            "감정 안내일 때 버튼 문구, out_of_scope 이고 이어 줄 진로 분야가 있을 때 1개(answer 글에는 없다)"
+        ),
     )
     emphasis: str | None = Field(
         None,

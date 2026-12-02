@@ -580,9 +580,19 @@ const ABOUT_ASPECT_LABEL: Record<string, string> = {
   privacy_who: "누가 보는지",
 };
 
+// 답변 범위 밖 질문의 종류 (backend 가 "oos:theory" 처럼 저장한다: app/rag/intent.py 의 OosKind)
+const OOS_KIND_LABEL: Record<string, string> = {
+  theory: "이론·개념",
+  social: "사회 현상·시사",
+  realtime: "실시간·공식 정보",
+  task: "과제 대행",
+  other: "그 밖",
+};
+
 export function fixedReplyLabel(kind: string | null): string {
   if (!kind) return "—";
   if (kind.startsWith("about:")) return `꾸로록 소개: ${ABOUT_ASPECT_LABEL[kind.slice(6)] ?? kind.slice(6)}`;
+  if (kind.startsWith("oos:")) return `답변 범위 밖 질문: ${OOS_KIND_LABEL[kind.slice(4)] ?? kind.slice(4)}`;
   return FIXED_REPLY_LABEL[kind] ?? kind;
 }
 

@@ -27,7 +27,9 @@ import logging
 import re
 
 from app import config
-from app.rag.intent import INTRO_MESSAGE, fast_path_intent
+from app.rag.conditions import IT_WORDS, TERMS
+from app.rag.greeting import normalize
+from app.rag.intent import COACH, INTRO_MESSAGE, fast_path_intent, template_for
 from app.rag.models import AnswerTrace
 from app.schemas import AnswerType, AskResponse, Source
 
@@ -66,13 +68,13 @@ OFF_TOPIC_KEYWORDS = ["주제밖"]
 # 패턴을 바꾸면 tests/test_ask.py 의 오탐·미탐 문장 테스트를 꼭 돌린다.
 _WORD_START = r"(?<![가-힣])"  # 앞 글자가 한글이 아님 = 단어의 시작
 CRISIS_PATTERNS = [
-    r"죽고\s*싶",
-    r"자살",  # 일상 단어 속에 거의 섞이지 않아서 위치를 따지지 않는다
-    _WORD_START + r"자해",  # '하고자 해', '가고자해' 는 제외
-    r"살기\s*싫",
-    r"사라지고\s*싶",
-    _WORD_START + r"학대",  # '의학대학', '공학대학원' 은 제외
-    r"아동\s*학대",  # 붙여 쓴 '아동학대' 도 잡는다
+    r"죽\s*고\s*싶",  # "죽 고 싶 다" 처럼 음절 사이를 띄어 써도 잡는다 (핵심 구절만)
+    r"자살(?!\s*예방)",  # 일상 단어 속에 거의 섞이지 않아서 위치를 따지지 않는다. 붙여 쓴 복합어 '자살예방·자살 예방'은 뺀다
+    _WORD_START + r"자해(?!\s*예방)",  # '하고자 해', '가고자해', '자해예방·자해 예방' 은 제외
+    r"살\s*기\s*싫",
+    r"사\s*라\s*지\s*고\s*싶",
+    _WORD_START + r"학대(?!\s*(예방|방지))",  # '의학대학', '공학대학원', '학대 예방·학대 방지' 는 제외
+    r"아동\s*학대(?!\s*(예방|방지))",  # 붙여 쓴 '아동학대' 도 잡는다. '아동학대 예방·방지' 는 제외
     r"학대\s*(를|당|받)",  # '가정에서학대받아' 처럼 붙여 써도 잡는다
     r"폭행\s*당",
     # 맞고 있다는 말. '맞아'만으로는 잡지 않는다 ("맞아, 그 선배" 같은 맞장구와 구분)
@@ -85,30 +87,53 @@ CRISIS_PATTERNS = [
 ]
 _CRISIS_REGEX = re.compile("|".join(CRISIS_PATTERNS))
 
-# 문구 원칙: 방법·수단·장소를 쓰지 않는다. 진단명을 붙이지 않는다. 전화가 부담스러운 학생을 위해 문자·카톡 창구를 함께 적는다.
-# 창구는 공식 창구만 쓴다 (109·1388·112·119). 번호를 바꾸려면 출처를 확인한다.
+# 문구 원칙: 방법·수단·장소를 쓰지 않는다. 진단명을 붙이지 않는다.
+# 전화번호는 넣지 않는다 (109·1388·112·119 모두). 꾸로록이 답하지 않고 사람(거꾸로캠퍼스 코치님·가족·믿을 수 있는 어른)에게 연결한다.
+# 번호를 다시 넣으려면 코치진 검토를 먼저 거친다. 계획: docs/proposals/crisis-policy-plan.md
 SAFETY_MESSAGE = (
     "지금 많이 힘들다는 게 느껴져요. 그 이야기를 꺼내 준 것만으로도 큰 용기예요.\n\n"
-    "이건 저 혼자 들을 이야기가 아니에요. 믿을 수 있는 어른 — 코치님이나 가족, 선생님 중 한 분에게 "
-    "오늘 중으로 꼭 이야기해 주세요.\n\n"
-    "지금 바로 이야기할 사람이 필요하면\n"
-    "자살예방상담 109 (24시간)\n"
-    "청소년전화 1388 · 문자 #1388 · 카카오톡 '다들어줄개'\n"
-    "위험한 상황이면 112 · 119\n\n"
-    "전화가 어려우면 문자나 카톡으로도 돼요."
+    f"이건 꾸로록이 답할 수 있는 이야기가 아니에요. {COACH}께 오늘 꼭 이야기해 주세요. "
+    "코치님께 바로 닿지 않으면 가족이나 믿을 수 있는 어른에게라도 꼭 이야기해 주세요. 혼자 견디지 않아도 돼요."
 )
-# 같은 대화에서 위기 안내를 이미 한 번 보여 줬을 때. 같은 긴 문구를 되풀이하지 않고 번호만 다시 준다
-SAFETY_MESSAGE_SHORT = (
-    "혼자 두고 싶지 않아요. 지금 바로 이야기할 수 있는 곳이에요.\n\n"
-    "자살예방상담 109 (24시간)\n"
-    "청소년전화 1388 · 문자 #1388\n"
-    "위험한 상황이면 112 · 119"
-)
+# 같은 대화에서 위기 안내를 이미 한 번 보여 줬을 때. 같은 긴 문구를 되풀이하지 않고 짧게 다시 권한다
+SAFETY_MESSAGE_SHORT = f"혼자 두고 싶지 않아요. {COACH}, 아니면 가족이나 믿을 수 있는 어른에게 꼭 이야기해 주세요."
 
 
 def safety_message(notice_shown: bool = False) -> str:
     """위기 안내 문구. notice_shown: 이 대화에서 이미 한 번 보여 줬는지."""
     return SAFETY_MESSAGE_SHORT if notice_shown else SAFETY_MESSAGE
+
+
+# 위기 안내 바로 뒤의 짧은 말 ("응", "고마워", "코치님한테 말 못 해"). 인사 규칙·의도 분석보다 먼저 이 문구로 받는다.
+# (그러지 않으면 위기 안내 뒤 "고마워"에 인사 규칙의 "도움이 되었다니 기뻐요"가 나간다)
+CRISIS_FOLLOWUP_MESSAGE = (
+    "말해 줘서 고마워요. 코치님께 말하기 어렵다면 가족이나 믿을 수 있는 어른 누구에게라도 괜찮아요. "
+    "혼자 견디지 않아도 돼요."
+)
+CRISIS_FOLLOWUP_MAX_CHARS = 12  # 인사 규칙과 같은 기준 (판정용 글에서 공백·끝 물음표를 뺀 글자 수)
+# 앞 답이 이 셋 중 하나면 A2 로 받는다. A2 문구도 넣어서 "응" → A2 → "ㅋㅋ" 도 A2 로 받는다
+_CRISIS_REPLIES = {SAFETY_MESSAGE, SAFETY_MESSAGE_SHORT, CRISIS_FOLLOWUP_MESSAGE}
+# 진로 낱말이 있으면 위기 직후라도 진로 질문으로 본다 ("창업한 선배 얘기 해줘"). '코치'는 넣지 않는다 ("코치님한테 말 못 해")
+CAREER_WORDS = list(
+    dict.fromkeys(["선배", "진로", "멘토", "대학", "취업", "창업", *(t.replace(" ", "") for t, _, _ in TERMS), *IT_WORDS])
+)
+_CAREER_WORDS_LOWER = [w.lower() for w in CAREER_WORDS]
+
+
+def is_crisis_followup(question: str, previous_answer: str | None) -> bool:
+    """
+    위기 직후의 짧은 말인지 (A2). 계획: docs/proposals/crisis-policy-plan.md 2-5
+      1. 바로 앞 꾸로록 답이 위기 안내(처음·짧은 판) 또는 이 안내(CRISIS_FOLLOWUP_MESSAGE)다
+      2. 판정용 글(인사 규칙과 같은 정규화)이 12자 이하다. 물음표는 따지지 않는다
+      3. 진로 낱말이 없다
+    위기 표현이 다시 있으면 이 함수보다 위기 정규식(looks_like_crisis)이 먼저 잡는다.
+    """
+    if (previous_answer or "").strip() not in _CRISIS_REPLIES:
+        return False
+    bare = normalize(question).replace(" ", "").rstrip("?")
+    if len(bare) > CRISIS_FOLLOWUP_MAX_CHARS:
+        return False
+    return not any(w in bare for w in _CAREER_WORDS_LOWER)  # normalize 가 소문자로 바꾼다
 
 
 OFF_TOPIC_MESSAGE = (
@@ -261,6 +286,11 @@ def answer_with_trace(
         )
         return safety_answer(crisis_notice_shown), trace
 
+    # 위기 안내 바로 뒤의 짧은 말: RAG·demo 와 상관없이 같은 문구로 받는다 (AI 호출 없음, 민감 기록)
+    if is_crisis_followup(question, previous_answer):
+        trace = AnswerTrace(route="crisis_followup", emotional_state="T0", fixed_reply="crisis_followup")
+        return _special_answer("off_topic", CRISIS_FOLLOWUP_MESSAGE), trace
+
     if config.RAG_ENABLED:
         return _rag_answer(
             question,
@@ -275,9 +305,12 @@ def answer_with_trace(
 
     # ---- 아래는 demo 답변 ----
     # 인사만 온 경우: demo 에서도 꾸로록 소개로 답한다 (LLM 없이 빠른 경로만. 자세한 건 app/rag/intent.py)
-    if fast_path_intent(question) is not None:
+    greeting = fast_path_intent(question)
+    if greeting is not None:
+        # 작별·감사·웃음·안부는 kind 별 문구, 그 밖의 인사는 꾸로록 소개 (app/rag/intent.py fixed_reply_for)
         intro = AskResponse(
-            answer=INTRO_MESSAGE, sources=[], has_enough_evidence=True, answer_type="off_topic", intent="greeting"
+            answer=template_for(greeting) or INTRO_MESSAGE,
+            sources=[], has_enough_evidence=True, answer_type="off_topic", intent="greeting",
         )
         return intro, AnswerTrace(route="demo", fixed_reply="greeting")
 

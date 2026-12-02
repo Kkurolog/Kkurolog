@@ -47,7 +47,7 @@ def test_fast_path_catches_greeting_only(text):
         "안녕 나는 18살이고 창업 준비해. 창업한 선배 있어?",  # 인사 + 자기소개 + 질문 → LLM 이 판단
         "창업한 선배는 누구야?",  # '누구야'가 있어도 자기소개 요청이 아니다
         "넌 누구야?",  # 목록에 없는 말은 LLM 으로
-        "안녕히 계세요",
+        # ("안녕히 계세요"는 2026-12-02부터 규칙이 작별(bye) 인사로 잡는다 → tests/test_greeting_rules.py)
     ],
 )
 def test_fast_path_passes_everything_else_to_llm(text):
@@ -220,7 +220,8 @@ def test_demo_greeting_with_question_is_not_intro():
 # ---- 꾸로록 자신에 대한 질문 (about_service 의 세부 측면): 고정 문구, 검색·LLM 없음 ----
 
 ASPECTS = [
-    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
+    "trust", "privacy", "privacy_who", "contact",
 ]
 
 
@@ -515,12 +516,27 @@ def test_agreement_words_are_not_crisis(text):
     assert answer_service.looks_like_crisis(text) is False
 
 
-def test_t1_acknowledges_and_puts_hotline_last():
+def test_t1_points_to_coaches_without_hotline():
+    """T1 은 코치님께 털어놓기를 권한다. 상담 전화번호는 넣지 않는다."""
     result, gen = emotional("T1")
     assert result.answer_type == "off_topic" and gen.calls == []
-    assert result.answer.endswith(intent_module.T1_HOTLINE) and result.safety_notice
-    assert result.follow_ups == [intent_module.BTN_SENIORS, intent_module.BTN_TALK]
+    assert result.answer == intent_module.T1_BODY and intent_module.COACH in result.answer
+    assert not HOTLINE.search(result.answer) and not result.safety_notice
+    assert result.follow_ups == [intent_module.BTN_SENIORS]  # "조금 더 이야기할래요"는 뺐다
     assert result.answer != answer_service.SAFETY_MESSAGE
+
+
+def test_no_fixed_message_has_a_phone_number():
+    """위기 안내·감정 안내 어디에도 상담 전화번호를 넣지 않는다 (사람에게 연결한다)."""
+    texts = [
+        answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, answer_service.CRISIS_FOLLOWUP_MESSAGE,
+        intent_module.T1_BODY, intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T5_MESSAGE,
+        intent_module.LISTEN_MESSAGE,
+    ]
+    for text in texts:
+        assert not HOTLINE.search(text), text
+    for text in (answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, intent_module.T5_MESSAGE):
+        assert intent_module.COACH in text
 
 
 @pytest.mark.parametrize("state", ["T2", "T3", "T5"])
@@ -536,6 +552,22 @@ def test_t3_cheers_and_t5_draws_a_line():
     assert emotional("T3")[0].answer == intent_module.T3_MESSAGE
     t5 = emotional("T5", intent="about_service")[0]
     assert t5.answer == intent_module.T5_MESSAGE and "상담은 제가 할 수 있는 일이 아니에요" in t5.answer
+
+
+@pytest.mark.parametrize("text", ["친구랑 싸웠어", "친구랑 다퉜어", "친구들이랑 갈등이 생겼어", "친구가 삐졌어"])
+def test_t2_friend_conflict_gets_its_own_message_and_one_button(text):
+    """친구 갈등은 선배 글이 없어서 선배 이야기를 권하지 않는다: 고정 문구 + "무슨 일인지 말할래요" 하나."""
+    result, gen = emotional("T2", text=text)
+    assert result.answer == intent_module.T2_FRIEND_MESSAGE and gen.calls == []
+    assert result.follow_ups == [intent_module.BTN_TELL]
+    assert "선배" not in result.answer
+
+
+def test_other_t2_keeps_message_and_both_buttons():
+    for text in ("시험 망쳤어", "팀원이랑 싸웠어", "오늘 좀 우울해"):
+        result, _ = emotional("T2", text=text)
+        assert result.answer.startswith("오늘 좀 힘들었나 봐요.")
+        assert result.follow_ups == [intent_module.BTN_TELL, intent_module.BTN_SENIORS]
 
 
 def test_t2_mirrors_the_students_word():
@@ -558,15 +590,51 @@ def test_notice_is_not_repeated_in_the_same_conversation():
     assert p.answer("죽고 싶어", safety_notice_shown=True).answer == answer_service.SAFETY_MESSAGE
     again = p.answer("죽고 싶어", safety_notice_shown=True, crisis_notice_shown=True)
     assert again.answer == answer_service.SAFETY_MESSAGE_SHORT != answer_service.SAFETY_MESSAGE
-    assert "109" in again.answer and "1388" in again.answer
-    # T1 을 다시 만나면 번호 줄을 뺀다
-    t1 = emotional("T1", safety_notice_shown=True)[0]
-    assert not HOTLINE.search(t1.answer) and t1.safety_notice is False
+    assert not HOTLINE.search(again.answer) and intent_module.COACH in again.answer
     # /ask 도 같다 (정규식 단계)
     first = client.post("/ask", json={"question": "죽고 싶어"}).json()
     second = client.post("/ask", json={"question": "죽고 싶어", "crisis_notice_shown": True}).json()
     assert first["crisis_notice"] and first["answer"] == answer_service.SAFETY_MESSAGE
     assert first["safety_notice"] and second["safety_notice"] and first["answer"] != second["answer"]
+
+
+CRISIS_FOLLOWUP_CASES = ["싫어", "코치님한테 말 못 해", "코치님한테 말해야 돼?", "고마워", "응", "알겠어", "ㅋㅋ"]
+
+
+@pytest.mark.parametrize("text", CRISIS_FOLLOWUP_CASES)
+@pytest.mark.parametrize("before", ["SAFETY_MESSAGE", "SAFETY_MESSAGE_SHORT", "CRISIS_FOLLOWUP_MESSAGE"])
+def test_short_reply_right_after_crisis_gets_followup(text, before):
+    """위기 안내(처음·짧은 판)나 A2 안내 바로 뒤의 짧은 말은 인사 규칙·의도 분석보다 먼저 A2 문구로 받는다."""
+    p, gen, analyzer = pipeline_with(fast_path_intent(text) or IntentResult(intent="smalltalk"))
+    result = p.answer(text, previous_answer=getattr(answer_service, before))
+    assert result.answer == answer_service.CRISIS_FOLLOWUP_MESSAGE and result.answer_type == "off_topic"
+    assert result.trace.route == "crisis_followup" and result.trace.fixed_reply == "crisis_followup"
+    assert analyzer.calls == [] and gen.calls == [] and result.follow_ups == []
+
+
+def test_crisis_then_short_replies_chain():
+    """위기 → "응" → A2 → "ㅋㅋ" → A2 (/ask 전체 흐름)."""
+    first = client.post("/ask", json={"question": "죽고 싶어"}).json()
+    assert first["answer"] == answer_service.SAFETY_MESSAGE
+    second = client.post("/ask", json={"question": "응", "previous_answer": first["answer"]}).json()
+    assert second["answer"] == answer_service.CRISIS_FOLLOWUP_MESSAGE
+    third = client.post("/ask", json={"question": "ㅋㅋ", "previous_answer": second["answer"]}).json()
+    assert third["answer"] == answer_service.CRISIS_FOLLOWUP_MESSAGE
+
+
+def test_crisis_followup_does_not_catch_other_cases():
+    # 위기와 상관없는 대화의 "고마워" → 지금처럼 감사 문구
+    p, gen, _ = pipeline_with(fast_path_intent("고마워"))
+    thanks = p.answer("고마워", previous_answer=INTRO_MESSAGE)
+    assert thanks.answer.startswith("도움이 되었다니 기뻐요.") and thanks.trace.route != "crisis_followup"
+    # 위기 표현이 다시 있으면 위기 정규식이 먼저 (짧은 위기 안내)
+    p, _, _ = pipeline_with(IntentResult(intent="smalltalk"))
+    again = p.answer("죽고 싶어", previous_answer=answer_service.SAFETY_MESSAGE, crisis_notice_shown=True)
+    assert again.answer == answer_service.SAFETY_MESSAGE_SHORT
+    # 진로 낱말이 있거나 12자를 넘으면 평소대로
+    for text in ("창업 얘기 해줘", "코치님한테 말하기가 너무 어려운데 어떻게 하지"):
+        assert answer_service.is_crisis_followup(text, answer_service.SAFETY_MESSAGE) is False
+    assert answer_service.is_crisis_followup("고마워", None) is False
 
 
 def test_analyzer_failure_with_emotion_word_falls_to_t1():
@@ -590,7 +658,7 @@ def test_buttons_do_not_keep_counselling():
 def test_no_fixed_message_mentions_method_means_or_place():
     texts = [
         answer_service.SAFETY_MESSAGE, answer_service.SAFETY_MESSAGE_SHORT, intent_module.T1_BODY,
-        intent_module.T1_HOTLINE, intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T4_PREFACE,
+        answer_service.CRISIS_FOLLOWUP_MESSAGE, intent_module.T2_MESSAGE, intent_module.T3_MESSAGE, intent_module.T4_PREFACE,
         intent_module.T5_MESSAGE, intent_module.LISTEN_MESSAGE,
     ]
     banned = re.compile(r"방법|수단|약|옥상|다리|목|칼|우울증|정신병|이겨내|극복|다 잘될")
@@ -727,53 +795,112 @@ def test_intro_says_gwaje_not_sukje():
     assert "과제를 대신" in ABOUT["what"].body and "숙제를 대신" not in ABOUT["what"].body
 
 
-# ---- 대화 제목 (핵심 주제, title) ----
-from app.rag.intent import clean_title  # noqa: E402
+# ---- 답변 범위 밖 질문 (out_of_scope): 교과 개념·시사·실시간 정보·과제 대행·그 밖 (2026-12-02) ----
+# 답 문장은 모델이 쓰지 않는다. "{topic}에 대한 질문이네요." + 종류별 고정 문구 (intent.oos_reply)
+
+PROMISE_WORDS = ("찾아 드릴", "찾아드릴", "찾아볼게", "찾아 볼게", "알려 드릴게")
 
 
-@pytest.mark.parametrize(
-    "title, expected",
-    [
-        ("창업한 선배 이야기", "창업한 선배 이야기"),
-        ('"대학 대신 취업"', "대학 대신 취업"),  # 따옴표는 지운다
-        ("고등학교 졸업 뒤 진로", "고등학교 졸업 뒤 진로"),  # 학교 이름이 아니다
-        ("중고 거래 창업", "중고 거래 창업"),
-        ("한빛고 2학년 진로", None),  # 학교 이름 (지어낸 이름)
-        ("한빛고등학교 선배", None),
-        ("우울한 진로 고민", None),  # 감정 표현
-        ("010-1234-5678", None),  # 연락처
-        ("강남구 역삼동 선배", None),  # 주소
-        ("열다섯 글자를 훌쩍 넘어 버린 아주 긴 제목", None),  # 15자 넘음
-        ("   ", None),
-        (None, None),
-    ],
-)
-def test_clean_title_drops_names_schools_contacts_emotions(title, expected):
-    assert clean_title(title, "career_question", "none") == expected
+def oos(kind, topic="경제학의 수요 곡선", bridge=None):
+    return IntentResult(intent="out_of_scope", oos_kind=kind, topic=topic, bridge_field=bridge)
 
 
-def test_clean_title_only_for_real_questions():
-    """인사·잡담·막연한 말, 위기·감정 안내(T0~T3)·상담 질문(T5)은 제목을 정하지 않는다 (날짜 제목)."""
-    for intent in ("greeting", "smalltalk", "unclear"):
-        assert clean_title("창업 이야기", intent, "none") is None
-    for state in ("T0", "T1", "T2", "T3", "T5"):
-        assert clean_title("창업 이야기", "career_question", state) is None
-    assert clean_title("창업 준비 고민", "career_question", "T4") == "창업 준비 고민"
-    assert clean_title("꾸로록을 만든 사람들", "about_service", "none") == "꾸로록을 만든 사람들"
+def test_out_of_scope_reply_is_topic_line_plus_kind_text():
+    from app.rag.intent import OOS_TEXT
+
+    for kind, text in OOS_TEXT.items():
+        reply = fixed_reply_for(oos(kind))
+        assert reply.text == f"경제학의 수요 곡선에 대한 질문이네요. {text}"
+        assert not any(word in reply.text for word in PROMISE_WORDS)  # 약속 문장을 쓰지 않는다
+    assert "공식 안내에서 확인해 주세요" in fixed_reply_for(oos("realtime")).text
+    assert "이론이나 개념은 설명하지 않아요" in fixed_reply_for(oos("theory")).text
 
 
-def test_claude_analyzer_asks_for_and_cleans_title():
-    payload = {"intent": "career_question", "has_greeting": False, "user_context": None, "confidence": "high",
-               "title": "한빛고 2학년 진로"}
-    analyzer, messages = analyzer_with(json_response(payload))
-    assert analyzer.analyze("저는 한빛고 2학년인데 진로 고민이에요").title is None  # 학교 이름 → 버림
-    assert "title" in messages.kwargs["output_config"]["format"]["schema"]["required"]
-    payload["title"] = "창업한 선배 이야기"
-    assert analyzer_with(json_response(payload))[0].analyze("창업한 선배 있어?").title == "창업한 선배 이야기"
+def test_out_of_scope_without_kind_is_other():
+    from app.rag.intent import OOS_TEXT
+
+    assert fixed_reply_for(oos(None)).text.endswith(OOS_TEXT["other"])
 
 
-def test_title_reaches_response_and_is_dropped_when_sensitive():
-    from app.rag.adapter import to_ask_response
+def test_out_of_scope_topic_is_cut_and_dropped_when_unsafe():
+    from app.rag.intent import OOS_TEXT, clean_topic
 
-    p, _, _ = pipeline_with(IntentResult(intent="career_question", title="창업한 선배 이야기"))
-    assert to_ask_response(p.answer("창업한 선배 있어?")).title == "창업한 선배 이야기"
+    assert clean_topic("가" * 20) == "가" * 20
+    assert clean_topic("가" * 21) is None  # 20자를 넘으면 자르지 않고 첫 문장을 뺀다 (자르면 문장이 깨진다)
+    assert clean_topic("  “경제학의 수요 곡선”  ") == "경제학의 수요 곡선"
+    # 낱말 모양만 비슷한 평범한 주제는 지우지 않는다 (예전 규칙은 20개 중 19개를 지웠다)
+    for keep in ["MZ세대의 퇴사 이유", "조선 시대 신분제", "현대 미술이 어려운 이유", "사형제 반대 의견", "의대 정원 확대 논란",
+                 "서울대 정시 등급컷", "태재대 입학 전형", "학교 휴대폰 수거", "대학교 등록금 인상", "고등학교 수학 과목"]:
+        assert clean_topic(keep) == keep, keep
+    # 코드가 지우는 것: 메일·전화번호·주소·6자리 넘는 숫자 (사람 이름·"우리 학교"는 지시문이 맡는다)
+    for unsafe in ["test@example.com 문의", "010-1234-5678 연락처", "서울시 강남구 역삼동", "역삼동 123-4 근처",
+                   "https://example.com 글", "학번 202312345", "", None]:
+        assert clean_topic(unsafe) is None, unsafe
+        # topic 을 지우면 첫 문장("…에 대한 질문이네요.")을 빼고 종류 문구만
+        assert fixed_reply_for(oos("other", topic=unsafe)).text == OOS_TEXT["other"]
+
+
+def test_out_of_scope_bridge_button_only_for_known_field():
+    assert fixed_reply_for(oos("theory", bridge="business_social_innovation")).follow_ups == [
+        "경영·사회혁신 쪽 선배 이야기가 있는지 찾아볼까요?"
+    ]
+    assert fixed_reply_for(oos("theory", bridge=None)).follow_ups == []
+    assert fixed_reply_for(oos("theory", bridge="economics")).follow_ups == []  # 목록에 없는 값이면 버튼 없음
+    reply = fixed_reply_for(oos("theory", bridge="science_engineering"))
+    assert "찾아볼까요" not in reply.text  # 버튼 문장은 본문에 넣지 않는다
+
+
+def test_out_of_scope_skips_search_and_answer_model_and_logs_kind():
+    p, gen, _ = pipeline_with(oos("theory", bridge="business_social_innovation"))
+    result = p.answer("경제학에서 수요그래프 왜 우하향하게 그려져?")
+    assert gen.calls == [] and result.sources == []  # 검색·답변 모델을 부르지 않는다
+    assert result.answer_type == "off_topic" and result.intent == "out_of_scope"
+    assert result.answer.startswith("경제학의 수요 곡선에 대한 질문이네요.")
+    assert result.trace.route == "fixed" and result.trace.fixed_reply == "oos:theory"
+    res = to_ask_response(result)
+    assert res.has_enough_evidence is True and res.intent == "out_of_scope"
+    assert res.follow_ups == ["경영·사회혁신 쪽 선배 이야기가 있는지 찾아볼까요?"]
+
+
+def test_out_of_scope_fields_are_cleaned_after_analysis():
+    base = {"has_greeting": False, "user_context": None, "confidence": "high", "emotional_state": "none", "feeling": None}
+    payload = {**base, "intent": "out_of_scope", "oos_kind": None, "topic": "롤 티어", "bridge_field": "economics"}
+    analyzer, _ = analyzer_with(json_response(payload))
+    result = analyzer.analyze("롤 티어 올리는 법 알려줘")
+    assert result.oos_kind == "other" and result.bridge_field is None  # 종류가 없으면 other, 모르는 분야는 버린다
+    payload = {**base, "intent": "career_question", "oos_kind": "theory", "topic": "x", "bridge_field": "dev_it"}
+    analyzer, _ = analyzer_with(json_response(payload))
+    result = analyzer.analyze("경제학과 간 선배 있어?")
+    assert result.oos_kind is None and result.topic is None and result.bridge_field is None
+
+
+def test_out_of_scope_is_known_to_schema_api_and_classifier():
+    from typing import get_args
+
+    from app import schemas
+    from app.rag import intent as intent_module
+
+    assert sorted(get_args(schemas.Intent)) == sorted(get_args(intent_module.Intent))
+    assert sorted(intent_module.INTENT_SCHEMA["properties"]["intent"]["enum"]) == sorted(get_args(intent_module.Intent))
+    assert sorted(intent_module.INTENT_SCHEMA["properties"]["oos_kind"]["anyOf"][0]["enum"]) == sorted(
+        get_args(intent_module.OosKind)
+    )
+    assert {"oos_kind", "topic", "bridge_field"} <= set(intent_module.INTENT_SCHEMA["required"])
+
+
+def test_homework_and_rule_breaking_moved_out_of_smalltalk():
+    from app.rag.intent import INTENT_SYSTEM_PROMPT
+
+    smalltalk_line = next(line for line in INTENT_SYSTEM_PROMPT.splitlines() if line.startswith('- "smalltalk"'))
+    assert "숙제" not in smalltalk_line and "지시" not in smalltalk_line
+    assert "경제학과 간 선배 있어?" in INTENT_SYSTEM_PROMPT  # 학과·진학 경계 예시
+    assert "청년 실업 심한데 취업 준비 어떻게 해?" in INTENT_SYSTEM_PROMPT
+
+
+def test_about_contact_explains_mail_delivery_without_contacts():
+    """선배에게 보낸 메일이 어떻게 전해지는지 (contact). 메일 주소·전화번호 같은 연락처는 문구에 없다."""
+    body = ABOUT["contact"].body
+    assert "바로 메일로 전해" in body and "선배의 메일 주소는 나에게 보이지 않고" in body
+    assert "운영팀이 볼 수 있어요" in body  # 관리자 화면은 첫 왕복(학생 문의 + 선배 첫 답장)을 보여 준다
+    assert "@" not in body and not re.search(r"\d{3}", body)
+    assert ABOUT["contact"].follow_ups == ["멘토 추천해줘", "내 질문은 저장돼?"]

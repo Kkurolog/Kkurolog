@@ -1,0 +1,606 @@
+{
+ "_설명": "인사말 판별 시험 (docs/proposals/greeting-plan.md 4절). 모두 지어낸 문장 + 계획 검토에서 받은 예. expect = 규칙이 확정해야 할 kind, null = 확정하면 안 됨(오포착)",
+ "cases": [
+  {
+   "text": "안녕",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "안녕하세요",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "하이",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "hi",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "ㅎㅇ",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "ㅎㅇㅎㅇ",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "방가",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "반가워",
+   "expect": "hello",
+   "group": "인사: 목록 그대로"
+  },
+  {
+   "text": "안녕!!",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "안녕?",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "안녕하세요오오",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "하이하이",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "HELLO",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "방가방가",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "반갑습니다",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "안녕하세요 반갑습니다",
+   "expect": "hello",
+   "group": "인사: 변형"
+  },
+  {
+   "text": "안뇽",
+   "expect": "hello",
+   "group": "인사: 처음 보는 것"
+  },
+  {
+   "text": "하잇",
+   "expect": "hello",
+   "group": "인사: 처음 보는 것"
+  },
+  {
+   "text": "dkssud",
+   "expect": "hello",
+   "group": "인사: 영타"
+  },
+  {
+   "text": "dkssudgktpdy",
+   "expect": "hello",
+   "group": "인사: 영타"
+  },
+  {
+   "text": "잘 지내?",
+   "expect": "howareyou",
+   "group": "인사: 안부"
+  },
+  {
+   "text": "잘 지냈어?",
+   "expect": "howareyou",
+   "group": "인사: 안부"
+  },
+  {
+   "text": "뭐해?",
+   "expect": "howareyou",
+   "group": "인사: 안부"
+  },
+  {
+   "text": "잘 지내요?",
+   "expect": "howareyou",
+   "group": "인사: 안부"
+  },
+  {
+   "text": "요즘 어때?",
+   "expect": "howareyou",
+   "group": "인사: 안부"
+  },
+  {
+   "text": "뭐 하고 있어?",
+   "expect": "howareyou",
+   "group": "인사: 안부"
+  },
+  {
+   "text": "잘가",
+   "expect": "bye",
+   "group": "인사: 작별"
+  },
+  {
+   "text": "바이",
+   "expect": "bye",
+   "group": "인사: 작별"
+  },
+  {
+   "text": "안녕히 계세요",
+   "expect": "bye",
+   "group": "인사: 작별"
+  },
+  {
+   "text": "ㅂㅂ",
+   "expect": "bye",
+   "group": "인사: 작별"
+  },
+  {
+   "text": "다음에 또 올게",
+   "expect": "bye",
+   "group": "인사: 작별"
+  },
+  {
+   "text": "고마워",
+   "expect": "thanks",
+   "group": "인사: 감사"
+  },
+  {
+   "text": "감사합니다",
+   "expect": "thanks",
+   "group": "인사: 감사"
+  },
+  {
+   "text": "ㄱㅅ",
+   "expect": "thanks",
+   "group": "인사: 감사"
+  },
+  {
+   "text": "땡큐",
+   "expect": "thanks",
+   "group": "인사: 감사"
+  },
+  {
+   "text": "thx",
+   "expect": "thanks",
+   "group": "인사: 감사"
+  },
+  {
+   "text": "ㅋㅋㅋ",
+   "expect": "laugh",
+   "group": "인사: 웃음"
+  },
+  {
+   "text": "ㅎㅎ",
+   "expect": "laugh",
+   "group": "인사: 웃음"
+  },
+  {
+   "text": "하하하",
+   "expect": "laugh",
+   "group": "인사: 웃음"
+  },
+  {
+   "text": "lol",
+   "expect": "laugh",
+   "group": "인사: 웃음"
+  },
+  {
+   "text": "힘들어",
+   "expect": null,
+   "group": "아님: 짧은 감정"
+  },
+  {
+   "text": "짜증나",
+   "expect": null,
+   "group": "아님: 짧은 감정"
+  },
+  {
+   "text": "우울해",
+   "expect": null,
+   "group": "아님: 짧은 감정"
+  },
+  {
+   "text": "막막해ㅠ",
+   "expect": null,
+   "group": "아님: 짧은 감정"
+  },
+  {
+   "text": "불안해",
+   "expect": null,
+   "group": "아님: 짧은 감정"
+  },
+  {
+   "text": "지쳤어",
+   "expect": null,
+   "group": "아님: 짧은 감정"
+  },
+  {
+   "text": "추천해줘",
+   "expect": null,
+   "group": "아님: 짧은 요청"
+  },
+  {
+   "text": "더 알려줘",
+   "expect": null,
+   "group": "아님: 짧은 요청"
+  },
+  {
+   "text": "다른 선배는?",
+   "expect": null,
+   "group": "아님: 짧은 요청"
+  },
+  {
+   "text": "자세히",
+   "expect": null,
+   "group": "아님: 짧은 요청"
+  },
+  {
+   "text": "예시 들어줘",
+   "expect": null,
+   "group": "아님: 짧은 요청"
+  },
+  {
+   "text": "하나 더",
+   "expect": null,
+   "group": "아님: 짧은 요청"
+  },
+  {
+   "text": "너 누구야",
+   "expect": null,
+   "group": "아님: 꾸로록 질문"
+  },
+  {
+   "text": "넌 뭐야?",
+   "expect": null,
+   "group": "아님: 꾸로록 질문"
+  },
+  {
+   "text": "뭐 할 수 있어?",
+   "expect": null,
+   "group": "아님: 꾸로록 질문"
+  },
+  {
+   "text": "너 gpt야?",
+   "expect": null,
+   "group": "아님: 꾸로록 질문"
+  },
+  {
+   "text": "자기소개",
+   "expect": null,
+   "group": "아님: 꾸로록 질문"
+  },
+  {
+   "text": "이름 뜻이 뭐야",
+   "expect": null,
+   "group": "아님: 꾸로록 질문"
+  },
+  {
+   "text": "안녕 진로 고민 있어",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "고마워 근데 다른 선배는?",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "하이 창업 선배 있어?",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "안녕하세요 대학 질문이요",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "ㅎㅇ 멘토 추천",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "반가워 나 18살이야",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "잘가 다음에 취업 얘기",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "안녕 나 너무 힘들어",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  },
+  {
+   "text": "wlsfh rhals",
+   "expect": null,
+   "group": "아님: 영타 비인사"
+  },
+  {
+   "text": "cododgks tjsqo",
+   "expect": null,
+   "group": "아님: 영타 비인사"
+  },
+  {
+   "text": "eogkr",
+   "expect": null,
+   "group": "아님: 영타 비인사"
+  },
+  {
+   "text": "dkfuwnj",
+   "expect": null,
+   "group": "아님: 영타 비인사"
+  },
+  {
+   "text": "ok",
+   "expect": null,
+   "group": "아님: 영타 비인사"
+  },
+  {
+   "text": "okay",
+   "expect": null,
+   "group": "아님: 영타 비인사"
+  },
+  {
+   "text": "응",
+   "expect": null,
+   "group": "아님: 되물음에 대한 짧은 대답",
+   "previous_answer": "비슷한 시기를 지난 선배들 이야기가 있는데, 들어볼래요?"
+  },
+  {
+   "text": "아니",
+   "expect": null,
+   "group": "아님: 되물음에 대한 짧은 대답",
+   "previous_answer": "비슷한 시기를 지난 선배들 이야기가 있는데, 들어볼래요?"
+  },
+  {
+   "text": "창업이요",
+   "expect": null,
+   "group": "아님: 되물음에 대한 짧은 대답",
+   "previous_answer": "비슷한 시기를 지난 선배들 이야기가 있는데, 들어볼래요?"
+  },
+  {
+   "text": "대학",
+   "expect": null,
+   "group": "아님: 되물음에 대한 짧은 대답",
+   "previous_answer": "비슷한 시기를 지난 선배들 이야기가 있는데, 들어볼래요?"
+  },
+  {
+   "text": "둘 다",
+   "expect": null,
+   "group": "아님: 되물음에 대한 짧은 대답",
+   "previous_answer": "비슷한 시기를 지난 선배들 이야기가 있는데, 들어볼래요?"
+  },
+  {
+   "text": "네 들어볼래요",
+   "expect": null,
+   "group": "아님: 되물음에 대한 짧은 대답",
+   "previous_answer": "비슷한 시기를 지난 선배들 이야기가 있는데, 들어볼래요?"
+  },
+  {
+   "text": "ㅋㅋ 근데 대학 어떻게 가?",
+   "expect": null,
+   "group": "아님: 웃음·눈물 섞임"
+  },
+  {
+   "text": "ㅋㅋㅋ 창업 망함",
+   "expect": null,
+   "group": "아님: 웃음·눈물 섞임"
+  },
+  {
+   "text": "ㅋㅋㅠㅠ",
+   "expect": null,
+   "group": "아님: 웃음·눈물 섞임"
+  },
+  {
+   "text": "ㅎㅎㅜ",
+   "expect": null,
+   "group": "아님: 웃음·눈물 섞임"
+  },
+  {
+   "text": "뭐해야 할지 모르겠어",
+   "expect": null,
+   "group": "아님: 안부와 앞부분이 같은 말"
+  },
+  {
+   "text": "요즘 뭐해 선배들은?",
+   "expect": null,
+   "group": "아님: 안부와 앞부분이 같은 말"
+  },
+  {
+   "text": "뭐해야 돼?",
+   "expect": null,
+   "group": "아님: 안부와 앞부분이 같은 말"
+  },
+  {
+   "text": "뭐하지",
+   "expect": null,
+   "group": "아님: 안부와 앞부분이 같은 말"
+  },
+  {
+   "text": "이제 뭐해?",
+   "expect": null,
+   "group": "아님: 안부와 앞부분이 같은 말"
+  },
+  {
+   "text": "그럼 난 뭐해?",
+   "expect": null,
+   "group": "아님: 안부와 앞부분이 같은 말"
+  },
+  {
+   "text": "고마워용",
+   "expect": "thanks",
+   "group": "인사: 끝말 용/요"
+  },
+  {
+   "text": "감사해용",
+   "expect": "thanks",
+   "group": "인사: 끝말 용/요"
+  },
+  {
+   "text": "잘가요",
+   "expect": "bye",
+   "group": "인사: 끝말 용/요"
+  },
+  {
+   "text": "잘가용",
+   "expect": "bye",
+   "group": "인사: 끝말 용/요"
+  },
+  {
+   "text": "안녕하세용",
+   "expect": "hello",
+   "group": "인사: 끝말 용/요"
+  },
+  {
+   "text": "반가워용",
+   "expect": "hello",
+   "group": "인사: 끝말 용/요"
+  },
+  {
+   "text": "잘 지내용?",
+   "expect": "howareyou",
+   "group": "인사: 끝말 용/요"
+  },
+  {
+   "text": "빠이",
+   "expect": "bye",
+   "group": "인사: 작별 낱말"
+  },
+  {
+   "text": "빠이빠이",
+   "expect": "bye",
+   "group": "인사: 작별 낱말"
+  },
+  {
+   "text": "바이바이",
+   "expect": "bye",
+   "group": "인사: 작별 낱말"
+  },
+  {
+   "text": "다음에 봐",
+   "expect": "bye",
+   "group": "인사: 작별 낱말"
+  },
+  {
+   "text": "다음에 봐요",
+   "expect": "bye",
+   "group": "인사: 작별 낱말"
+  },
+  {
+   "text": "잘 있어",
+   "expect": "bye",
+   "group": "인사: 작별 낱말"
+  },
+  {
+   "text": "잘 있어요",
+   "expect": "bye",
+   "group": "인사: 작별 낱말"
+  },
+  {
+   "text": "안녕 꾸로록",
+   "expect": "hello",
+   "group": "인사: 이름 부름"
+  },
+  {
+   "text": "꾸로록아 안녕",
+   "expect": "hello",
+   "group": "인사: 이름 부름"
+  },
+  {
+   "text": "꾸로록아, 안녕!",
+   "expect": "hello",
+   "group": "인사: 이름 부름"
+  },
+  {
+   "text": "꾸로록 고마워",
+   "expect": "thanks",
+   "group": "인사: 이름 부름"
+  },
+  {
+   "text": "꾸로록 잘 가",
+   "expect": "bye",
+   "group": "인사: 이름 부름"
+  },
+  {
+   "text": "하이 꾸로록?",
+   "expect": "hello",
+   "group": "인사: 이름 부름"
+  },
+  {
+   "text": "괜찮아",
+   "expect": null,
+   "group": "아님: 뜻이 갈리는 말"
+  },
+  {
+   "text": "좋아",
+   "expect": null,
+   "group": "아님: 뜻이 갈리는 말"
+  },
+  {
+   "text": "됐어",
+   "expect": null,
+   "group": "아님: 뜻이 갈리는 말"
+  },
+  {
+   "text": "그냥",
+   "expect": null,
+   "group": "아님: 뜻이 갈리는 말"
+  },
+  {
+   "text": "꾸로록이 뭐야",
+   "expect": null,
+   "group": "아님: 이름 + 다른 말"
+  },
+  {
+   "text": "안녕 꾸로록 너 뭐야",
+   "expect": null,
+   "group": "아님: 이름 + 다른 말"
+  },
+  {
+   "text": "꾸로록아",
+   "expect": null,
+   "group": "아님: 이름 + 다른 말"
+  },
+  {
+   "text": "꾸로록",
+   "expect": null,
+   "group": "아님: 이름 + 다른 말"
+  },
+  {
+   "text": "안녕 꾸로록아 진로",
+   "expect": null,
+   "group": "아님: 이름 + 다른 말"
+  },
+  {
+   "text": "잘 있어?",
+   "expect": null,
+   "group": "아님: 작별/안부가 갈리는 말"
+  },
+  {
+   "text": "고마워용 근데 질문",
+   "expect": null,
+   "group": "아님: 인사 + 질문"
+  }
+ ]
+}
