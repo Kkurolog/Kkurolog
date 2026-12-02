@@ -6,6 +6,7 @@
   people : 원문에서 말한 사람 (졸업생 / 인터뷰어 / 그 밖의 사람). 졸업생만 조각을 가진다
   chunks : 조각 (질문 + 답변 원문 + 주제 태그)
   pii    : 개인정보로 보이는 부분 (AI + 규칙). 관리자가 확인했다고 눌러야(pii_checked) 공개할 수 있다
+  prep   : 올릴 때 자동으로 한 정리 기록 (형식, 뺀 맞장구 수, 받아쓰기 교정). 서버가 채우고 화면은 보기만 한다
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.ingest.tags import FIELD_TAGS, PATH_TAGS, TOPIC_TAGS
+from app.ingest.transcript import PrepReport
 
 PERSON_ID_PATTERN = r"^p-[a-z0-9][a-z0-9-]{0,60}$"
 IMPORT_ID_PATTERN = r"^imp-\d{8}-[0-9a-f]{6}$"
@@ -129,6 +131,7 @@ class ImportDraft(BaseModel):
     pii_checked: bool = False  # 관리자가 개인정보 의심 부분을 모두 확인했다
     model: str = ""  # 초안을 만든 AI 모델
     note: str | None = None  # AI 가 남긴 메모 (예: "앞쪽 편집자 소개는 조각에서 뺐어요")
+    prep: PrepReport | None = None  # 올릴 때 자동으로 한 정리 기록 (app/ingest/transcript.py). 화면에서 고칠 수 없다
 
     def alumni_refs(self) -> set[str]:
         return {p.ref for p in self.people if p.role == "alumni"}

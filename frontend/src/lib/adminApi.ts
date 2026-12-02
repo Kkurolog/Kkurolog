@@ -329,6 +329,19 @@ export type PiiFlag = {
   by: "ai" | "rule";
 };
 
+// 올릴 때 자동으로 한 정리 기록 (backend/app/ingest/transcript.py 의 PrepReport). 서버가 채우고 화면은 보기만 한다
+export type PrepFormat = "speaker_time" | "participant_time" | "time_only" | "plain";
+
+export type PrepReport = {
+  format: PrepFormat;
+  turns: number; // 말 차례 수 (맞장구를 뺀 뒤)
+  dropped_backchannels: number; // 뺀 맞장구("네", "음" …) 수
+  removed_footer_lines: number; // 뺀 꼬리 줄(clovanote 주소 등) 수
+  header: Record<string, string>; // 머리말에서 읽은 값 (date, nickname, speakers, visibility …)
+  corrections: { line: number; before: string; after: string }[]; // 받아쓰기 교정 기록 (최대 300개)
+  corrections_total: number;
+};
+
 export type ImportDraft = {
   source: DraftSource;
   people: DraftPerson[];
@@ -337,6 +350,7 @@ export type ImportDraft = {
   pii_checked: boolean;
   model: string;
   note: string | null;
+  prep?: PrepReport | null; // 이 기능 전에 올린 파일에는 없다
 };
 
 export type ImportDetail = { item: ImportItem; raw_text: string; draft: ImportDraft | null };

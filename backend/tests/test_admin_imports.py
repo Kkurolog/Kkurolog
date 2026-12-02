@@ -31,9 +31,9 @@ class FakeImportStore:
 
     def insert_imports(self, rows):
         for row in rows:
-            self.rows[row["id"]] = {**row, "draft": None, "summary": None, "error": None, "source_id": None,
+            self.rows[row["id"]] = {"draft": None, "summary": None, "error": None, "source_id": None,
                                     "created_at": NOW.isoformat(), "updated_at": NOW.isoformat(),
-                                    "analyzed_at": None, "published_at": None}
+                                    "analyzed_at": None, "published_at": None, **row}
         return [dict(self.rows[r["id"]]) for r in rows]
 
     def list_imports(self, offset, limit):
@@ -144,6 +144,54 @@ def test_upload_runs_analysis_in_background(env, headers):
     detail = client.get(f"/admin/imports/{ids[0]}", headers=headers).json()
     assert detail["raw_text"].startswith("꾸로록 인터뷰")
     assert [c["speaker"] for c in detail["draft"]["chunks"]] == ["S2", "S3", "S2"]
+
+
+TRANSCRIPT = """---
+인터뷰날짜: 2026.11.20
+공개등급: L2  # 동의서 기준
+화자: 참석자 1=진행자, 참석자 2=졸업생
+---
+참석자 1 00:01
+버캠에서 뭐가 제일 기억에 남아요?
+
+참석자 2 00:05
+프로젝트요.
+
+참석자 1 00:09
+네
+
+참석자 2 00:10
+밤새 회의하던 게 생각나요.
+clovanote.naver.com
+"""
+
+
+def test_upload_transcript_is_standardized(env, headers):
+    """받아쓰기 대본: 한 가지 모양으로 바뀌고, 정리 기록(prep)이 초안에 남고, 머리말의 날짜·공개 등급이 쓰인다."""
+    env["analyzer"].result = ai_result(date=None, segments=[], pii=[])
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": TRANSCRIPT}]}, headers=headers)
+    assert res.status_code == 201, res.text
+    assert res.json()[0]["summary"] is None  # 분석 전 목록에는 정리 기록을 내보내지 않는다
+    import_id = res.json()[0]["id"]
+
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    body = detail["raw_text"].split("---\n\n", 1)[1]
+    assert body == "참석자 1: 거캠에서 뭐가 제일 기억에 남아요?\n\n참석자 2: 프로젝트요.\n밤새 회의하던 게 생각나요."
+    prep = detail["draft"]["prep"]
+    assert prep["format"] == "participant_time" and prep["dropped_backchannels"] == 1 and prep["removed_footer_lines"] == 1
+    assert prep["corrections"] == [{"line": 7, "before": "버캠", "after": "거캠"}]
+    assert detail["draft"]["source"]["published_at"] == "2026-11-20"
+    assert detail["draft"]["source"]["visibility"] == "L2"
+
+    # 화면이 prep 을 지우거나 바꿔 보내도 서버 기록이 남는다
+    draft = {**detail["draft"], "prep": None}
+    saved = client.put(f"/admin/imports/{import_id}/draft", json=draft, headers=headers).json()
+    assert saved["draft"]["prep"] == prep
+
+    # 다시 분석해도 남는다
+    assert client.post(f"/admin/imports/{import_id}/analyze", headers=headers).status_code == 200
+    again = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert again["draft"]["prep"] == prep
 
 
 def test_upload_rejects_empty_and_too_many(env, headers):

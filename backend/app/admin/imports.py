@@ -3,7 +3,7 @@
 흐름과 테이블: supabase/migrations/0004_imports.sql, 코드: app/ingest/
 
 | 주소                                  | 하는 일                                                         |
-| POST   /admin/imports                | txt 여러 개 올리기 → 파일마다 '분석 중'으로 저장, 뒤에서 AI 분석 시작        |
+| POST   /admin/imports                | txt 여러 개 올리기 → 받아쓰기 대본은 한 가지 모양으로 바꿔 저장, 뒤에서 AI 분석 시작 |
 | GET    /admin/imports                | 올린 파일 목록 (최신순, 20개씩. 원문·초안 없이)                          |
 | GET    /admin/imports/people         | '있는 인물에 연결'할 때 고르는 인물 목록 (실명 없음)                      |
 | GET    /admin/imports/{id}           | 파일 하나: 원문 + 초안                                             |
@@ -29,6 +29,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from app.admin.auth import require_admin
 from app.ingest import store as store_module
 from app.ingest import text as textlib
+from app.ingest import transcript
 from app.ingest.analyzer import Analyzer, AnalyzeError, ClaudeAnalyzer
 from app.ingest.draft import build_draft, build_rows, publish_problems
 from app.ingest.models import (
@@ -42,6 +43,7 @@ from app.ingest.models import (
     UploadRequest,
 )
 from app.ingest.store import ImportNotConfigured
+from app.ingest.transcript import PrepReport
 from app.mail.store import StoreError
 from app.rag.config import RagSettings
 
@@ -100,7 +102,10 @@ def _store_error(err: StoreError) -> HTTPException:
 
 
 def _item(row: dict) -> ImportItem:
-    return ImportItem(**{k: row.get(k) for k in ImportItem.model_fields})
+    values = {k: row.get(k) for k in ImportItem.model_fields}
+    if "people" not in (values.get("summary") or {}):
+        values["summary"] = None  # 분석 전에는 summary 칸에 정리 기록(prep)만 들어 있다 → 목록에는 내보내지 않는다
+    return ImportItem(**values)
 
 
 def _get_row(store, import_id: str) -> dict:
@@ -140,6 +145,8 @@ def run_analysis(import_ids: list[str]) -> None:
             lines = textlib.lines_of(row.get("raw_text") or "")
             ai = analyzer.analyze(row["filename"], lines)
             draft = build_draft(lines, ai, filename=row["filename"], id_suffix=import_id[len("imp-"):], model=analyzer.model)
+            draft.prep = _prep_of(row)
+            _apply_header(draft)
             store.update_import(import_id, {
                 "status": "review", "draft": draft.model_dump(mode="json"), "summary": draft.summary(),
                 "error": None, "analyzed_at": _iso(now()), "updated_at": _iso(now()),
@@ -151,6 +158,32 @@ def run_analysis(import_ids: list[str]) -> None:
         except Exception as err:  # 예상 못 한 오류도 '분석 중'에 멈춰 있지 않게
             logger.error("인터뷰 분석 실패 (%s): %s", import_id, type(err).__name__)
             _mark_failed(store, import_id, "분석하다 문제가 생겼어요. '다시 분석'을 눌러 주세요.")
+
+
+def _prep_of(row: dict) -> PrepReport | None:
+    """올릴 때 남긴 정리 기록. 분석 전에는 summary.prep 에, 분석 뒤에는 draft.prep 에 있다."""
+    for holder in (row.get("draft"), row.get("summary")):
+        prep = (holder or {}).get("prep")
+        if prep:
+            try:
+                return PrepReport.model_validate(prep)
+            except ValueError:
+                return None
+    return None
+
+
+def _apply_header(draft: ImportDraft) -> None:
+    """머리말(사람이 적은 값)에 날짜·공개 등급이 있으면 AI 추측 대신 그 값을 쓴다. 틀린 값이면 건드리지 않는다."""
+    header = draft.prep.header if draft.prep else {}
+    date = header.get("date", "").replace(".", "-").replace("/", "-").strip()
+    if date:
+        try:
+            draft.source.published_at = datetime.strptime(date, "%Y-%m-%d").strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    level = header.get("visibility", "").strip().upper()[:2]
+    if level in ("L1", "L2", "L3"):
+        draft.source.visibility = level  # type: ignore[assignment]
 
 
 def _mark_failed(store, import_id: str, message: str) -> None:
@@ -172,10 +205,14 @@ def upload(body: UploadRequest, background: BackgroundTasks) -> list[ImportItem]
     today = now().astimezone(KST).strftime("%Y%m%d")
     rows = []
     for f in body.files:
-        raw = textlib.normalize(f.text)
-        if not raw.strip():
+        if not textlib.normalize(f.text).strip():
             raise HTTPException(status_code=422, detail=f"{f.filename}: 내용이 비어 있어요.")
-        rows.append({"id": _new_id(today), "filename": f.filename.strip()[:200], "status": "analyzing", "raw_text": raw})
+        # 받아쓰기 대본이면 한 가지 모양으로 바꾼다 (맞장구 빼기·받아쓰기 교정 포함). 줄 번호는 바꾼 뒤 글 기준
+        std = transcript.standardize(f.text)
+        if not std.text.strip():
+            raise HTTPException(status_code=422, detail=f"{f.filename}: 맞장구 말고는 내용이 없어요.")
+        rows.append({"id": _new_id(today), "filename": f.filename.strip()[:200], "status": "analyzing", "raw_text": std.text,
+                     "summary": {"prep": std.report.model_dump(mode="json")}})
     try:
         saved = store.insert_imports(rows)
     except StoreError as err:
@@ -224,6 +261,7 @@ def save_draft(import_id: str, body: ImportDraft) -> ImportDetail:
         raise HTTPException(status_code=422, detail="사람이나 조각 이름표가 겹쳐요. 새로고침한 뒤 다시 고쳐 주세요.")
     if any(c.speaker not in refs for c in body.chunks):
         raise HTTPException(status_code=422, detail="말한 사람이 없는 조각이 있어요.")
+    body.prep = _prep_of(row)  # 정리 기록은 서버 것만 믿는다 (화면에서 바꿀 수 없다)
     try:
         saved = store.update_import(import_id, {
             "draft": body.model_dump(mode="json"), "summary": body.summary(), "updated_at": _iso(now())})
@@ -248,8 +286,10 @@ def reanalyze(import_id: str, background: BackgroundTasks) -> ImportItem:
     except ImportNotConfigured as err:
         raise _not_configured(err) from None
     try:
-        saved = store.update_import(import_id, {"status": "analyzing", "draft": None, "summary": None, "error": None,
-                                                "updated_at": _iso(now())})
+        prep = _prep_of(row)  # 다시 분석해도 올릴 때의 정리 기록은 남긴다
+        saved = store.update_import(import_id, {
+            "status": "analyzing", "draft": None, "summary": {"prep": prep.model_dump(mode="json")} if prep else None,
+            "error": None, "updated_at": _iso(now())})
     except StoreError as err:
         raise _store_error(err) from None
     background.add_task(run_analysis, [import_id])
