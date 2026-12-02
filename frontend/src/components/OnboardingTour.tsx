@@ -14,7 +14,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   MENTOR_LOADING_TEXT,
   MENTOR_STEPS,
@@ -37,6 +37,10 @@ type Spot = { shape: "rect" | "circle"; x: number; y: number; w: number; h: numb
 type Pos = { left: number; top: number };
 
 const WELCOME = -1; // 시작 화면
+// 시작 화면이 뜨는 움직임: 처음 방문 인트로(FirstVisitIntro)의 꾸로록 돔과 같이 화면 아래에서 '통통' 올라온다 (같은 시간·곡선)
+const RISE_MS = 650;
+const RISE_BOUNCE = "cubic-bezier(0.34, 1.4, 0.64, 1)"; // 살짝 지나쳤다 돌아오는 '통통' (FirstVisitIntro 의 BOUNCE 와 같음)
+const VEIL_FADE_MS = 300; // 흐림 막이 나타나는 시간
 const GAP = 16; // 말풍선과 구멍 사이
 const EDGE = 16; // 화면 가장자리 여백
 
@@ -197,6 +201,8 @@ export default function OnboardingTour() {
   const [mentorsMissing, setMentorsMissing] = useState(false); // 멘토 목록을 못 불러와 3·4단계를 건너뛰었는지
   const tipRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
+  const veilRef = useRef<HTMLDivElement>(null);
+  const risen = useRef(false); // 이번에 연 시작 화면이 이미 올라왔는지 (한 번만 올라온다)
   const router = useRouter();
   const { goHome } = useChat();
   // '이동·기다리기'가 다시 그릴 때마다 처음부터 시작하지 않게, 매번 새로 만들어지는 함수는 ref 로 본다
@@ -210,6 +216,7 @@ export default function OnboardingTour() {
     setPos(null);
     setReady(false);
     setMentorsMissing(false);
+    risen.current = false;
     setStep(WELCOME);
   }, []);
 
@@ -349,6 +356,20 @@ export default function OnboardingTour() {
     };
   }, [step, layout]);
 
+  // 시작 화면: 자리를 잡은 순간(화면에 그리기 전) 아래에서 올라오는 움직임을 건다. '동작 줄이기'면 움직이지 않는다
+  useLayoutEffect(() => {
+    if (step !== WELCOME || !ready || !pos || risen.current) return;
+    risen.current = true;
+    if (reduceMotion) return;
+    const from = window.innerHeight - pos.top + 40; // 화면 아래 밖에서 시작
+    tipRef.current?.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }], {
+      duration: RISE_MS,
+      easing: RISE_BOUNCE,
+      fill: "backwards",
+    });
+    veilRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: VEIL_FADE_MS, fill: "backwards" });
+  }, [step, ready, pos, reduceMotion]);
+
   // 키보드: → 다음, ← 이전, Esc 건너뛰기. Tab 은 말풍선 안에서만
   useEffect(() => {
     if (step === null) return;
@@ -398,6 +419,7 @@ export default function OnboardingTour() {
       <div className="absolute inset-0" aria-hidden="true" onPointerDown={(e) => e.preventDefault()} />
       {/* 흐림 막 + 구멍 */}
       <div
+        ref={veilRef}
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[rgba(11,37,89,0.38)] backdrop-blur-[3px]"
         style={spots.length ? maskStyle(spots) : undefined}
