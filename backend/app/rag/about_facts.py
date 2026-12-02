@@ -18,6 +18,7 @@ CANNOT = "할 수 없는 것"
 FEATURE = "기능"
 USAGE = "사용법"
 SOURCE = "데이터 출처"
+ABSENT = "없는 기능"  # 코드에 없다는 것을 확인한 기능 ("모른다"가 아니라 "없다"로 답한다)
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,11 @@ class Fact:
     category: str
     check: tuple[str, str] | None = None  # (저장소 기준 파일 경로, 그 파일에 있어야 하는 글자)
     note: str = ""
+    # 없는 기능: (저장소 기준 폴더들(쉼표로 구분), 정규식) — 그 폴더의 어떤 파일 이름·내용에도 걸리면 안 된다 (기능이 생기면 테스트가 실패한다)
+    absent: tuple[str, str] | None = None
+    # 필수 낱말 (검사 8): 이 사실 번호를 단 문장에 꼭 남아야 하는 낱말. 묶음마다 하나 이상 있어야 한다.
+    # 뜻이 바뀌면 위험한 사실(점수·과제·개인정보·메일·없는 기능)에만 둔다. 하나라도 빠지면 답 전체를 대체 답으로 바꾼다
+    must: tuple[tuple[str, ...], ...] = ()
 
 
 FACTS: list[Fact] = [
@@ -40,10 +46,23 @@ FACTS: list[Fact] = [
         CAN,
         ("backend/app/mail/contact_flow.py", "멘토에게 메일"),
         note="운영에서 메일이 실제로 나가는지(MAIL_ENABLED)는 테스트로 확인할 수 없다",
+        must=(("첫 연락",), ("대신",)),
     ),
-    Fact("F06", "합격 점수나 등급 같은 공식 숫자는 알려 드리지 않아요.", CANNOT, ("backend/app/rag/intent.py", '"realtime": f"바뀌는 정보는')),
+    Fact(
+        "F06",
+        "합격 점수나 등급 같은 공식 숫자는 알려 드리지 않아요.",
+        CANNOT,
+        ("backend/app/rag/intent.py", '"realtime": f"바뀌는 정보는'),
+        must=(("점수", "등급", "숫자"), ("않",)),
+    ),
     Fact("F07", "선배들의 글에 없는 내용은 지어내지 않아요.", CANNOT, ("backend/app/rag/generator.py", "지어내")),
-    Fact("F08", "과제를 대신 하거나 진로와 관계없는 질문에는 답하지 않아요.", CANNOT, ("backend/app/rag/intent.py", "def oos_reply")),
+    Fact(
+        "F08",
+        "과제를 대신 하거나 진로와 관계없는 질문에는 답하지 않아요.",
+        CANNOT,
+        ("backend/app/rag/intent.py", "def oos_reply"),
+        must=(("과제",), ("진로",), ("않",)),
+    ),
     Fact("F11", "찾은 글에 없으면 \"현재 자료만으로는 답하기 어려워요\"라고 말해요.", FEATURE, ("backend/app/services/answer.py", "현재 자료만으로는 답하기 어려워요")),
     Fact(
         "F45",
@@ -74,6 +93,7 @@ FACTS: list[Fact] = [
         "선배 이야기 답 아래에 좋아요·싫어요가 있고, 누가 눌렀는지는 남지 않아요.",
         USAGE,
         ("frontend/src/components/AnswerFeedback.tsx", 'message.answerType === "answer" || message.answerType === "no_evidence"'),
+        must=(("누가",), ("남지 않",)),
     ),
     Fact(
         "F54",
@@ -95,13 +115,59 @@ FACTS: list[Fact] = [
         USAGE,
         ("frontend/src/app/(student)/mentors/page.tsx", "멘토 찾아보기"),
     ),
+    # ---- 없는 기능 (2026-12-03 코드로 확인. absent 의 정규식이 걸리면 기능이 생긴 것이니 문장을 고친다) ----
+    Fact(
+        "F70",
+        "꾸로록은 따로 설치하는 앱이 없고, 휴대폰이나 컴퓨터의 브라우저에서 써요.",
+        ABSENT,
+        absent=("frontend/src,frontend/public", r"serviceWorker|beforeinstallprompt|manifest\.(json|webmanifest|ts)|\bsw\.js"),
+        must=(("앱",), ("없",)),
+    ),
+    Fact(
+        "F71",
+        "학생은 로그인이나 회원가입 없이 바로 질문할 수 있어요.",
+        ABSENT,
+        ("backend/app/rate_limit.py", "/ask 는 로그인 없이 누구나 부를 수 있고"),
+        note="로그인 화면은 관리자 화면(frontend/src/components/admin/AdminLogin.tsx)에만 있다",
+        must=(("로그인",), ("없이",)),
+    ),
+    Fact(
+        "F72",
+        "꾸로록은 휴대폰 알림을 보내지 않아요.",
+        ABSENT,
+        absent=("frontend/src", r"Notification\.requestPermission|new Notification\(|PushManager|pushManager"),
+        must=(("알림",), ("않",)),
+    ),
+    Fact(
+        "F73",
+        "선배(멘토)의 답장은 문의할 때 적은 메일로 와요.",
+        FEATURE,
+        ("backend/app/mail/inbound.py", "그 문의 멘토의 메일 → 학생에게 전달"),
+        note="운영에서 메일이 실제로 오가는지(MAIL_ENABLED)는 테스트로 확인할 수 없다",
+        must=(("메일",),),
+    ),
+    Fact(
+        "F74",
+        "음성으로 묻는 기능은 없고, 입력창에 글로 적어 물어요.",
+        ABSENT,
+        absent=("frontend/src", r"SpeechRecognition|webkitSpeech|getUserMedia"),
+        must=(("음성",), ("없",)),
+    ),
+    Fact(
+        "F75",
+        "꾸로록에는 결제나 구독처럼 돈을 내는 기능이 없어요.",
+        ABSENT,
+        absent=("frontend/src", r"결제|구독료|payment|checkout|stripe|tosspayments"),
+        note="'무료'인지는 운영 결정이라 코드로 확인할 수 없어 '결제 기능이 없다'까지만 적었다",
+        must=(("결제", "돈"), ("없",)),
+    ),
 ]
 
 FACT_BY_ID: dict[str, Fact] = {f.id: f for f in FACTS}
 
 # 측면(aspect)마다 생성에 넘길 사실. 지금은 what(꾸로록 소개)만 생성한다 (계획 7절 2단계)
 ASPECT_FACTS: dict[str, list[str]] = {
-    "what": [f.id for f in FACTS if f.category in (SOURCE, FEATURE, CAN, CANNOT, USAGE)],
+    "what": [f.id for f in FACTS if f.category in (SOURCE, FEATURE, CAN, CANNOT, USAGE, ABSENT)],
 }
 
 # 생성에 실패하거나 검사에서 다 지워졌을 때의 대체 답 (순서대로 잇는다): 소개 + 할 수 있는 것 2 + 할 수 없는 것 2

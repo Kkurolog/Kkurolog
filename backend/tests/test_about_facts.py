@@ -43,3 +43,42 @@ def test_aspect_lists_point_to_known_facts():
 def test_wrong_or_unverified_facts_are_left_out():
     """사실표 초안에서 틀림·확인 불가로 판정된 문장은 넣지 않는다."""
     assert not {"F25", "F30", "F34"} & set(FACT_BY_ID)
+
+
+def _files_under(folders: str):
+    for folder in folders.split(","):
+        for path in (ROOT / folder).rglob("*"):
+            if path.is_file():
+                yield path
+
+
+@pytest.mark.parametrize("fact", [f for f in FACTS if f.absent], ids=lambda f: f.id)
+def test_absent_feature_still_absent(fact):
+    """'없는 기능' 사실(F70~): 그 기능이 생기면(파일 이름·내용에 걸리면) 사실표를 고친다."""
+    import re
+
+    folders, pattern = fact.absent
+    rx = re.compile(pattern)
+    hits = []
+    for path in _files_under(folders):
+        if rx.search(path.name):
+            hits.append(str(path))
+            continue
+        if path.suffix in {".ts", ".tsx", ".js", ".jsx", ".json", ".css", ".html"}:
+            if rx.search(path.read_text(encoding="utf-8", errors="ignore")):
+                hits.append(str(path))
+    assert not hits, f"{fact.id}: 없다고 적은 기능이 생겼다 → 사실표를 고친다: {hits[:3]}"
+
+
+@pytest.mark.parametrize("fact", [f for f in FACTS if f.must], ids=lambda f: f.id)
+def test_required_words_are_in_the_fact_itself(fact):
+    """검사 8 의 필수 낱말은 사실 문장 안에 있어야 한다 (사실을 그대로 쓴 문장이 걸리면 안 된다)."""
+    for group in fact.must:
+        assert any(word in fact.text for word in group), (fact.id, group)
+
+
+def test_absent_facts_are_offered_for_what():
+    from app.rag.about_facts import ABSENT
+
+    absent = [f.id for f in FACTS if f.category == ABSENT]
+    assert absent and set(absent) <= set(ASPECT_FACTS["what"])

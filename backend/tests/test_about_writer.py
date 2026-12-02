@@ -236,3 +236,105 @@ def test_pipeline_keeps_fixed_text_for_other_aspects_and_when_off():
 
 def test_generation_is_off_by_default():
     assert RagSettings().about_generation is False
+
+
+# ---- 고정 시험 사례: 2026-12-03 품질 시험에서 문제였던 실제 모델 출력 (docs/proposals/about-generation-plan.md 6절) ----
+
+
+def test_case_score_question_answers_with_the_limit_not_unknown():
+    """'합격 점수도 알려줘?': 모델이 answered=false 로 했지만 첫 문장이 '하지 않는 일'(F06)이라 아는 것으로 답한다.
+    '현재 자료만으로는 …' 같은 '모른다' 문장은 지운다."""
+    payload = {
+        "sentences": [
+            s("합격 점수나 등급 같은 공식 숫자는 알려 드리지 않아요.", "F06"),
+            s("대신 선배들이 그 길을 고른 이유나 시행착오 이야기는 출처와 함께 전해 드려요.", "F04"),
+            s("현재 자료만으로는 점수를 답하기 어려워요.", "F11"),
+        ],
+        "answered": False,
+    }
+    result = build_result("what", payload, None)
+    assert result.answered and not result.fallback
+    assert not result.body.startswith(UNKNOWN_LINE)
+    assert "현재 자료만으로는" not in result.body and result.dropped["unknown"] == 1
+    assert result.body.splitlines()[0] == "합격 점수나 등급 같은 공식 숫자는 알려 드리지 않아요."
+
+
+def test_case_daily_limit_drops_unknown_sentence():
+    payload = {
+        "sentences": [
+            s("하루에 물을 수 있는 질문 수에는 한도가 있어요.", "F54"),
+            s("정확히 몇 번인지는 현재 자료에 나와 있지 않아요.", "F54"),
+        ],
+        "answered": False,
+    }
+    result = build_result("what", payload, None)
+    assert result.answered and result.body == "하루에 물을 수 있는 질문 수에는 한도가 있어요."
+
+
+def test_case_homework_meaning_change_goes_to_fallback():
+    """'숙제 도와줄 수 있어?': F08 을 '과제와 직접 관계없는 질문'으로 바꿔 쓴 문장 → 검사 8 → 답 전체를 대체 답으로."""
+    payload = {
+        "sentences": [
+            s("대신 선배들의 이야기에서 진로와 관련된 내용을 찾아 드릴 수 있어요.", "F01", "F03"),
+            s("과제와 직접 관계없는 질문에는 답하지 않아요.", "F08", "F51"),
+        ],
+        "answered": False,
+    }
+    result = build_result("what", payload, None)
+    assert result.fallback and result.reason == "required_word" and result.dropped["required"] == 1
+
+
+def test_case_homework_paraphrase_without_required_words_goes_to_fallback():
+    payload = {"sentences": [s("숙제를 대신 해 드리는 건 어려워요.", "F08")], "answered": False}
+    assert build_result("what", payload, None).reason == "required_word"
+
+
+def test_case_homework_with_fact_words_is_answered():
+    payload = {"sentences": [s("과제를 대신 하거나 진로와 관계없는 질문에는 답하지 않아요.", "F08")], "answered": False}
+    result = build_result("what", payload, None)
+    assert result.answered and not result.fallback and not result.body.startswith(UNKNOWN_LINE)
+
+
+def test_case_app_question_answers_with_absent_fact():
+    """'꾸로록 앱 있어?': 이제 '없는 기능' 사실(F70)로 답할 수 있다. '앱' 낱말도 검사 5 를 통과한다."""
+    payload = {"sentences": [s("꾸로록은 따로 설치하는 앱이 없고, 휴대폰이나 컴퓨터의 브라우저에서 써요.", "F70")], "answered": True}
+    result = build_result("what", payload, None)
+    assert result.answered and not result.fallback and result.used == ["F70"]
+
+
+def test_absent_fact_flipped_to_yes_goes_to_fallback():
+    """'없다'를 '있다'로 바꾸면 필수 낱말('없')이 빠져 대체 답으로 간다."""
+    payload = {"sentences": [s("꾸로록은 휴대폰 앱이 있어요.", "F70")], "answered": True}
+    assert build_result("what", payload, None).reason == "required_word"
+
+
+def test_truly_unknown_question_keeps_unknown_line():
+    """사실 목록에 전혀 없는 것(첫 문장이 '하지 않는 일'·'없는 기능'이 아님)은 고정 한 줄로 시작한다."""
+    payload = {"sentences": [s(FACT_BY_ID["F01"].text, "F01")], "answered": False}
+    result = build_result("what", payload, None)
+    assert not result.answered and result.body.splitlines()[0] == UNKNOWN_LINE
+
+
+def test_quoted_phrase_in_fact_is_not_an_unknown_sentence():
+    """F11 은 꾸로록이 하는 말을 따옴표로 옮긴 사실이라 '모른다' 문장으로 지우지 않는다."""
+    payload = {"sentences": [s(FACT_BY_ID["F01"].text, "F01"), s(FACT_BY_ID["F11"].text, "F11")], "answered": True}
+    result = build_result("what", payload, None)
+    assert result.dropped["unknown"] == 0 and FACT_BY_ID["F11"].text in result.body
+
+
+def test_case_daily_limit_written_variant_is_also_unknown():
+    """2026-12-03 두 번째 시험: '자료에 적혀 있지 않아요'도 '모른다' 문장으로 지운다."""
+    payload = {
+        "sentences": [
+            s("하루에 물을 수 있는 질문 수에는 한도가 있어요.", "F54"),
+            s("정확히 몇 번인지는 제가 가진 자료에 적혀 있지 않아요.", "F54"),
+        ],
+        "answered": True,
+    }
+    assert build_result("what", payload, None).body == "하루에 물을 수 있는 질문 수에는 한도가 있어요."
+
+
+def test_case_paid_claim_is_caught_by_required_words():
+    """'따로 비용을 내지 않고 바로 써요'(=무료라는 주장)는 F75 의 필수 낱말(결제/돈·없)이 없어 대체 답으로 간다."""
+    payload = {"sentences": [s("그래서 따로 비용을 내지 않고 바로 써 보실 수 있어요.", "F75", "F71")], "answered": True}
+    assert build_result("what", payload, None).reason == "required_word"

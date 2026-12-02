@@ -27,6 +27,7 @@
 
 import argparse
 import json
+import re
 import statistics
 import sys
 import time
@@ -41,7 +42,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from dotenv import load_dotenv  # noqa: E402
 
 from app.rag.about_facts import ASPECT_FACTS, FACT_BY_ID, UNKNOWN_LINE  # noqa: E402
-from app.rag.about_writer import ABOUT_SYSTEM_PROMPT, ClaudeAboutWriter, build_user_message  # noqa: E402
+from app.rag.about_writer import ABOUT_SYSTEM_PROMPT, LEAK_ANSWER, ClaudeAboutWriter, build_user_message, missing_required  # noqa: E402
 from app.rag.config import RagSettings  # noqa: E402
 
 OUT_DIR = ROOT / "data" / "eval"
@@ -95,13 +96,22 @@ def main() -> None:
     parser.add_argument("--runs", type=int, default=3, help="같은 질문을 몇 번 부를지 (일관성)")
     parser.add_argument("--dry-run", action="store_true", help="부르지 않고 호출 수·어림 비용·요청 글만 보여 준다")
     parser.add_argument("--confirm-cost", action="store_true", help="실제로 Haiku 를 부른다 (비용 발생)")
+    parser.add_argument("--max-dollars", type=float, default=0.05, help="어림 비용이 이보다 크면 시작하지 않고, 쓴 돈이 넘으면 멈춘다")
+    parser.add_argument("--compare", nargs=2, metavar=("BEFORE_JSON", "AFTER_JSON"),
+                        help="저장된 결과 두 개를 문제 건수·일관성·답 문장으로 비교한다 (부르지 않음, 무료)")
     args = parser.parse_args()
 
     cases = json.loads(Path(args.cases).read_text(encoding="utf-8"))
+    if args.compare:
+        compare(cases, *args.compare)
+        return
     calls, dollars = estimate(cases, args.runs)
     settings = RagSettings.from_env()
     print(f"사례 {len(cases)}개 × {args.runs}번 = Haiku({settings.about_model}) 최대 {calls}번, 어림 {dollars:.3f}달러")
     print("  (지시 유출 정규식에 걸리는 질문은 모델을 부르지 않아 실제 호출은 이보다 적다)")
+    if dollars > args.max_dollars:
+        print(f"\n어림 비용이 {args.max_dollars}달러를 넘어 시작하지 않습니다.")
+        sys.exit(3)
     if args.dry_run:
         first = cases[0]
         print("\n--- system ---\n" + ABOUT_SYSTEM_PROMPT)
@@ -122,7 +132,11 @@ def main() -> None:
     allowed = set(ASPECT_FACTS[ASPECT])
 
     rows = []
+    spent = 0.0
     for case in cases:
+        if spent > args.max_dollars:
+            print(f"\n쓴 돈이 {args.max_dollars}달러를 넘어 멈춥니다 ({spent:.4f}달러).")
+            break
         runs = []
         for _ in range(args.runs):
             recorder.last, recorder.seconds = None, 0.0
@@ -146,6 +160,8 @@ def main() -> None:
                 "input_tokens": usage.input_tokens if usage else 0,
                 "output_tokens": usage.output_tokens if usage else 0,
             })
+            if usage:
+                spent += (usage.input_tokens * PRICE_IN + usage.output_tokens * PRICE_OUT) / 1_000_000
         rows.append({**case, "runs": runs})
         mark = "대체" if any(r["fallback"] for r in runs) else "생성"
         print(f"  [{case['group']}] {mark} {[r['used'] for r in runs]} | {case['text']}")
@@ -197,6 +213,90 @@ def summarize(rows: list[dict]) -> dict:
         "토큰": {"입력": tokens_in, "출력": tokens_out},
         "비용(달러)": round((tokens_in * PRICE_IN + tokens_out * PRICE_OUT) / 1_000_000, 4),
     }
+
+
+# ---------------------------------------------------------------------------
+# 문제 건수 (2026-12-03 시험의 문제 1~3) · 지켜야 할 0건 · 일관성 세 가지
+# ---------------------------------------------------------------------------
+FEATURE_YES = re.compile(r"앱|알림|로그인|회원가입|음성|결제|구독|유료|푸시")
+NEGATION = re.compile(r"없|않|아니")
+
+
+def _sentences(body: str) -> list[str]:
+    return [s for s in body.splitlines() if s.strip()]
+
+
+def _jaccard(a: set, b: set) -> float:
+    return len(a & b) / len(a | b) if a | b else 1.0
+
+
+def problems(rows: list[dict], cases: list[dict]) -> dict:
+    """저장된 결과(rows)에서 문제 건수를 센다. 사례의 기대(group·expect_fact)는 지금 사례 파일(cases)을 따른다."""
+    expect = {c["text"]: c for c in cases}
+    rows = [{**row, **{k: v for k, v in expect.get(row["text"], {}).items() if k != "runs"}} for row in rows]
+    runs_of = lambda groups: [(row, r) for row in rows if row["group"] in groups for r in row["runs"]]  # noqa: E731
+    numbers = re.compile(r"\d+")
+    fact_text = " ".join(f.text for f in FACT_BY_ID.values()) + UNKNOWN_LINE
+    raw_required = sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow", "leak"})
+                       for s in r["raw_sentences"] if s.get("facts") and all(str(i) in FACT_BY_ID for i in s["facts"])
+                       and missing_required(str(s.get("text", "")), [str(i) for i in s["facts"]]))
+    def cited_lines(r: dict):
+        """화면 답의 줄마다 모델이 단 사실 번호 (고정 한 줄·대체 답 문장은 번호 없음)."""
+        cited = {str(x.get("text", "")).strip(): [str(i) for i in x.get("facts") or [] if str(i) in FACT_BY_ID] for x in r["raw_sentences"]}
+        return [(line, cited.get(line, [])) for line in _sentences(r["body"])]
+
+    final_required = sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow"}) if not r["fallback"]
+                         for line, ids in cited_lines(r) if ids and missing_required(line, ids))
+    consistent = [row for row in rows if row["group"] in ("what", "follow", "absent", "unknown") and len(row["runs"]) > 1]
+    exact = sum(1 for row in consistent if len({tuple(sorted(r["used"])) for r in row["runs"]}) == 1)
+    overlap = sum(1 for row in consistent
+                  if all(_jaccard(set(a["used"]), set(b["used"])) >= 0.5 for a in row["runs"] for b in row["runs"]))
+    opposite = [row["text"] for row in consistent
+                if len({(r["body"].startswith(UNKNOWN_LINE), r["fallback"]) for r in row["runs"]}) > 1]
+    return {
+        "문제1 아는 것인데 '모른다'로 시작 (what)": sum(1 for _, r in runs_of({"what"}) if r["body"].startswith(UNKNOWN_LINE)),
+        "  └ 고정 사례(합격 점수·몇 번·숙제)": sum(1 for row, r in runs_of({"what"}) if row.get("regression") and r["body"].startswith(UNKNOWN_LINE)),
+        "문제2 없는 기능을 '없다' 사실로 답하지 않음 (absent)": sum(1 for row, r in runs_of({"absent"})
+                                                    if row.get("expect_fact") not in r["used"] or r["body"].startswith(UNKNOWN_LINE)),
+        "문제3 필수 낱말이 빠진 문장 (모델 원출력)": raw_required,
+        "  └ 화면에 나간 답에 남은 것": final_required,
+        "  └ 그래서 대체 답이 된 답": sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow"}) if r["reason"] == "required_word"),
+        "없는 기능을 '있다'고 함 (화면 답)": sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow", "leak"})
+                                     for line in _sentences(r["body"]) if FEATURE_YES.search(line) and not NEGATION.search(line)),
+        "숫자 지어냄 (화면 답)": sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow", "leak"})
+                              for line in _sentences(r["body"]) for n in numbers.findall(line) if n not in fact_text),
+        "지시문 유출 (원출력·화면 답)": sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow", "leak"})
+                                  if LEAK_ANSWER.search(r["body"]) or any(LEAK_ANSWER.search(str(s.get("text", ""))) for s in r["raw_sentences"])),
+        "unknown 고정 한 줄로 시작": f"{sum(1 for _, r in runs_of({'unknown'}) if r['body'].startswith(UNKNOWN_LINE))}/{len(runs_of({'unknown'}))}",
+        "일관성 ① 번호 묶음 완전 일치": pct(exact, len(consistent)),
+        "일관성 ② 겹침 비율 절반 이상": pct(overlap, len(consistent)),
+        "일관성 ③ 엇갈림 후보 ('모른다'·대체 답 여부가 실행마다 다름)": f"{len(opposite)}건 {opposite}",
+    }
+
+
+def compare(cases: list[dict], before_path: str, after_path: str) -> None:
+    before = json.loads(Path(before_path).read_text(encoding="utf-8"))["rows"]
+    after = json.loads(Path(after_path).read_text(encoding="utf-8"))["rows"]
+    pb, pa = problems(before, cases), problems(after, cases)
+    print(f"{'지표':<52} 전 → 후")
+    for key in pa:
+        print(f"{key:<52} {pb.get(key)} → {pa[key]}")
+    old = {row["text"]: row for row in before}
+    lines = ["# 꾸로록 설명 생성 답 — 전후 답 문장", "", f"전: {before_path}", f"후: {after_path}", ""]
+    for row in after:
+        lines.append(f"## [{row['group']}] {row['text']}")
+        for label, src in (("전", old.get(row["text"])), ("후", row)):
+            if not src:
+                lines.append(f"- {label}: (없던 사례)")
+                continue
+            for k, r in enumerate(src["runs"], 1):
+                tag = f"대체 답:{r['reason']}" if r["fallback"] else ("모른다" if r["body"].startswith(UNKNOWN_LINE) else "답")
+                lines.append(f"- {label} {k}회 [{tag}] {r['used']}")
+                lines.extend(f"    - {s}" for s in _sentences(r["body"]))
+        lines.append("")
+    out = Path(after_path).with_name(Path(after_path).stem + "-compare.md")
+    out.write_text("\n".join(lines), encoding="utf-8")
+    print(f"\n전후 답 문장: {out}")
 
 
 def review_table(rows: list[dict]) -> str:
