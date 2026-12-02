@@ -55,10 +55,11 @@ const EDGE = 16; // 화면 가장자리 여백
 const MENTOR_LOADING_DELAY_MS = 1000;
 const SIDEBAR_SLIDE_MAX_MS = 400; // 사이드바가 나오는 움직임(NavBar animate-slide-left 0.25초)을 기다리는 최대 시간
 const TARGET_POLL_MS = 60; // 비출 요소가 나타났는지 다시 보는 간격
-// 단계를 넘길 때 (C안): 말풍선 글이 옛 자리에서 사라지고(TIP_OUT_MS) → 구멍·노란 테두리·말풍선 상자가 같은 박자로
-// 새 자리로 옮겨 간 뒤(GLIDE_MS, 상자 높이도 함께) → 새 글이 나타난다(TIP_IN_MS)
+// 단계를 넘길 때: 말풍선이 옛 자리에서 옛 글 그대로 사라지고(TIP_OUT_MS) → 뒤에서 구멍·노란 테두리(스포트라이트)만
+// 새 자리로 미끄러져 간 뒤(GLIDE_MS) → 말풍선이 새 자리에서 TIP_RISE_PX 아래에서 떠오르며 나타난다(TIP_IN_MS)
 const TIP_OUT_MS = 120;
 const TIP_IN_MS = 200;
+const TIP_RISE_PX = 8;
 const GLIDE_MS = 380;
 const RING_SLOTS = 3; // 노란 테두리 자리 수 (한 단계의 구멍 수보다 많게. 옮겨 가는 도중에는 두 단계 구멍 수 중 큰 쪽만큼 쓴다)
 
@@ -270,7 +271,7 @@ export default function OnboardingTour() {
   const ringRefs = useRef<(HTMLDivElement | null)[]>([]);
   const spotsRef = useRef<Spot[]>([]);
   const posRef = useRef<Pos | null>(null);
-  const fromRef = useRef<{ spots: Spot[]; pos: Pos | null; height: number } | null>(null);
+  const fromRef = useRef<{ spots: Spot[] } | null>(null);
   const reduceMotionRef = useRef(reduceMotion);
   const [gliding, setGliding] = useState(false);
   useEffect(() => {
@@ -317,13 +318,9 @@ export default function OnboardingTour() {
   const go = useCallback((next: number) => {
     if (!settledRef.current) return; // 말풍선이 사라지거나 나타나는 중이면 받지 않는다
     settledRef.current = false;
-    // 지금 구멍·말풍선 자리·높이를 적어 두고, 새 자리를 잡을 때까지 상자 높이를 그대로 둔다 (글이 바뀌어도 상자가 툭 변하지 않게)
-    const tip = tipRef.current;
-    if (tip && !reduceMotionRef.current) {
-      fromRef.current = { spots: spotsRef.current, pos: posRef.current, height: tip.offsetHeight };
-      tip.style.height = `${tip.offsetHeight}px`;
-    }
-    setReady(false); // 옛 자리에서 옛 글이 사라진다
+    // 지금 구멍 자리를 적어 둔다. 새 자리를 잡으면 스포트라이트가 여기서부터 미끄러져 간다
+    if (!reduceMotionRef.current) fromRef.current = { spots: spotsRef.current };
+    setReady(false); // 옛 자리에서 옛 글 그대로 사라진다
     setStep(next);
   }, []);
 
@@ -360,12 +357,7 @@ export default function OnboardingTour() {
     if (step === null || !tipRef.current) return;
     const s = step === WELCOME ? null : TOUR_STEPS[step];
     const next = s ? s.holes(mobile).map(measure).filter((x): x is Spot => x !== null) : [];
-    // 상자 높이를 잠가 둔 동안에도 새 글의 원래 높이로 자리를 잡는다 (잠깐 풀고 재기. 그리기 전이라 보이지 않는다)
-    const box = tipRef.current;
-    const locked = box.style.height;
-    box.style.height = "";
-    const tip = box.getBoundingClientRect();
-    box.style.height = locked;
+    const tip = tipRef.current.getBoundingClientRect();
     if (!s) {
       // 시작 화면: 메인 화면의 노란 꾸로록 위에 말풍선 (돔은 구멍으로 밝게). 돔이 없으면 가운데
       const dome = measure({ targets: [{ tour: "kkuro-dome" }], shape: "circle", pad: 0 });
@@ -559,19 +551,14 @@ export default function OnboardingTour() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [step, finish, go, prevOf]);
 
-  // 옮겨 가기 (C안): 새 자리를 잡은 순간(그리기 전) 누른 때의 자리에서 출발해, 구멍·노란 테두리·말풍선 상자를
-  // 한 프레임에서 같이 그린다 (React 를 거치지 않고 직접 그려 매 프레임 다시 그리기를 피한다). 끝나면 React 가 그린 자리와 같아진다
+  // 스포트라이트 옮기기: 새 자리를 잡은 순간(그리기 전) 누른 때의 구멍 자리에서 출발해, 구멍과 노란 테두리를
+  // 한 프레임에서 같이 그린다 (React 를 거치지 않고 직접 그린다). 말풍선은 그동안 숨어 있다가 끝나면 떠오른다
   useLayoutEffect(() => {
     const from = fromRef.current;
-    const tip = tipRef.current;
     const veil = veilRef.current;
-    if (!ready || !from || !pos || !tip || !veil) return;
+    if (!ready || !from || !veil) return;
     fromRef.current = null;
     const toSpots = spots;
-    const fromPos = from.pos ?? pos;
-    tip.style.height = "";
-    const toH = tip.offsetHeight;
-    const fromH = from.height || toH;
     const showRings = step !== WELCOME;
     const draw = (t: number) => {
       const e = easeInOut(t);
@@ -592,9 +579,6 @@ export default function OnboardingTour() {
           ring.style.borderRadius = typeof st.borderRadius === "number" ? `${st.borderRadius}px` : String(st.borderRadius);
         }
       });
-      const k = 1 - e;
-      tip.style.transform = t >= 1 ? "" : `translate(${(fromPos.left - pos.left) * k}px, ${(fromPos.top - pos.top) * k}px)`;
-      tip.style.height = t >= 1 ? "" : `${lerp(fromH, toH, e)}px`;
     };
     let raf = 0;
     const started = performance.now();
@@ -605,7 +589,7 @@ export default function OnboardingTour() {
       else setGliding(false);
     };
     draw(0);
-    setGliding(true); // 옮겨 가는 동안 새 글을 숨기고 버튼을 받지 않는다
+    setGliding(true); // 옮겨 가는 동안 말풍선을 숨기고 버튼을 받지 않는다
     raf = window.requestAnimationFrame(frame);
     return () => {
       // 도중에 화면 크기가 바뀌는 등으로 다시 잡으면 바로 끝 자리로
@@ -613,7 +597,7 @@ export default function OnboardingTour() {
       draw(1);
       setGliding(false);
     };
-  }, [ready, pos, spots, step]);
+  }, [ready, spots, step]);
 
   // 말풍선이 새 단계 글로 새 자리에 다 나타났는지 (멘토 목록을 기다리는 안내도 나타난 것으로 본다)
   const tipVisible = step !== null && shown === step && (ready || waiting) && !gliding;
@@ -627,12 +611,17 @@ export default function OnboardingTour() {
   const current = view === WELCOME ? null : TOUR_STEPS[view];
   const total = TOUR_STEPS.length;
   const last = view === total - 1;
-  // 상자는 보이는 채로 있고(시작 화면은 자리를 잡은 뒤에), 안의 글만 사라졌다 나타난다
-  const boxShown = pos !== null && !(step === WELCOME && !ready);
-  const textStyle: React.CSSProperties = {
-    opacity: tipVisible ? 1 : 0,
-    transition: reduceMotion ? undefined : `opacity ${tipVisible ? TIP_IN_MS : TIP_OUT_MS}ms ${tipVisible ? "ease-out" : "ease-in"}`,
-  };
+  // 말풍선 (A안과 같음): 자리는 안 보일 때만 바뀐다. 사라질 때는 불투명도만, 나타날 때는 불투명도 + 아래에서 떠오르기.
+  // 글이 바뀐 뒤 아직 안 보일 때 TIP_RISE_PX 아래로 내려 두면(움직임 없이) 나타나면서 제자리로 올라온다
+  const swapped = shown === step;
+  const rise = !reduceMotion && step !== WELCOME && swapped && !tipVisible;
+  const tipMotion: React.CSSProperties = reduceMotion
+    ? {}
+    : tipVisible
+      ? { transition: `opacity ${TIP_IN_MS}ms ease-out, transform ${TIP_IN_MS}ms ease-out` }
+      : swapped
+        ? {}
+        : { transition: `opacity ${TIP_OUT_MS}ms ease-in` };
   // 손가락으로 누르는 버튼은 휴대폰에서 44px (frontend/CLAUDE.md)
   const btn = "inline-flex h-11 items-center rounded-full text-sm font-bold sm:h-10";
 
@@ -676,7 +665,9 @@ export default function OnboardingTour() {
             ? {
                 left: pos.left,
                 top: pos.top,
-                opacity: boxShown ? 1 : 0,
+                opacity: tipVisible ? 1 : 0,
+                transform: rise ? `translateY(${TIP_RISE_PX}px)` : undefined,
+                ...tipMotion,
                 transformOrigin: tailX !== null ? `${tailX}px 100%` : undefined,
               }
             : { left: 0, top: 0, opacity: 0 }
@@ -690,7 +681,6 @@ export default function OnboardingTour() {
             style={{ left: tailX }}
           />
         )}
-        <div style={textStyle}>
         {current && waiting ? (
           // 멘토 목록을 기다리는 동안 (3단계라 건너뛰기 없음. 15초가 지나면 저절로 5단계로 간다)
           <div className="flex min-h-11 items-center">
@@ -775,7 +765,6 @@ export default function OnboardingTour() {
             </div>
           </>
         )}
-        </div>
       </div>
     </div>
   );
