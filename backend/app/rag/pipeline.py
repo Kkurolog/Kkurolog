@@ -518,6 +518,8 @@ class RagPipeline:
             intent = self.analyze_intent(question, previous_question)
         if intent is not None and intent.usage is not None:
             trace.usage["intent"] = intent.usage
+        if intent is not None and intent.decided_by:  # 규칙이 인사로 정했다 (예: "rule:bye") → 질문 기록의 intent_model 칸
+            trace.intent_stage = intent.decided_by
         if intent is None and self.intent_analyzer is not None and has_emotion_word(question):
             # 분석이 실패했는데 감정 낱말이 있다 → 안전한 쪽(T1: 어른 연결 권유)으로 답한다
             intent = IntentResult(intent="unclear", emotional_state="T1")

@@ -27,7 +27,7 @@ import logging
 import re
 
 from app import config
-from app.rag.intent import INTRO_MESSAGE, fast_path_intent
+from app.rag.intent import INTRO_MESSAGE, fast_path_intent, template_for
 from app.rag.models import AnswerTrace
 from app.schemas import AnswerType, AskResponse, Source
 
@@ -275,9 +275,12 @@ def answer_with_trace(
 
     # ---- 아래는 demo 답변 ----
     # 인사만 온 경우: demo 에서도 꾸로록 소개로 답한다 (LLM 없이 빠른 경로만. 자세한 건 app/rag/intent.py)
-    if fast_path_intent(question) is not None:
+    greeting = fast_path_intent(question)
+    if greeting is not None:
+        # 작별·감사·웃음·안부는 kind 별 문구, 그 밖의 인사는 꾸로록 소개 (app/rag/intent.py fixed_reply_for)
         intro = AskResponse(
-            answer=INTRO_MESSAGE, sources=[], has_enough_evidence=True, answer_type="off_topic", intent="greeting"
+            answer=template_for(greeting) or INTRO_MESSAGE,
+            sources=[], has_enough_evidence=True, answer_type="off_topic", intent="greeting",
         )
         return intro, AnswerTrace(route="demo", fixed_reply="greeting")
 

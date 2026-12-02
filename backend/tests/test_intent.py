@@ -47,7 +47,7 @@ def test_fast_path_catches_greeting_only(text):
         "안녕 나는 18살이고 창업 준비해. 창업한 선배 있어?",  # 인사 + 자기소개 + 질문 → LLM 이 판단
         "창업한 선배는 누구야?",  # '누구야'가 있어도 자기소개 요청이 아니다
         "넌 누구야?",  # 목록에 없는 말은 LLM 으로
-        "안녕히 계세요",
+        # ("안녕히 계세요"는 2026-12-02부터 규칙이 작별(bye) 인사로 잡는다 → tests/test_greeting_rules.py)
     ],
 )
 def test_fast_path_passes_everything_else_to_llm(text):
