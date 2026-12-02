@@ -50,9 +50,9 @@ def test_build_state_merges_ai_and_rules():
     assert got == [
         ("f001", "trim", 1, 3, "", "drop", "ai"),
         ("f002", "requested", 11, 12, "", "rewrite", "ai"),
-        ("f003", "pii", 12, 12, "별빛대학교", "mask", "ai"),  # keep 이라고 와도 개인정보는 가리기를 권한다
-        ("f004", "pii", 12, 12, "달빛대", "rewrite", "ai"),  # 자동으로 바꿀 수 없으니 고쳐 쓰기
-        ("f005", "pii", 12, 12, "gamja@example.com", "mask", "rule"),
+        ("f003", "pii", 12, 12, "gamja@example.com", "mask", "rule"),  # 규칙으로 찾은 것이 먼저 들어간다
+        ("f004", "pii", 12, 12, "별빛대학교", "mask", "ai"),  # keep 이라고 와도 개인정보는 가리기를 권한다
+        ("f005", "pii", 12, 12, "달빛대", "rewrite", "ai"),  # 자동으로 바꿀 수 없으니 고쳐 쓰기
     ]
     assert all(f.action is None for f in state.findings) and state.note == "끝에 잡담이 있어요"
 
@@ -135,3 +135,25 @@ def test_apply_overlap_drop_wins():
         finding(id="c", kind="pii", start=1, end=3, text="다", action="mask"),
     ])
     assert out == ["라"] and stats.dropped_lines == 2 and stats.masked == 0
+
+
+def test_masked_name_does_not_come_back_in_a_carried_label():
+    """말머리의 이름을 가렸는데 그 줄을 빼거나 고쳐 쓰면, 다음 줄로 옮긴 말머리에서도 가려져 있어야 한다."""
+    lines = ["홍길동: 저는 그 회사에 다녔는데", "사장님이 좀 이상했어요", "그래서 그만뒀어요", "", "진행: 그렇군요"]
+    name = finding(id="n", kind="pii", start=1, end=3, text="홍길동", action="mask")
+    out, _ = apply(lines, [name, finding(id="d", kind="sensitive", start=1, end=2, action="drop")], carry_labels=True)
+    assert out[0] == "○○: 그래서 그만뒀어요"
+    out, _ = apply(lines, [name, finding(id="r", kind="requested", start=1, end=2, action="rewrite", replacement="맞지 않았어요")],
+                   carry_labels=True)
+    assert out[0] == "○○: 맞지 않았어요" and not any("홍길동" in line for line in out)
+
+
+def test_rule_findings_survive_the_limit():
+    """AI 가 MAX_FINDINGS 만큼 찾아도 규칙으로 찾은 전화번호·메일은 빠지지 않는다."""
+    from app.ingest.scan import MAX_FINDINGS
+
+    lines = [f"감자: 이야기 {i}" for i in range(MAX_FINDINGS + 5)] + ["감자: 연락은 gamja@example.com"]
+    many = [{"kind": "trim", "start": i, "end": i, "suggestion": "drop"} for i in range(1, MAX_FINDINGS + 5)]
+    state = build_state(lines, ai(*many), model="fake")
+    assert len(state.findings) == MAX_FINDINGS
+    assert any(f.by == "rule" and f.text == "gamja@example.com" for f in state.findings)

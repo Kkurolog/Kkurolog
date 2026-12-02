@@ -235,11 +235,12 @@ def build_state(lines: list[str], ai: AiScan, model: str) -> ScanState:
                               pii_kind=pii_kind if kind == "pii" else None, suggestion=suggestion,
                               reason=reason.strip()[:300], by=by))
 
-    for f in ai.findings:
-        add(f.kind, f.start, f.end, f.text, f.pii_kind or "other", f.suggestion, f.reason, "ai")
+    # 규칙으로 찾은 것(전화번호·메일)을 먼저 넣는다. AI 가 많이 찾아 MAX_FINDINGS 에 닿아도 이것은 빠지지 않게
     for flag in textlib.find_pii(lines):
         kind = flag["kind"] if flag["kind"] in ("phone", "email") else "other"
         add("pii", flag["line"], flag["line"], flag["text"], kind, "mask", "규칙으로 찾음 (전화번호·메일 모양)", "rule")
+    for f in ai.findings:
+        add(f.kind, f.start, f.end, f.text, f.pii_kind or "other", f.suggestion, f.reason, "ai")
 
     picked.sort(key=lambda f: (f.start, f.end))
     findings = [f.model_copy(update={"id": f"f{i:03d}"}) for i, f in enumerate(picked, start=1)]
@@ -301,6 +302,22 @@ def apply(lines: list[str], findings: list[Finding], *, carry_labels: bool = Fal
         if f.action == "drop":
             dropped.update(range(f.start, f.end + 1))
 
+    masks: dict[int, list[tuple[str, str]]] = {}
+    for f in valid:
+        if f.action == "mask" and f.text:
+            for n in range(f.start, f.end + 1):
+                masks.setdefault(n, []).append((f.text, f.replacement.strip() or DEFAULT_MASK))
+
+    def masked_label(n: int) -> str:
+        """n번째 줄의 말머리("이름: "). 그 줄에 가리기가 있으면 말머리에도 적용한다 (옮겨 붙인 말머리로 가린 이름이 되살아나지 않게)."""
+        label = _LABEL.match(lines[n - 1]) if carry_labels else None
+        if not label:
+            return ""
+        text = label.group(0)
+        for old, new in sorted(masks.get(n, []), key=lambda p: -len(p[0])):
+            text = text.replace(old, new)
+        return text
+
     replaced: dict[int, list[str]] = {}  # 고쳐 쓴 글이 들어갈 줄 → 새 줄들
     gone: set[int] = set()  # 고쳐 쓰기로 사라지는 줄
     for f in sorted((f for f in valid if f.action == "rewrite" and f.replacement.strip()), key=lambda f: f.start):
@@ -308,19 +325,12 @@ def apply(lines: list[str], findings: list[Finding], *, carry_labels: bool = Fal
         if not span:
             continue
         new_lines = textlib.normalize(f.replacement).split("\n")
-        if carry_labels:
-            label = _LABEL.match(lines[span[0] - 1])
-            if label and not _LABEL.match(new_lines[0]):
-                new_lines[0] = label.group(0) + new_lines[0]
+        label = masked_label(span[0])
+        if label and not _LABEL.match(new_lines[0]):
+            new_lines[0] = label + new_lines[0]
         replaced[span[0]] = new_lines
         gone.update(span)
         stats.rewritten += 1
-
-    masks: dict[int, list[tuple[str, str]]] = {}
-    for f in valid:
-        if f.action == "mask" and f.text:
-            for n in range(f.start, f.end + 1):
-                masks.setdefault(n, []).append((f.text, f.replacement.strip() or DEFAULT_MASK))
 
     out: list[str] = []
     pending_label = ""  # 빠진 첫 줄의 말머리 (같은 차례의 다음 줄에 붙인다)
@@ -335,9 +345,7 @@ def apply(lines: list[str], findings: list[Finding], *, carry_labels: bool = Fal
             continue
         if n in dropped:
             stats.dropped_lines += 1
-            label = _LABEL.match(line) if carry_labels else None
-            if label:
-                pending_label = label.group(0)
+            pending_label = masked_label(n) or pending_label
             continue
         for old, new in sorted(masks.get(n, []), key=lambda p: -len(p[0])):
             count = line.count(old)
