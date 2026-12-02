@@ -50,8 +50,8 @@ export default function ImportsPage() {
     load();
   }, [load]);
 
-  // 분석 중인 파일이 있으면 몇 초마다 다시 확인
-  const analyzing = data?.items.some((i) => i.status === "analyzing");
+  // 분석 중이거나 가릴 곳을 찾는 중인 파일이 있으면 몇 초마다 다시 확인
+  const analyzing = data?.items.some((i) => i.status === "analyzing" || i.status === "scanning");
   useEffect(() => {
     if (!analyzing) return;
     const timer = window.setInterval(load, POLL_MS);
@@ -215,12 +215,12 @@ export default function ImportsPage() {
                     {item.summary ? `${item.summary.people}명 · ${item.summary.chunks}개 (${item.summary.confirmed})` : "—"}
                   </td>
                   <td className={`${td} text-right whitespace-nowrap`}>
-                    {(item.status === "review" || item.status === "published") && (
+                    {(item.status === "review" || item.status === "published" || item.status === "cleaning") && (
                       <Link
                         href={`/admin/imports/${item.id}`}
                         className="inline-flex h-8 items-center rounded-full border border-brand px-4 text-[12px] font-bold text-brand hover:bg-sky"
                       >
-                        {item.status === "review" ? "검토" : "보기"}
+                        {item.status === "review" ? "검토" : item.status === "cleaning" ? "원문 확인" : "보기"}
                       </Link>
                     )}
                     {item.status === "failed" && (
@@ -232,7 +232,7 @@ export default function ImportsPage() {
                         다시 분석
                       </button>
                     )}
-                    {item.status !== "analyzing" && (
+                    {item.status !== "analyzing" && item.status !== "scanning" && (
                       <button
                         type="button"
                         onClick={() => setToDelete(item)}

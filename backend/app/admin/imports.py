@@ -3,12 +3,16 @@
 흐름과 테이블: supabase/migrations/0004_imports.sql, 코드: app/ingest/
 
 | 주소                                  | 하는 일                                                         |
-| POST   /admin/imports                | txt 여러 개 올리기 → 파일마다 '분석 중'으로 저장, 뒤에서 AI 분석 시작        |
+| POST   /admin/imports                | txt 여러 개 올리기 → 받아쓰기 대본은 한 가지 모양으로 바꿔 저장, 뒤에서 AI 분석 시작 |
 | GET    /admin/imports                | 올린 파일 목록 (최신순, 20개씩. 원문·초안 없이)                          |
 | GET    /admin/imports/people         | '있는 인물에 연결'할 때 고르는 인물 목록 (실명 없음)                      |
 | GET    /admin/imports/{id}           | 파일 하나: 원문 + 초안                                             |
 | PUT    /admin/imports/{id}/draft     | 검토 화면에서 고친 초안 저장                                         |
 | POST   /admin/imports/{id}/analyze   | AI 분석 다시 하기 (지금 초안은 버려진다)                               |
+| GET    /admin/imports/{id}/scan      | (원문 확인) 찾은 곳 + 남은 할 일 + 처리 미리 보기                         |
+| PUT    /admin/imports/{id}/scan      | (원문 확인) 찾은 곳마다 고른 처리 저장                                 |
+| POST   /admin/imports/{id}/scan/confirm | (원문 확인) 확정: 처리한 대로 원문을 고치고 조각 나누기 시작          |
+| POST   /admin/imports/{id}/scan/rerun | (원문 확인) 다시 훑기 (고른 처리는 버려진다)                          |
 | POST   /admin/imports/{id}/publish   | 공개: 검사 → 임베딩 → sources·people·chunks 에 한 번에 넣기, 원문 지움     |
 | DELETE /admin/imports/{id}           | 파일 지우기 (공개한 데이터는 그대로)                                    |
 
@@ -28,7 +32,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 
 from app.admin.auth import require_admin
 from app.ingest import store as store_module
+from app.ingest import scan as scanlib
 from app.ingest import text as textlib
+from app.ingest import transcript
 from app.ingest.analyzer import Analyzer, AnalyzeError, ClaudeAnalyzer
 from app.ingest.draft import build_draft, build_rows, publish_problems
 from app.ingest.models import (
@@ -39,9 +45,13 @@ from app.ingest.models import (
     ImportPage,
     PersonOption,
     PublishResult,
+    ScanResult,
+    ScanUpdate,
     UploadRequest,
 )
+from app.ingest.scan import ScanError, Scanner, ScanState
 from app.ingest.store import ImportNotConfigured
+from app.ingest.transcript import PrepReport
 from app.mail.store import StoreError
 from app.rag.config import RagSettings
 
@@ -61,6 +71,22 @@ def get_analyzer() -> Analyzer:
     settings = RagSettings.from_env()
     try:
         return ClaudeAnalyzer(settings.import_model, timeout=settings.import_timeout_seconds)
+    except ImportError:
+        raise ImportNotConfigured("requirements-rag.txt 패키지(anthropic)가 설치되지 않았어요") from None
+
+
+def scan_stage_enabled() -> bool:
+    """IMPORT_SCAN_STAGE=true 면 조각을 나누기 전에 '훑기 → 원문 확인' 단계를 거친다 (기본 꺼짐).
+    켜기 전에 supabase/migrations/0008_import_scan.sql 을 실행하고, 원문 확인 화면이 있는 frontend 를 배포해야 한다."""
+    return os.getenv("IMPORT_SCAN_STAGE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def get_scanner() -> Scanner:
+    if not os.getenv("ANTHROPIC_API_KEY", "").strip():
+        raise ImportNotConfigured("빠진 환경변수: ANTHROPIC_API_KEY")
+    settings = RagSettings.from_env()
+    try:
+        return scanlib.ClaudeScanner(settings.import_model, timeout=settings.import_timeout_seconds)
     except ImportError:
         raise ImportNotConfigured("requirements-rag.txt 패키지(anthropic)가 설치되지 않았어요") from None
 
@@ -100,7 +126,10 @@ def _store_error(err: StoreError) -> HTTPException:
 
 
 def _item(row: dict) -> ImportItem:
-    return ImportItem(**{k: row.get(k) for k in ImportItem.model_fields})
+    values = {k: row.get(k) for k in ImportItem.model_fields}
+    if "people" not in (values.get("summary") or {}):
+        values["summary"] = None  # 분석 전에는 summary 칸에 정리 기록(prep)만 들어 있다 → 목록에는 내보내지 않는다
+    return ImportItem(**values)
 
 
 def _get_row(store, import_id: str) -> dict:
@@ -123,6 +152,54 @@ def _iso(value: datetime) -> str:
     return value.isoformat()
 
 
+# ---------------------------------------------------------------- 훑기 (뒤에서 실행)
+def run_scan(import_ids: list[str]) -> None:
+    """파일마다 AI 가 가리거나 빼야 할 곳을 찾는다 → scan 저장, 상태 cleaning. 조각은 아직 만들지 않는다."""
+    try:
+        store = store_module.get_store()
+        scanner = get_scanner()
+    except ImportNotConfigured as err:
+        logger.error("인터뷰 훑기를 시작하지 못함: %s", err)
+        return
+    for import_id in import_ids:
+        try:
+            row = store.get_import(import_id)
+            if not row or row.get("status") != "scanning":
+                continue
+            lines = textlib.lines_of(row.get("raw_text") or "")
+            state = scanlib.build_state(lines, scanner.scan(row["filename"], lines), scanner.model)
+            store.update_import(import_id, {"status": "cleaning", "scan": state.model_dump(mode="json"),
+                                            "error": None, "updated_at": _iso(now())})
+        except ScanError as err:
+            _mark_failed(store, import_id, str(err))
+        except StoreError as err:
+            logger.error("인터뷰 훑기 저장 실패 (%s): %s", import_id, err)
+        except Exception as err:
+            logger.error("인터뷰 훑기 실패 (%s): %s", import_id, type(err).__name__)
+            _mark_failed(store, import_id, "훑다가 문제가 생겼어요. '다시 훑기'를 눌러 주세요.")
+
+
+def _needs_scan(row: dict) -> bool:
+    """이 파일이 아직 '원문 확인'을 끝내지 않았는가 (훑기 단계가 켜져 있을 때만 뜻이 있다)."""
+    prep = _prep_of(row)
+    return scan_stage_enabled() and not row.get("draft") and (prep is None or prep.cleaned is None)
+
+
+def _scan_result(row: dict, state: ScanState) -> ScanResult:
+    lines = textlib.lines_of(row.get("raw_text") or "")
+    prep = _prep_of(row)
+    cleaned, _ = scanlib.apply(lines, state.findings, carry_labels=bool(prep and prep.format != "plain"))
+    return ScanResult(scan=state, problems=scanlib.problems(lines, state, prep.header if prep else {}),
+                      cleaned_text="\n".join(cleaned))
+
+
+def _cleaning_row(store, import_id: str) -> tuple[dict, ScanState]:
+    row = _get_row(store, import_id)
+    if row["status"] != "cleaning":
+        raise HTTPException(status_code=409, detail="원문 확인 중인 파일만 할 수 있어요.")
+    return row, ScanState.model_validate(row.get("scan") or {})
+
+
 # ---------------------------------------------------------------- 분석 (뒤에서 실행)
 def run_analysis(import_ids: list[str]) -> None:
     """파일마다 AI 분석 → 초안 저장. 한 파일이 실패해도 다음 파일은 계속한다."""
@@ -140,6 +217,8 @@ def run_analysis(import_ids: list[str]) -> None:
             lines = textlib.lines_of(row.get("raw_text") or "")
             ai = analyzer.analyze(row["filename"], lines)
             draft = build_draft(lines, ai, filename=row["filename"], id_suffix=import_id[len("imp-"):], model=analyzer.model)
+            draft.prep = _prep_of(row)
+            _apply_header(draft)
             store.update_import(import_id, {
                 "status": "review", "draft": draft.model_dump(mode="json"), "summary": draft.summary(),
                 "error": None, "analyzed_at": _iso(now()), "updated_at": _iso(now()),
@@ -151,6 +230,32 @@ def run_analysis(import_ids: list[str]) -> None:
         except Exception as err:  # 예상 못 한 오류도 '분석 중'에 멈춰 있지 않게
             logger.error("인터뷰 분석 실패 (%s): %s", import_id, type(err).__name__)
             _mark_failed(store, import_id, "분석하다 문제가 생겼어요. '다시 분석'을 눌러 주세요.")
+
+
+def _prep_of(row: dict) -> PrepReport | None:
+    """올릴 때 남긴 정리 기록. 분석 전에는 summary.prep 에, 분석 뒤에는 draft.prep 에 있다."""
+    for holder in (row.get("draft"), row.get("summary")):
+        prep = (holder or {}).get("prep")
+        if prep:
+            try:
+                return PrepReport.model_validate(prep)
+            except ValueError:
+                return None
+    return None
+
+
+def _apply_header(draft: ImportDraft) -> None:
+    """머리말(사람이 적은 값)에 날짜·공개 등급이 있으면 AI 추측 대신 그 값을 쓴다. 틀린 값이면 건드리지 않는다."""
+    header = draft.prep.header if draft.prep else {}
+    date = header.get("date", "").replace(".", "-").replace("/", "-").strip()
+    if date:
+        try:
+            draft.source.published_at = datetime.strptime(date, "%Y-%m-%d").strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    level = header.get("visibility", "").strip().upper()[:2]
+    if level in ("L1", "L2", "L3"):
+        draft.source.visibility = level  # type: ignore[assignment]
 
 
 def _mark_failed(store, import_id: str, message: str) -> None:
@@ -172,15 +277,20 @@ def upload(body: UploadRequest, background: BackgroundTasks) -> list[ImportItem]
     today = now().astimezone(KST).strftime("%Y%m%d")
     rows = []
     for f in body.files:
-        raw = textlib.normalize(f.text)
-        if not raw.strip():
+        if not textlib.normalize(f.text).strip():
             raise HTTPException(status_code=422, detail=f"{f.filename}: 내용이 비어 있어요.")
-        rows.append({"id": _new_id(today), "filename": f.filename.strip()[:200], "status": "analyzing", "raw_text": raw})
+        # 받아쓰기 대본이면 한 가지 모양으로 바꾼다 (맞장구 빼기·받아쓰기 교정 포함). 줄 번호는 바꾼 뒤 글 기준
+        std = transcript.standardize(f.text)
+        if not std.text.strip():
+            raise HTTPException(status_code=422, detail=f"{f.filename}: 맞장구 말고는 내용이 없어요.")
+        rows.append({"id": _new_id(today), "filename": f.filename.strip()[:200],
+                     "status": "scanning" if scan_stage_enabled() else "analyzing", "raw_text": std.text,
+                     "summary": {"prep": std.report.model_dump(mode="json")}})
     try:
         saved = store.insert_imports(rows)
     except StoreError as err:
         raise _store_error(err) from None
-    background.add_task(run_analysis, [r["id"] for r in rows])
+    background.add_task(run_scan if scan_stage_enabled() else run_analysis, [r["id"] for r in rows])
     return [_item(r) for r in saved]
 
 
@@ -209,7 +319,88 @@ def people() -> list[PersonOption]:
 def detail(import_id: str) -> ImportDetail:
     row = _get_row(_store(), import_id)
     draft = ImportDraft.model_validate(row["draft"]) if row.get("draft") else None
-    return ImportDetail(item=_item(row), raw_text=row.get("raw_text") or "", draft=draft)
+    scan = ScanState.model_validate(row["scan"]) if row["status"] == "cleaning" and row.get("scan") else None
+    return ImportDetail(item=_item(row), raw_text=row.get("raw_text") or "", draft=draft, scan=scan)
+
+
+# ---------------------------------------------------------------- 원문 확인 (훑기 단계)
+@router.get("/{import_id}/scan", response_model=ScanResult)
+def get_scan(import_id: str) -> ScanResult:
+    row, state = _cleaning_row(_store(), import_id)
+    return _scan_result(row, state)
+
+
+@router.put("/{import_id}/scan", response_model=ScanResult)
+def save_scan(import_id: str, body: ScanUpdate) -> ScanResult:
+    """찾은 곳 전체를 받는다 (사람이 더하거나 뺀 것 포함). 줄 번호·이름표가 이상하면 저장하지 않는다."""
+    store = _store()
+    row, state = _cleaning_row(store, import_id)
+    total = len(textlib.lines_of(row.get("raw_text") or ""))
+    ids = [f.id for f in body.findings]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=422, detail="찾은 곳 이름표가 겹쳐요. 새로고침한 뒤 다시 해 주세요.")
+    if any(not (1 <= f.start <= f.end <= total) for f in body.findings):
+        raise HTTPException(status_code=422, detail="줄 번호가 원문 범위를 벗어난 곳이 있어요.")
+    state = state.model_copy(update={"findings": sorted(body.findings, key=lambda f: (f.start, f.end)),
+                                     "header_ack": body.header_ack})
+    try:
+        store.update_import(import_id, {"scan": state.model_dump(mode="json"), "updated_at": _iso(now())})
+    except StoreError as err:
+        raise _store_error(err) from None
+    return _scan_result(row, state)
+
+
+@router.post("/{import_id}/scan/confirm", response_model=ImportItem)
+def confirm_scan(import_id: str, background: BackgroundTasks) -> ImportItem:
+    """확정: 고른 처리를 원문에 적용해 저장하고(되돌릴 수 없다), 그 글로 조각 나누기를 시작한다."""
+    store = _store()
+    row, state = _cleaning_row(store, import_id)
+    result = _scan_result(row, state)
+    if result.problems:
+        more = f" (남은 할 일 {len(result.problems)}개)" if len(result.problems) > 1 else ""
+        raise HTTPException(status_code=422, detail=result.problems[0] + more)
+    try:
+        get_analyzer()
+    except ImportNotConfigured as err:
+        raise _not_configured(err) from None
+    lines = textlib.lines_of(row.get("raw_text") or "")
+    prep = _prep_of(row) or PrepReport()
+    _, prep.cleaned = scanlib.apply(lines, state.findings, carry_labels=prep.format != "plain")
+    try:
+        # 찾은 곳 목록(scan)에는 가린 글자가 들어 있으니 확정하면 지운다. 남기는 것은 개수(prep.cleaned)뿐이다
+        saved = store.update_import(import_id, {
+            "status": "analyzing", "raw_text": result.cleaned_text, "scan": None,
+            "summary": {"prep": prep.model_dump(mode="json")}, "error": None, "updated_at": _iso(now())})
+    except StoreError as err:
+        raise _store_error(err) from None
+    background.add_task(run_analysis, [import_id])
+    return _item(saved or {**row, "status": "analyzing"})
+
+
+@router.post("/{import_id}/scan/rerun", response_model=ImportItem)
+def rerun_scan(import_id: str, background: BackgroundTasks) -> ImportItem:
+    """다시 훑기. 원문 확인 중이거나, 원문 확인을 끝내기 전에 실패한 파일만. 고른 처리는 버려진다."""
+    store = _store()
+    row = _get_row(store, import_id)
+    if not (row["status"] == "cleaning" or (row["status"] == "failed" and _needs_scan(row))):
+        raise HTTPException(status_code=409, detail="원문 확인 전인 파일만 다시 훑을 수 있어요.")
+    return _start_scan(store, row, background)
+
+
+def _start_scan(store, row: dict, background: BackgroundTasks) -> ImportItem:
+    try:
+        get_scanner()
+    except ImportNotConfigured as err:
+        raise _not_configured(err) from None
+    prep = _prep_of(row)
+    try:
+        saved = store.update_import(row["id"], {
+            "status": "scanning", "scan": None, "draft": None, "error": None,
+            "summary": {"prep": prep.model_dump(mode="json")} if prep else None, "updated_at": _iso(now())})
+    except StoreError as err:
+        raise _store_error(err) from None
+    background.add_task(run_scan, [row["id"]])
+    return _item(saved or {**row, "status": "scanning"})
 
 
 @router.put("/{import_id}/draft", response_model=ImportDetail)
@@ -224,6 +415,7 @@ def save_draft(import_id: str, body: ImportDraft) -> ImportDetail:
         raise HTTPException(status_code=422, detail="사람이나 조각 이름표가 겹쳐요. 새로고침한 뒤 다시 고쳐 주세요.")
     if any(c.speaker not in refs for c in body.chunks):
         raise HTTPException(status_code=422, detail="말한 사람이 없는 조각이 있어요.")
+    body.prep = _prep_of(row)  # 정리 기록은 서버 것만 믿는다 (화면에서 바꿀 수 없다)
     try:
         saved = store.update_import(import_id, {
             "draft": body.model_dump(mode="json"), "summary": body.summary(), "updated_at": _iso(now())})
@@ -239,17 +431,23 @@ def reanalyze(import_id: str, background: BackgroundTasks) -> ImportItem:
     status = row["status"]
     if status == "published":
         raise HTTPException(status_code=409, detail="이미 공개한 파일이에요.")
-    if status == "analyzing":
+    if status == "cleaning":
+        raise HTTPException(status_code=409, detail="원문 확인을 먼저 끝내 주세요.")
+    if status in ("analyzing", "scanning"):
         started = datetime.fromisoformat(str(row["updated_at"]).replace("Z", "+00:00"))
         if now() - started < STALE_ANALYSIS:
             raise HTTPException(status_code=409, detail="아직 분석 중이에요. 잠시 기다려 주세요.")
+    if status == "scanning" or (status == "failed" and _needs_scan(row)):
+        return _start_scan(store, row, background)  # 원문 확인을 끝내기 전이면 훑기부터 다시
     try:
         get_analyzer()
     except ImportNotConfigured as err:
         raise _not_configured(err) from None
     try:
-        saved = store.update_import(import_id, {"status": "analyzing", "draft": None, "summary": None, "error": None,
-                                                "updated_at": _iso(now())})
+        prep = _prep_of(row)  # 다시 분석해도 올릴 때의 정리 기록은 남긴다
+        saved = store.update_import(import_id, {
+            "status": "analyzing", "draft": None, "summary": {"prep": prep.model_dump(mode="json")} if prep else None,
+            "error": None, "updated_at": _iso(now())})
     except StoreError as err:
         raise _store_error(err) from None
     background.add_task(run_analysis, [import_id])

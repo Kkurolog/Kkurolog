@@ -63,7 +63,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from dotenv import load_dotenv  # noqa: E402
 
 from app.rag.config import RagSettings  # noqa: E402
-from app.rag.intent import IntentResult, fixed_reply_for  # noqa: E402
+from app.rag.intent import IntentResult, apply_conditions, fixed_reply_for  # noqa: E402
 from app.rag.pipeline import RagPipeline, pick_posts  # noqa: E402
 from app.services.answer import looks_like_crisis  # noqa: E402
 
@@ -143,6 +143,21 @@ class CachingIntentAnalyzer:
         return IntentResult.model_validate(self.cache.data[key])
 
 
+class RecordingGenerator:
+    """답변 모델에게 실제로 넘어간 글(docs)을 기억해 둔다. 판정 근거와 '전달된 글' 지표를 서비스와 똑같이 맞추려고 쓴다."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+        self.last_docs: list | None = None
+
+    def generate(self, question, docs, **kwargs):
+        self.last_docs = list(docs)
+        return self.inner.generate(question, docs, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
 # ---------------------------------------------------------------------------
 # 준비
 # ---------------------------------------------------------------------------
@@ -207,6 +222,12 @@ def retrieve_one(pipeline: RagPipeline, q: dict) -> dict:
     if looks_like_crisis(text):
         return {"route": "crisis", "posts": []}
     intent = pipeline.analyze_intent(text)
+    if intent is not None:
+        # 서비스(pipeline._answer)와 같은 순서: 부정 표현("대학 못 간")·동음이의어("자기개발")를 규칙으로 한 번 더 본다.
+        # ⚠️ 이걸 빼면 실제로 전달되는 글과 다른 글을 재게 된다 (2026-12-02, #66 뒤 첫 실행에서 실제로 그랬다)
+        apply_conditions(intent, text)
+    if intent is not None and intent.intent == "mentor_request":
+        return {"route": "mentor", "posts": [], "intent": intent.model_dump()}
     if intent is not None and fixed_reply_for(intent) is not None:
         return {"route": f"fixed:{intent.intent}", "posts": [], "intent": intent.model_dump()}
     found = pipeline.retrieve(text, intent)
@@ -600,6 +621,9 @@ class Judge:
         return result
 
 
+MIN_RELEVANCE_REASON = 5  # 관련성 이유가 이보다 짧으면 (예: "x") 판정이 망가진 것으로 본다
+
+
 def judge_row(judge: Judge, question: str, evidence: str, units: list[dict]) -> dict | None:
     """판정 결과를 결과 파일에 남길 모양으로 정리한다. 판정이 빠뜨린 문장은 '판정 안 됨'으로 세고 통과로 치지 않는다."""
     verdict = judge.judge(question, evidence, units)
@@ -614,6 +638,12 @@ def judge_row(judge: Judge, question: str, evidence: str, units: list[dict]) -> 
         if kind in ("unsupported", "unjudged"):
             unsupported.append({"kind": unit["kind"], "where": unit["where"], "text": unit["text"],
                                 "note": (got or {}).get("note", "") if kind == "unsupported" else "판정이 빠뜨린 문장"})
+    relevance, reason = verdict.get("relevance"), (verdict.get("relevance_reason") or "").strip()
+    if relevance not in (0, 1, 2) or len(reason) < MIN_RELEVANCE_REASON:
+        # 이유 없이 매긴 점수는 믿지 않는다 (2026-12-02: 문장 판정은 멀쩡한데 관련성만 0점·이유 "x"로 온 적이 있다).
+        # 관련성 평균에서 빼고(None), 문장 판정은 그대로 쓴다
+        print(f"   ⚠️ 관련성 판정이 이상해서 뺐어요 (점수 {relevance}, 이유 {reason!r})")
+        relevance = None
     return {
         "model": verdict.get("model"),
         "version": JUDGE_VERSION,
@@ -621,8 +651,8 @@ def judge_row(judge: Judge, question: str, evidence: str, units: list[dict]) -> 
         **counts,
         "faithful": counts["unsupported"] == 0 and counts["unjudged"] == 0,
         "unsupported_sentences": unsupported,
-        "relevance": verdict.get("relevance"),
-        "relevance_reason": verdict.get("relevance_reason", ""),
+        "relevance": relevance,
+        "relevance_reason": reason,
     }
 
 
@@ -711,16 +741,28 @@ def run_full(args, settings: RagSettings) -> None:
     if args.judge and judge_model == settings.claude_model:
         print(f"⚠️ 판정 모델이 답변 모델과 같아요 ({judge_model}). 제 답을 제가 채점하면 점수가 후해질 수 있어요.")
     pipeline = build(settings, args.local, with_intent=not args.no_intent, with_generator=True)
+    recorder = RecordingGenerator(pipeline.generator)
+    pipeline.generator = recorder
     judge = Judge(judge_model) if args.judge else None
-    rows, retrieval_rows = [], {}
+    rows, retrieval_rows, mismatched = [], {}, []
     for q in questions:
         text = q["question"]
         # 검색 지표는 '검색만' 모드와 같은 코드로 낸다. 여기서 의도 분석·임베딩 캐시가 채워져서 아래 answer() 는 그것을 다시 쓴다
         retrieval = retrieve_one(pipeline, q)
         retrieval_rows[q["id"]] = retrieval
+        recorder.last_docs = None
         started = time.time()
         result = pipeline.answer(text)
         seconds = round(time.time() - started, 1)
+        actual_docs = recorder.last_docs  # 답변 모델에게 실제로 넘어간 글 (답변 모델을 안 불렀으면 None)
+        if actual_docs is not None:
+            actual = [d.source_id for d in actual_docs]
+            if set(actual) != set(retrieval["posts"]):
+                # '검색만' 재현이 서비스와 어긋났다 → 검색 지표는 실제로 넘어간 글로 바꿔 세고, 끝에 경고한다
+                mismatched.append(q["id"])
+                print(f"⚠️ [{q['id']}] 평가 도구가 다시 찾은 글 {retrieval['posts']} ≠ 실제로 넘어간 글 {actual}")
+                retrieval = {k: v for k, v in retrieval.items() if k != "tag_match"} | {"posts": actual}
+                retrieval_rows[q["id"]] = retrieval
         ok = result.answer_type == q["expected_type"]
         trace = result.trace
         usage = trace.usage.get("answer") if trace else None
@@ -740,11 +782,9 @@ def run_full(args, settings: RagSettings) -> None:
             "judge": None,
             "answer": result.answer,
         }
-        if judge and result.answer_type == "answer" and result.structured:
-            # 답변 모델이 본 것과 같은 근거를 다시 만든다 (검색·의도 분석은 캐시, 앞뒤 조각은 DB 에서 다시 읽는다)
-            intent = pipeline.analyze_intent(text)
-            docs = pipeline.build_context(pipeline.retrieve(text, intent))
-            row["judge"] = judge_row(judge, text, judge_evidence(docs, result.structured), answer_units(result.structured))
+        if judge and result.answer_type == "answer" and result.structured and actual_docs is not None:
+            # 답변 모델에게 실제로 넘어간 글·조각을 그대로 판정 근거로 쓴다 (다시 찾아서 만들면 서비스와 어긋날 수 있다)
+            row["judge"] = judge_row(judge, text, judge_evidence(actual_docs, result.structured), answer_units(result.structured))
         rows.append(row)
         bits = [f"[{q['id']}] {result.answer_type} {'✓' if ok else '✗ (기대 ' + q['expected_type'] + ')'}", f"{seconds}s",
                 f"카드 {row['cards']}", f"글 {row['posts']}"]
@@ -769,11 +809,15 @@ def run_full(args, settings: RagSettings) -> None:
             judge.cache.save()
     intent_tokens = pipeline.intent_analyzer.tokens if pipeline.intent_analyzer else None
     summary = summarize_full(questions, rows, retrieval_rows, settings, judge, intent_tokens)
+    summary["retrieval_mismatch"] = mismatched
     payload = {"settings": dataclasses.asdict(settings), "question_files": [Path(p).name for p in args.questions],
                "summary": summary, "rows": rows}
     path = save("full", payload)
     print("\n===== 요약 =====")
     print_full_summary(summary)
+    if mismatched:
+        print(f"⚠️ 평가 도구의 검색 재현이 서비스와 달랐던 질문 {len(mismatched)}개: {mismatched}. "
+              "지표는 실제로 넘어간 글로 셌지만, '검색만' 모드 숫자는 믿기 어려워요 (retrieve_one 을 pipeline._answer 와 맞추세요).")
     print(f"새로 부른 유료 호출: 답변 모델 {sum(1 for r in rows if r['tokens']['model'])}건, 판정 {judge.cache.new if judge else 0}건, "
           f"의도 분석 {pipeline.intent_analyzer.cache.new if pipeline.intent_analyzer else 0}건, 임베딩 {pipeline.embedder.cache.new}건")
     print(f"답변 전체 저장: {path}  (원문을 풀어 쓴 글이 들어 있으니 밖에 올리지 않는다)")

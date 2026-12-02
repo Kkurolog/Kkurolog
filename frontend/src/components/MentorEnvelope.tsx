@@ -1,6 +1,6 @@
 // 멘토 봉투 하나. 멘토 찾아보기 화면에서 멘토 1명을 편지봉투로 보여준다. (Figma '멘토리스트 – 개발 전달 (A안 확정)')
 // - 처음에는 편지지 위쪽의 이름 + 태그 2개만 보인다.
-// - 마우스를 올리면(또는 Tab 으로 고르면) 봉투가 살짝 기울고 편지지가 80px 올라오면서
+// - 마우스를 올리면(또는 Tab 으로 고르면) 봉투가 살짝 기울고 편지지가 84px 올라오면서 (버튼이 봉투 앞면 선에 닿지 않게 약 4px 여유)
 //   경력 → 졸업 연도 → '메일 보내기' 버튼이 나타난다.
 // 봉투 색(파랑·노랑)은 globals.css 의 .envelope-grid 가 순서에 따라 정해 준다 (--env-front / --env-flap / --env-back).
 // 연락이 불가능한 멘토(available=false)는 버튼이 흐리게 보이고 누를 수 없다.
@@ -50,7 +50,7 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
 
         {/* 편지지 */}
         <div
-          className={`absolute top-[82px] left-[18px] h-[180px] w-[214px] rounded-lg border-2 border-navy bg-surface px-[14px] py-3 shadow-[0_3px_0_rgba(19,35,91,0.15)] ${MOVE} group-focus-within:-translate-y-20 group-hover:-translate-y-20`}
+          className={`absolute top-[82px] left-[18px] h-[180px] w-[214px] rounded-lg border-2 border-navy bg-surface px-[14px] py-3 shadow-[0_3px_0_rgba(19,35,91,0.15)] ${MOVE} group-focus-within:-translate-y-[84px] group-hover:-translate-y-[84px]`}
         >
           {/* 이름(왼쪽) + 태그 2개(오른쪽). 글자 기준선을 맞춘다 */}
           <div className="flex items-baseline justify-between gap-2">
@@ -87,9 +87,9 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
               aria-label={mentor.available ? `${mentor.name}에게 메일 보내기` : `${mentor.name}은(는) 지금 연락을 받지 않아요`}
               title={mentor.available ? undefined : "지금은 연락을 받지 않아요"}
               // before: 버튼은 작지만(높이 21px) 손가락으로 누르기 쉽게 누르는 자리만 넓힌다
-              className="relative mt-2.5 inline-flex cursor-pointer items-center gap-[5px] rounded-lg bg-mail px-[11px] py-1 text-[11px] leading-[13px] font-black text-white transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:bg-mail-dark disabled:pointer-events-none disabled:opacity-40"
+              className="relative mt-2.5 inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] bg-mail px-3.5 py-1.5 text-[13px] leading-4 font-black text-white transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:bg-mail-dark disabled:pointer-events-none disabled:opacity-40"
             >
-              <svg viewBox="0 0 12 12" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.3} aria-hidden="true" className="shrink-0">
+              <svg viewBox="0 0 12 12" width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.3} aria-hidden="true" className="shrink-0">
                 <path d="M2.5 2.5H9.5C10.0523 2.5 10.5 2.94772 10.5 3.5V8.5C10.5 9.05228 10.0523 9.5 9.5 9.5H2.5C1.94772 9.5 1.5 9.05228 1.5 8.5V3.5C1.5 2.94772 1.94772 2.5 2.5 2.5Z" />
                 <path d="M1.5 3.5L6 6.5L10.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>

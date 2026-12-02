@@ -6,6 +6,7 @@
   people : 원문에서 말한 사람 (졸업생 / 인터뷰어 / 그 밖의 사람). 졸업생만 조각을 가진다
   chunks : 조각 (질문 + 답변 원문 + 주제 태그)
   pii    : 개인정보로 보이는 부분 (AI + 규칙). 관리자가 확인했다고 눌러야(pii_checked) 공개할 수 있다
+  prep   : 올릴 때 자동으로 한 정리 기록 (형식, 뺀 맞장구 수, 받아쓰기 교정). 서버가 채우고 화면은 보기만 한다
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.ingest.tags import FIELD_TAGS, PATH_TAGS, TOPIC_TAGS
+from app.ingest.scan import Finding, ScanState
+from app.ingest.transcript import PrepReport
 
 PERSON_ID_PATTERN = r"^p-[a-z0-9][a-z0-9-]{0,60}$"
 IMPORT_ID_PATTERN = r"^imp-\d{8}-[0-9a-f]{6}$"
@@ -25,7 +28,9 @@ MAX_FILES = 20  # 한 번에 올릴 수 있는 파일 수
 MAX_FILE_CHARS = 100_000  # 파일 하나의 최대 글자 수 (AI 가 한 번에 읽을 수 있게)
 
 Role = Literal["alumni", "interviewer", "other"]
-Status = Literal["analyzing", "review", "published", "failed"]
+# scanning(AI 가 가릴 곳을 찾는 중) → cleaning(사람이 원문 확인 중) → analyzing(조각 나누는 중) → review → published
+# scanning·cleaning 은 IMPORT_SCAN_STAGE=true 일 때만 거친다 (app/ingest/scan.py)
+Status = Literal["scanning", "cleaning", "analyzing", "review", "published", "failed"]
 
 
 def _known(values: list[str], allowed: dict[str, str]) -> list[str]:
@@ -129,6 +134,7 @@ class ImportDraft(BaseModel):
     pii_checked: bool = False  # 관리자가 개인정보 의심 부분을 모두 확인했다
     model: str = ""  # 초안을 만든 AI 모델
     note: str | None = None  # AI 가 남긴 메모 (예: "앞쪽 편집자 소개는 조각에서 뺐어요")
+    prep: PrepReport | None = None  # 올릴 때 자동으로 한 정리 기록 (app/ingest/transcript.py). 화면에서 고칠 수 없다
 
     def alumni_refs(self) -> set[str]:
         return {p.ref for p in self.people if p.role == "alumni"}
@@ -181,6 +187,20 @@ class ImportDetail(BaseModel):
     item: ImportItem
     raw_text: str  # 공개한 뒤에는 "" (원문을 지운다)
     draft: ImportDraft | None
+    scan: ScanState | None = None  # cleaning 상태일 때만: 찾은 곳과 사람이 고른 처리
+
+
+class ScanUpdate(BaseModel):
+    """원문 확인 화면에서 저장하는 값 (찾은 곳 전체를 통째로 보낸다. 사람이 더한 곳 포함)."""
+
+    findings: list[Finding] = Field(default_factory=list, max_length=300)
+    header_ack: bool = False
+
+
+class ScanResult(BaseModel):
+    scan: ScanState
+    problems: list[str]  # 확정하기 전에 남은 할 일 (비어 있어야 확정할 수 있다)
+    cleaned_text: str  # 지금까지 고른 처리를 적용하면 원문이 어떻게 되는지 (미리 보기)
 
 
 class PersonOption(BaseModel):
