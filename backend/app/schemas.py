@@ -118,9 +118,10 @@ Intent = Literal["greeting", "about_service", "career_question", "mentor_request
 #   what: 뭘 할 수 있어 / why: 왜 만들었어 / who: 누가·어디서 만들었어
 #   who_team: [추가] 만든 학생들이 어떤 학생들인지 / who_detail: [추가] 팀원 개인에 대한 더 깊은 질문 (알려 주지 않음)
 #   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼 / privacy_who: 내 질문 누가 봐
+#   contact: [추가] 선배에게 보낸 메일이 어떻게 전해지는지 (바로 가는지, 답장은 어디로 오는지)
 AboutAspect = Literal[
     "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
-    "trust", "privacy", "privacy_who",
+    "trust", "privacy", "privacy_who", "contact",
 ]
 
 

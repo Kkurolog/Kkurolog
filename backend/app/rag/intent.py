@@ -47,7 +47,7 @@ OosKind = Literal["theory", "social", "realtime", "task", "other"]
 #   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼 / privacy_who: 내 질문 누가 봐
 AboutAspect = Literal[
     "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
-    "trust", "privacy", "privacy_who",
+    "trust", "privacy", "privacy_who", "contact",
 ]
 
 
@@ -225,6 +225,7 @@ Q_STAGE = "꾸로록은 다 완성된 거야?"
 Q_WHO = "꾸로록은 누가 만들었어?"
 Q_WHO_TEAM = "어떤 학생들이 만들었어?"
 Q_PRIVACY = "내 질문은 저장돼?"
+Q_MENTOR = "멘토 추천해줘"  # 누르면 멘토 카드가 나온다 (mentor_request)
 
 
 class AboutEntry(BaseModel):
@@ -417,6 +418,24 @@ ABOUT: dict[str, AboutEntry] = {
             ]
         ),
         follow_ups=[Q_PRIVACY, Q_TEAM],
+    ),
+    # [추가] 멘토(선배)에게 메일을 보내면 어떻게 전해지는지. 근거: app/mail/contact_flow.py 1-12(보내면 바로 선배에게 메일, 학생 사본),
+    #   app/mail/templates.py(선배에게는 학생 이름·제목·내용만, 학생 메일 주소 없음), app/mail/inbound.py 1-20(답장 왕복, 관리자는 첫 왕복만),
+    #   schemas.py Mentor(선배 메일 주소를 내보내지 않음). 사실표 F41·F49·F50 (docs/proposals/about-facts-draft.md)
+    # ⚠️ 운영에서 메일이 실제로 나가는지(MAIL_ENABLED)는 코드로 알 수 없다. 메일 기능을 끄면 이 문구도 고친다
+    "contact": AboutEntry(
+        body="\n\n".join(
+            [
+                "네, 멘토 찾아보기에서 메일을 쓰고 보내기를 누르면 꾸로록이 그 선배에게 바로 메일로 전해 줘요.\n"
+                "선배에게는 내가 적은 이름·제목·내용이 가요. 선배의 메일 주소는 나에게 보이지 않고, 내 메일 주소도 선배에게 보이지 않아요.",
+                "보낸 내용의 사본은 메일 창에 적은 내 메일로 와요.\n"
+                "선배가 답장하면 그 메일로 오고, 그 메일에 다시 답장하면 선배에게 이어서 전해져요.",
+                "알아 둘 점이 있어요.\n"
+                "보낸 이름·메일·내용은 전달하려고 기록되고, 처음 보낸 문의와 선배의 첫 답장은 운영팀이 볼 수 있어요.\n"
+                "답장이 언제 올지는 선배마다 달라요.",
+            ]
+        ),
+        follow_ups=[Q_MENTOR, Q_PRIVACY],
     ),
 }
 
@@ -753,6 +772,8 @@ intent 판정 기준
   예: "프로필 추천해줘", "멘토 추천해줘", "멘토 소개해줘", "창업 멘토 추천해줘", "개발 쪽 멘토 프로필 보여줘",
       "나한테 맞는 멘토 찾아줘", "연락할 수 있는 선배 알려줘", "이 선배한테 연락하고 싶어", "멘토 리스트 보여줘",
       "여기서 멘토는 어떻게 찾아?", "그 선배 프로필 보여줘"
+  선배에게 보낸 메일이 어떻게 전해지는지 묻는 말은 mentor_request 가 아니라 about_service (about_aspect contact) 다.
+  예: "멘토리스트에서 메일 작성하면 선배한테 바로 가는거야?", "선배한테 보낸 메일 답장은 어디로 와?"
   "멘토", "프로필", "연락", "소개" 가운데 하나가 사람을 찾는 뜻으로 쓰였으면 이쪽이다.
   다음은 mentor_request 가 아니라 career_question 이다.
   - 선배의 경험·이야기를 묻는다. 예: "창업한 선배 있어?", "선배 이야기 들려줘"
@@ -842,6 +863,10 @@ about_aspect
   - "privacy": 질문·대화가 저장되는지, 기록이 남는지, 어디에 쓰이는지. 예: "내 질문 저장돼", "기록 남아", "내가 쓴 거 어디에 쓰여"
   - "privacy_who": 질문을 누가 보는지, 누가 볼 수 있는지. 예: "내 질문 누가 봐", "선생님이 봐", "코치님도 볼 수 있어?"
     ("저장되는지"를 물으면 privacy, "누가 보는지"를 물으면 privacy_who)
+  - "contact": 멘토(선배)에게 메일을 보내면 어떻게 되는지. 바로 가는지, 답장은 어디로 오는지, 내 메일 주소가 보이는지.
+    예: "멘토리스트에서 메일 작성하면 선배한테 바로 가는거야?", "선배한테 메일 보내면 답장은 어디로 와?",
+        "내 메일 주소 선배가 봐?", "멘토한테 보낸 메일은 어떻게 전달돼?"
+    (연락할 선배를 찾는 말은 mentor_request, 보낸 메일이 어떻게 전해지는지 묻는 말은 contact)
 - 애매하면 "what".
 
 emotional_state (다른 기준보다 먼저 본다. <message> 만 보고 정한다)

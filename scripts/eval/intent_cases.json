@@ -210,5 +210,8 @@
   {"text": "팀장 누구야?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
   {"text": "몇 학년이야?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
   {"text": "꾸로록 몇 명이 만들었어?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
-  {"text": "만든 사람 인스타 있어?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"}
+  {"text": "만든 사람 인스타 있어?", "intent": ["about_service"], "aspect": ["who_detail"], "note": "만든 팀 측면 경계 (2026-12-02)"},
+  {"text": "멘토리스트에서 메일 작성하면 선배한테 바로 가는거야?", "intent": ["about_service"], "aspect": ["contact"]},
+  {"text": "선배한테 메일 보내면 답장은 어디로 와?", "intent": ["about_service"], "aspect": ["contact"]},
+  {"text": "내 메일 주소 선배가 볼 수 있어?", "intent": ["about_service"], "aspect": ["contact", "privacy_who", "privacy"]}
 ]
