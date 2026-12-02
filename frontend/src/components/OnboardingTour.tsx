@@ -64,6 +64,12 @@ const GLIDE_MS = 380;
 // 스포트라이트를 미끄러뜨리지 않는 넘김(단계 표의 glide: false)에서는 새 자리에 스포트라이트가 생긴 뒤
 // 이만큼 더 기다렸다가 말풍선이 떠오른다 (비춘 곳을 먼저 보게)
 const NO_GLIDE_HOLD_MS = 240;
+// 화면이 바뀌는 넘김(사이드바를 열고 닫거나 다른 화면으로 감): 말풍선이 사라지는 동안 막을 잠깐 더 어둡게 하고(장막),
+// 말풍선이 다 사라진 뒤(SCREEN_DIM_MS) 장막 뒤에서 화면을 바꾼다. 새 자리를 잡으면 장막이 걷히며 스포트라이트가 보인다.
+// 예전에는 말풍선이 떠 있는 채로 사이드바가 툭 사라지고 화면이 밀리고 바뀌어 어색했다
+const SCREEN_DIM_MS = 150; // 장막이 내려오는 시간 = 화면을 바꾸기 전에 기다리는 시간 (말풍선 사라짐 TIP_OUT_MS 보다 길게)
+const SCREEN_LIFT_MS = 200; // 장막이 걷히는 시간
+const SCREEN_DIM_OPACITY = 0.43; // 기본 막(38%) 위에 더하는 장막. 합치면 약 65% 어둡다
 const RING_SLOTS = 3; // 노란 테두리 자리 수 (한 단계의 구멍 수보다 많게. 옮겨 가는 도중에는 두 단계 구멍 수 중 큰 쪽만큼 쓴다)
 
 // 사이드바가 미끄러져 나오는 움직임이 끝난 순간 done 을 부른다 (움직임이 없으면 바로, 늦어도 SIDEBAR_SLIDE_MAX_MS).
@@ -278,6 +284,9 @@ export default function OnboardingTour() {
   const posRef = useRef<Pos | null>(null);
   const fromRef = useRef<{ spots: Spot[] } | null>(null);
   const holdRef = useRef(false); // 이번 넘김이 glide: false 라 말풍선을 NO_GLIDE_HOLD_MS 늦게 띄울지
+  // 장막을 내린 넘김의 도착 단계 (화면이 바뀌는 넘김일 때만). 그 단계의 자리를 잡으면(ready) 걷힌다
+  const [dimFor, setDimFor] = useState<number | null>(null);
+  const dimRef = useRef<number | null>(null);
   const reduceMotionRef = useRef(reduceMotion);
   const [gliding, setGliding] = useState(false);
   useEffect(() => {
@@ -330,6 +339,12 @@ export default function OnboardingTour() {
     const noGlide = [here, next].some((i) => i !== null && i >= 0 && TOUR_STEPS[i]?.glide === false);
     fromRef.current = reduceMotionRef.current || noGlide ? null : { spots: spotsRef.current };
     holdRef.current = noGlide && !reduceMotionRef.current;
+    // 화면이 바뀌는 넘김이면 장막을 내리고, 화면은 말풍선이 사라진 뒤에 바꾼다 (아래 '이동·기다리기')
+    const from = here !== null && here >= 0 ? TOUR_STEPS[here] : null;
+    const to = TOUR_STEPS[next];
+    const screenMoves = Boolean(from?.sidebar) !== Boolean(to?.sidebar) || (to !== undefined && window.location.pathname !== to.page);
+    dimRef.current = screenMoves && !reduceMotionRef.current ? next : null;
+    setDimFor(dimRef.current);
     setReady(false); // 옛 자리에서 옛 글 그대로 사라진다
     setStep(next);
   }, []);
@@ -415,28 +430,35 @@ export default function OnboardingTour() {
   useEffect(() => {
     if (step === null) return;
     const s = step === WELCOME ? null : TOUR_STEPS[step];
-    // 화면이 움직이는 넘김(사이드바를 열고 닫거나 다른 화면으로 감)이면 앞 단계의 구멍·테두리를 먼저 지운다.
-    // 안 지우면 화면이 밀리는 동안 옛 자리(엉뚱한 곳)에 남아 있다가 새 자리로 툭 옮겨 가 버벅여 보였다.
-    // 화면이 그대로인 넘김에서는 지우지 않는다 (금방 다시 그려져 막이 깜빡여 보인다)
-    const wantSidebar = Boolean(s?.sidebar);
-    if (wantSidebar !== sidebarShown.current || (s && window.location.pathname !== s.page)) setSpots([]);
-    // 사이드바: 이 단계가 열어 두는 단계면 열고, 아니면 닫는다 (투어 전에 펼쳐져 있던 사이드바도 닫힌다)
-    sidebarShown.current = wantSidebar;
-    setSidebar(wantSidebar);
     // 다음 단계가 멘토 화면이면 목록과 화면 코드를 지금 미리 받아 둔다 (넘길 때 1~2초 멈추지 않게)
     if (TOUR_STEPS[step + 1]?.page === "/mentors" && window.location.pathname !== "/mentors") {
       prefetchMentors();
       nav.current.router.prefetch("/mentors");
     }
-    if (s) {
-      const here = window.location.pathname;
-      if (s.page === "/mentors" && here !== "/mentors") nav.current.router.push("/mentors");
-      // 첫 화면은 대화 전 화면이어야 한다 (입력창 감싸개 ask-form 은 대화 전 화면에만 있다)
-      if (s.page === "/" && (here !== "/" || !document.querySelector('[data-tour="ask-form"]'))) {
-        nav.current.goHome();
-        nav.current.router.push("/");
+    const switchScreen = () => {
+      // 화면이 움직이는 넘김(사이드바를 열고 닫거나 다른 화면으로 감)이면 앞 단계의 구멍·테두리를 먼저 지운다.
+      // 안 지우면 화면이 밀리는 동안 옛 자리(엉뚱한 곳)에 남아 있다가 새 자리로 툭 옮겨 가 버벅여 보였다.
+      // 화면이 그대로인 넘김에서는 지우지 않는다 (금방 다시 그려져 막이 깜빡여 보인다)
+      const wantSidebar = Boolean(s?.sidebar);
+      if (wantSidebar !== sidebarShown.current || (s && window.location.pathname !== s.page)) setSpots([]);
+      // 사이드바: 이 단계가 열어 두는 단계면 열고, 아니면 닫는다 (투어 전에 펼쳐져 있던 사이드바도 닫힌다)
+      sidebarShown.current = wantSidebar;
+      setSidebar(wantSidebar);
+      if (s) {
+        const here = window.location.pathname;
+        if (s.page === "/mentors" && here !== "/mentors") nav.current.router.push("/mentors");
+        // 첫 화면은 대화 전 화면이어야 한다 (입력창 감싸개 ask-form 은 대화 전 화면에만 있다)
+        if (s.page === "/" && (here !== "/" || !document.querySelector('[data-tour="ask-form"]'))) {
+          nav.current.goHome();
+          nav.current.router.push("/");
+        }
       }
-    }
+      switched = true;
+    };
+    // 장막을 내린 넘김이면 말풍선이 사라지고 장막이 다 내려온 뒤에 화면을 바꾼다
+    let switched = false;
+    const switchTimer = dimRef.current === step ? window.setTimeout(switchScreen, SCREEN_DIM_MS) : 0;
+    if (!switchTimer) switchScreen();
     const mentorStep = s?.page === "/mentors";
     const limit = mentorStep ? MENTOR_WAIT_MS : SCREEN_WAIT_MS;
     const first = s?.holes(window.innerWidth < 640)[0]?.targets[0]?.tour;
@@ -457,7 +479,8 @@ export default function OnboardingTour() {
       if (cancelled) return;
       const onPage = !s || window.location.pathname === s.page;
       // 말풍선 글이 새 단계로 바뀐 뒤에 잰다 (옛 글 크기로 자리를 잡지 않게)
-      if (onPage && (!first || visibleTargets(first).length > 0) && shownRef.current === step) {
+      // 화면을 바꾼 뒤에 잰다 (장막을 내리는 동안 옛 화면에서 자리를 잡지 않게)
+      if (switched && onPage && (!first || visibleTargets(first).length > 0) && shownRef.current === step) {
         if (mentorStep) window.scrollTo(0, 0);
         setWaiting(false);
         if (s?.sidebar) afterSidebarSlide(() => settle()); // 사이드바가 다 나온 순간 잰다
@@ -490,6 +513,7 @@ export default function OnboardingTour() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.clearTimeout(switchTimer);
     };
   }, [step]);
 
@@ -673,6 +697,17 @@ export default function OnboardingTour() {
           style={ringStyle(step !== WELCOME ? spots[i] : undefined)}
         />
       ))}
+      {/* 장막: 화면이 바뀌는 넘김에서 잠깐 더 어둡게 덮는다 (구멍·테두리까지). 새 자리를 잡으면 걷힌다 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-ink"
+        style={{
+          opacity: dimFor === step && !ready ? SCREEN_DIM_OPACITY : 0,
+          transition: reduceMotion
+            ? undefined
+            : `opacity ${dimFor === step && !ready ? SCREEN_DIM_MS : SCREEN_LIFT_MS}ms ease-out`,
+        }}
+      />
 
       <div
         ref={tipRef}
