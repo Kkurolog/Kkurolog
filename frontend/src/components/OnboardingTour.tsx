@@ -35,6 +35,7 @@ import {
   type TourHole,
   type TourPlace,
 } from "@/lib/tour";
+import { prefetchMentors } from "@/lib/api";
 import { useChat } from "@/lib/useChat";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
@@ -50,6 +51,30 @@ const WELCOME_ABOVE_DOME = 24; // 첫 인사 말풍선 꼬리 끝과 꾸로록 �
 const TAIL = 12; // 말풍선 꼬리 높이 (px)
 const GAP = 16; // 말풍선과 구멍 사이
 const EDGE = 16; // 화면 가장자리 여백
+// 멘토 목록을 이만큼 기다려도 안 오면 "불러오고 있어요" 문구를 띄운다. 금방 오면 문구가 깜빡이지 않게 늦게 띄운다
+const MENTOR_LOADING_DELAY_MS = 1000;
+const SIDEBAR_SLIDE_MAX_MS = 400; // 사이드바가 나오는 움직임(NavBar animate-slide-left 0.25초)을 기다리는 최대 시간
+const TARGET_POLL_MS = 60; // 비출 요소가 나타났는지 다시 보는 간격
+
+// 사이드바가 미끄러져 나오는 움직임이 끝난 순간 done 을 부른다 (움직임이 없으면 바로, 늦어도 SIDEBAR_SLIDE_MAX_MS).
+// 예전에는 0.32초를 고정으로 기다려, 사이드바가 먼저 다 나와도 그만큼 멈춰 있었다
+function afterSidebarSlide(done: () => void) {
+  const sidebar = document.querySelector<HTMLElement>('[aria-label="사이드바"]');
+  const running = sidebar?.getAnimations?.() ?? [];
+  if (running.length === 0) {
+    done();
+    return;
+  }
+  let called = false;
+  const once = () => {
+    if (called) return;
+    called = true;
+    window.clearTimeout(fallback);
+    done();
+  };
+  const fallback = window.setTimeout(once, SIDEBAR_SLIDE_MAX_MS);
+  Promise.all(running.map((a) => a.finished)).then(once, once);
+}
 
 // 화면에 보이는 data-tour 요소 (같은 이름이 둘이면 크기가 있는 것만)
 function visibleTargets(tour: string): HTMLElement[] {
@@ -216,6 +241,7 @@ export default function OnboardingTour() {
   const primaryRef = useRef<HTMLButtonElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
   const risen = useRef(false); // 이번에 연 시작 화면이 이미 올라왔는지 (한 번만 올라온다)
+  const sidebarShown = useRef(false); // 투어가 사이드바를 열어 둔 상태인지 (넘김이 사이드바를 열고 닫는지 알려고)
   // 말풍선 위치가 바뀔 때 미끄러지게 할지. 처음 자리를 잡을 때는 끄고(보이지 않던 왼쪽 위에서 미끄러져 오지 않게), 그 뒤로 켠다
   const [glide, setGlide] = useState(false);
   const router = useRouter();
@@ -238,6 +264,7 @@ export default function OnboardingTour() {
 
   const finish = useCallback(() => {
     saveDone();
+    sidebarShown.current = false;
     setSidebar(false);
     setStep(null);
     window.dispatchEvent(new Event(TOUR_DONE_EVENT));
@@ -326,8 +353,19 @@ export default function OnboardingTour() {
   useEffect(() => {
     if (step === null) return;
     const s = step === WELCOME ? null : TOUR_STEPS[step];
+    // 화면이 움직이는 넘김(사이드바를 열고 닫거나 다른 화면으로 감)이면 앞 단계의 구멍·테두리를 먼저 지운다.
+    // 안 지우면 화면이 밀리는 동안 옛 자리(엉뚱한 곳)에 남아 있다가 새 자리로 툭 옮겨 가 버벅여 보였다.
+    // 화면이 그대로인 넘김에서는 지우지 않는다 (금방 다시 그려져 막이 깜빡여 보인다)
+    const wantSidebar = Boolean(s?.sidebar);
+    if (wantSidebar !== sidebarShown.current || (s && window.location.pathname !== s.page)) setSpots([]);
     // 사이드바: 이 단계가 열어 두는 단계면 열고, 아니면 닫는다 (투어 전에 펼쳐져 있던 사이드바도 닫힌다)
-    setSidebar(Boolean(s?.sidebar));
+    sidebarShown.current = wantSidebar;
+    setSidebar(wantSidebar);
+    // 다음 단계가 멘토 화면이면 목록과 화면 코드를 지금 미리 받아 둔다 (넘길 때 1~2초 멈추지 않게)
+    if (TOUR_STEPS[step + 1]?.page === "/mentors" && window.location.pathname !== "/mentors") {
+      prefetchMentors();
+      nav.current.router.prefetch("/mentors");
+    }
     if (s) {
       const here = window.location.pathname;
       if (s.page === "/mentors" && here !== "/mentors") nav.current.router.push("/mentors");
@@ -363,7 +401,8 @@ export default function OnboardingTour() {
       if (onPage && (!first || visibleTargets(first).length > 0)) {
         if (mentorStep) window.scrollTo(0, 0);
         setWaiting(false);
-        settle(s?.sidebar ? 320 : 0); // 사이드바가 미끄러져 나오는 동안(0.3초)은 기다렸다가 잰다
+        if (s?.sidebar) afterSidebarSlide(() => settle()); // 사이드바가 다 나온 순간 잰다
+        else settle();
         return;
       }
       const waited = Date.now() - started;
@@ -379,14 +418,14 @@ export default function OnboardingTour() {
         }
         return;
       }
-      if (mentorStep && waited > 300) {
+      if (mentorStep && waited > MENTOR_LOADING_DELAY_MS) {
         // 기다리는 동안 말풍선 자리에 안내 문구 (구멍 없이 가운데)
         setWaiting(true);
         setSpots([]);
         const tip = tipRef.current?.getBoundingClientRect();
         if (tip) setPos(placeTip(null, "below", tip.width, tip.height));
       }
-      timer = window.setTimeout(tick, 120);
+      timer = window.setTimeout(tick, TARGET_POLL_MS);
     };
     timer = window.setTimeout(tick, 0);
     return () => {
