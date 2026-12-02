@@ -180,6 +180,13 @@ FACTS: list[Fact] = [
         ("frontend/src/components/QuestionForm.tsx", "<textarea"),
     ),
     Fact(
+        "F80",
+        "꾸로록은 거캠 학생들을 위해 만들어진 웹사이트예요.",
+        SOURCE,
+        note="팀 확인: pcb1249, 2026-12-03 ('거캠 학생이 아닌 사람도 써도 되나?'에 대한 답). 코드로 확인하는 사실이 아니다",
+        must=(("거캠", "거꾸로캠퍼스"), ("학생",)),
+    ),
+    Fact(
         "F75",
         "꾸로록에는 결제나 구독처럼 돈을 내는 기능이 없어요.",
         ABSENT,

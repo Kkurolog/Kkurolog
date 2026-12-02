@@ -409,3 +409,11 @@ def test_split_fact_halves_pass_when_cited_separately():
     }
     result = build_result("what", payload, None)
     assert not result.fallback and result.used == ["F70", "F77"]
+
+
+def test_case_other_school_answers_with_team_fact():
+    """'다른 학교 학생도 쓸 수 있어?' → 팀이 정한 사실 F80 으로 답한다. '누구나 써요'처럼 바꾸면 F80 원문으로 바뀐다."""
+    ok = build_result("what", {"sentences": [s(FACT_BY_ID["F80"].text, "F80")], "answered": True}, None)
+    assert ok.answered and ok.body == FACT_BY_ID["F80"].text
+    changed = build_result("what", {"sentences": [s("누구나 쓸 수 있는 웹사이트예요.", "F80")], "answered": True}, None)
+    assert changed.body == FACT_BY_ID["F80"].text and changed.dropped["replaced"] == 1
