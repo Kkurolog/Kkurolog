@@ -155,6 +155,9 @@
 
 `ImportItem`: `{id, filename, status, error, summary: {people, chunks, confirmed, pii} | null, source_id, created_at, updated_at, analyzed_at, published_at}`
 
+- `raw_text`는 올린 글 그대로가 아니라 **자동 정리를 거친 글**입니다 (받아쓰기 대본이면 `이름: 말` 모양, 맞장구·시간 표시 없음, 받아쓰기 교정 적용). 줄 번호도 이 글 기준입니다.
+- `draft.prep`: 올릴 때 자동으로 한 정리 기록 `{format, turns, dropped_backchannels, removed_footer_lines, header, corrections: [{line, before, after}], corrections_total} | null`. 서버가 채웁니다. `PUT …/draft`로 다른 값을 보내도 서버 기록으로 덮어씁니다.
+
 ## 8. 학생 질문 (질문 기록, 보기 전용)
 설명: docs/DATA.md 7장. 구현: backend/app/admin/questions.py, 형식: backend/app/admin/models.py의 `Question*`.
 필요한 환경변수: `SUPABASE_URL`, `SUPABASE_KEY`. 없으면 503. `MAIL_ENABLED`와는 상관없습니다. 수정·삭제 주소는 없습니다.
