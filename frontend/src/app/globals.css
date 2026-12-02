@@ -202,6 +202,12 @@ html[data-first-visit] [data-intro-hide] {
   visibility: hidden;
 }
 
+/* 온보딩 투어(components/OnboardingTour.tsx)가 떠 있는 동안: 가이드 귀퉁이 말풍선(GuidePage)을 숨긴다.
+   말풍선이 인라인으로 visibility 를 정하므로 !important. 투어를 닫으면 다시 보인다 */
+html[data-tour-open] [data-guide-hint] {
+  visibility: hidden !important;
+}
+
 /* 노트 줄무늬 바탕 (메인·채팅 화면). 64px 간격의 연한 블루 줄 */
 @utility paper-lines {
   /* 64px 마다 1px 줄 (각 칸의 63~64px 자리). Figma '꾸로록 답변창 (줄 간격 수정안)'.

@@ -38,10 +38,13 @@ export type TourStep = {
   body: (mobile: boolean) => string;
 };
 
+// 시작 화면(첫 인사). 메인 화면에서는 노란 꾸로록 위에 말풍선으로 뜬다 (꾸로록이 말을 거는 것처럼)
 export const TOUR_WELCOME = {
   title: "꾸로록에 온 걸 환영해요!",
-  body: "꾸로록의 주요 기능을 하나씩 안내해 드릴게요. 함께 살펴볼까요?",
+  body: ["꾸로록의 주요 기능을 하나씩 안내해 드릴게요.", "함께 살펴볼까요?"], // 한 줄씩
 };
+// 첫 인사 때 회색 막이 나타나는 시간. 처음 방문 인트로가 이어서 화면 요소를 같은 속도로 나타나게 한다 (FirstVisitIntro)
+export const GREET_FADE_MS = 450;
 
 export const TOUR_STEPS: TourStep[] = [
   {
@@ -57,11 +60,13 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     page: "/",
-    // 사이드바를 펼쳐 메뉴(새 채팅·멘토 리스트)와 예시 대화 "반가워요!"를 함께 비춘다 (PC·휴대폰 같음)
+    // 사이드바를 펼쳐 비춘다 (예시 대화 "반가워요!" 하나와 함께).
+    // PC·태블릿: 사이드바 전체를 위아래로 길게. 휴대폰: 사이드바가 화면을 거의 다 덮어 말풍선 자리가 없으므로 메뉴와 예시 대화 첫 줄만
     sidebar: true,
-    holes: () => [
-      { targets: [{ tour: "sidebar-menu" }, { tour: "sidebar-history", firstRow: true }], shape: "rect", pad: 8, radius: 16 },
-    ],
+    holes: (mobile) =>
+      mobile
+        ? [{ targets: [{ tour: "sidebar-menu" }, { tour: "sidebar-history", firstRow: true }], shape: "rect", pad: 8, radius: 16 }]
+        : [{ targets: [{ tour: "sidebar" }], shape: "rect", pad: 0, radius: 0 }],
     place: (mobile) => (mobile ? "below" : "right"),
     title: "대화는 이렇게 관리해요",
     body: (mobile) =>
