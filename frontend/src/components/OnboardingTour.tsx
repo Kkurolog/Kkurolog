@@ -61,7 +61,7 @@ const TIP_OUT_MS = 120;
 const TIP_IN_MS = 200;
 const TIP_RISE_PX = 8;
 const GLIDE_MS = 380;
-const FIRST_GLIDE_MS = 960; // 시작 화면 → 1단계 (꾸로록 → 입력창)만 조금 더 천천히
+const FIRST_GLIDE_MS = 560; // 시작 화면 → 1단계 (꾸로록 → 입력창)만 조금 더 천천히
 // 스포트라이트를 미끄러뜨리지 않는 넘김(단계 표의 glide: false)에서는 새 자리에 스포트라이트가 생긴 뒤
 // 이만큼 더 기다렸다가 말풍선이 떠오른다 (비춘 곳을 먼저 보게)
 const NO_GLIDE_HOLD_MS = 290;
@@ -282,7 +282,7 @@ export default function OnboardingTour() {
   const spotsRef = useRef<Spot[]>([]);
   const posRef = useRef<Pos | null>(null);
   const fromRef = useRef<{ spots: Spot[] } | null>(null);
-  const holdRef = useRef(false); // 이번 넘김이 glide: false 라 말풍선을 NO_GLIDE_HOLD_MS 늦게 띄울지
+  const holdRef = useRef(0); // 이번 넘김이 glide: false 라 말풍선을 늦게 띄울 시간 (ms, 0 이면 바로)
   const delayRef = useRef<number | null>(null); // 화면 바꾸기를 늦추는 넘김의 도착 단계 (화면이 바뀌는 넘김일 때만)
   const reduceMotionRef = useRef(reduceMotion);
   const [gliding, setGliding] = useState(false);
@@ -335,7 +335,7 @@ export default function OnboardingTour() {
     const here = shownRef.current;
     const noGlide = [here, next].some((i) => i !== null && i >= 0 && TOUR_STEPS[i]?.glide === false);
     fromRef.current = reduceMotionRef.current || noGlide ? null : { spots: spotsRef.current };
-    holdRef.current = noGlide && !reduceMotionRef.current;
+    holdRef.current = noGlide && !reduceMotionRef.current ? NO_GLIDE_HOLD_MS + (TOUR_STEPS[next]?.extraHoldMs ?? 0) : 0;
     // 화면이 바뀌는 넘김이면 화면은 말풍선이 사라진 뒤에 바꾼다 (아래 '이동·기다리기')
     const from = here !== null && here >= 0 ? TOUR_STEPS[here] : null;
     const to = TOUR_STEPS[next];
@@ -592,10 +592,11 @@ export default function OnboardingTour() {
     if (!ready || !veil) return;
     if (!from) {
       // 미끄러지지 않는 넘김: 스포트라이트는 이미 새 자리에 있다. 말풍선만 조금 늦게 띄운다
-      if (!holdRef.current) return;
-      holdRef.current = false;
+      const hold = holdRef.current;
+      if (!hold) return;
+      holdRef.current = 0;
       setGliding(true); // 기다리는 동안 말풍선을 숨기고 버튼을 받지 않는다
-      const timer = window.setTimeout(() => setGliding(false), NO_GLIDE_HOLD_MS);
+      const timer = window.setTimeout(() => setGliding(false), hold);
       return () => {
         window.clearTimeout(timer);
         setGliding(false);

@@ -35,6 +35,8 @@ export type TourStep = {
   // false 면 이 단계로 들어오거나 나갈 때 스포트라이트(구멍·노란 테두리)가 미끄러지지 않고 새 자리에 바로 생긴다.
   // 화면 반대편으로 크게 옮겨 가 어색한 단계에 쓴다 (말풍선은 그대로 사라졌다 떠오른다)
   glide?: boolean;
+  // 스포트라이트를 미끄러뜨리지 않는 넘김으로 이 단계에 들어올 때, 말풍선을 기본 기다림(NO_GLIDE_HOLD_MS)보다 이만큼(ms) 더 늦게 띄운다
+  extraHoldMs?: number;
   holes: (mobile: boolean) => TourHole[];
   place: (mobile: boolean) => TourPlace; // 첫 구멍을 기준으로 말풍선을 둘 쪽 (안 들어가면 다른 쪽)
   title: string;
@@ -89,6 +91,7 @@ export const TOUR_STEPS: TourStep[] = [
       },
     ],
     place: () => "below",
+    extraHoldMs: 500, // 멘토 화면이 뜬 뒤 봉투들을 먼저 볼 수 있게
     title: "선배를 직접 찾아볼 수도 있어요",
     body: () => "봉투마다 선배가 거쳐 온 길과 경험 태그가 담겨 있어요. 위의 분야 버튼으로 골라 볼 수도 있어요.",
   },
