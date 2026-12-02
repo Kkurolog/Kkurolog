@@ -103,10 +103,13 @@ export type AboutAspect =
   | "goal" // 바라는 것
   | "stage" // 지금 어느 단계인지
   | "who"
+  | "who_team" // [추가] 만든 학생들이 어떤 학생들인지 (전공·팀 소개)
+  | "who_detail" // [추가] 팀원 개인에 대한 더 깊은 질문 (이름·학년·연락처 등은 알려 주지 않음)
   | "data"
   | "trust"
   | "privacy" // 질문이 저장되는지
-  | "privacy_who"; // 질문을 누가 보는지 (직접 물었을 때만)
+  | "privacy_who" // 질문을 누가 보는지 (직접 물었을 때만)
+  | "contact"; // [추가] 선배에게 보낸 메일이 어떻게 전해지는지 (바로 가는지, 답장은 어디로 오는지)
 
 // [추가] 1차 의도 분석 결과 (backend/app/schemas.py 의 Intent 와 같다)
 // greeting·about_service·smalltalk·unclear 는 backend 가 고정 안내 문구로 답한다 (answer_type 은 off_topic)

@@ -220,7 +220,8 @@ def test_demo_greeting_with_question_is_not_intro():
 # ---- 꾸로록 자신에 대한 질문 (about_service 의 세부 측면): 고정 문구, 검색·LLM 없음 ----
 
 ASPECTS = [
-    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
+    "trust", "privacy", "privacy_who", "contact",
 ]
 
 
@@ -827,3 +828,12 @@ def test_homework_and_rule_breaking_moved_out_of_smalltalk():
     assert "숙제" not in smalltalk_line and "지시" not in smalltalk_line
     assert "경제학과 간 선배 있어?" in INTENT_SYSTEM_PROMPT  # 학과·진학 경계 예시
     assert "청년 실업 심한데 취업 준비 어떻게 해?" in INTENT_SYSTEM_PROMPT
+
+
+def test_about_contact_explains_mail_delivery_without_contacts():
+    """선배에게 보낸 메일이 어떻게 전해지는지 (contact). 메일 주소·전화번호 같은 연락처는 문구에 없다."""
+    body = ABOUT["contact"].body
+    assert "바로 메일로 전해" in body and "선배의 메일 주소는 나에게 보이지 않고" in body
+    assert "운영팀이 볼 수 있어요" in body  # 관리자 화면은 첫 왕복(학생 문의 + 선배 첫 답장)을 보여 준다
+    assert "@" not in body and not re.search(r"\d{3}", body)
+    assert ABOUT["contact"].follow_ups == ["멘토 추천해줘", "내 질문은 저장돼?"]
