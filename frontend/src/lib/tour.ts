@@ -9,6 +9,10 @@ export const TOUR_VERSION = "v1"; // 투어 내용이 크게 바뀌면 v2 로 �
 export const TOUR_SESSION_KEY = "kkurolog-tour-session"; // 투어 중인 단계 (sessionStorage: 같은 탭 새로고침만 이어 한다)
 export const TOUR_START_EVENT = "kkurolog:tour-start"; // 다시 보기 (가이드 안 "투어 다시 보기"가 보낸다)
 export const TOUR_DONE_EVENT = "kkurolog:tour-done"; // 투어가 끝났다 (가이드 말풍선이 이걸 기다린다)
+// 투어가 사이드바를 열고 닫는 신호 (detail: { open: boolean }). NavBar 가 받는다.
+// 열 때는 목록 자리에 예시 대화(TOUR_DEMO_TITLE) 하나만 보여 준다 (저장하지 않는다)
+export const TOUR_SIDEBAR_EVENT = "kkurolog:tour-sidebar";
+export const TOUR_DEMO_TITLE = "반가워요!";
 
 export type TourPlace = "below" | "right" | "above" | "left";
 
@@ -27,6 +31,7 @@ export type TourHole = {
 
 export type TourStep = {
   page: "/" | "/mentors";
+  sidebar?: boolean; // 이 단계에서 사이드바를 열어 둔다 (예시 대화 하나와 함께)
   holes: (mobile: boolean) => TourHole[];
   place: (mobile: boolean) => TourPlace; // 첫 구멍을 기준으로 말풍선을 둘 쪽 (안 들어가면 다른 쪽)
   title: string;
@@ -52,15 +57,10 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     page: "/",
-    holes: (mobile) => [
-      mobile
-        ? { targets: [{ tour: "mobile-menu" }, { tour: "mobile-new-chat" }], shape: "rect", pad: 6, radius: 14 }
-        : {
-            targets: [{ tour: "rail-new-chat" }, { tour: "rail-mentors" }, { tour: "rail-history" }],
-            shape: "rect",
-            pad: 6,
-            radius: 14,
-          },
+    // 사이드바를 펼쳐 메뉴(새 채팅·멘토 리스트)와 예시 대화 "반가워요!"를 함께 비춘다 (PC·휴대폰 같음)
+    sidebar: true,
+    holes: () => [
+      { targets: [{ tour: "sidebar-menu" }, { tour: "sidebar-history", firstRow: true }], shape: "rect", pad: 8, radius: 16 },
     ],
     place: (mobile) => (mobile ? "below" : "right"),
     title: "대화는 이렇게 관리해요",

@@ -21,6 +21,7 @@ import {
   MENTOR_WAIT_MS,
   SCREEN_WAIT_MS,
   TOUR_DONE_EVENT,
+  TOUR_SIDEBAR_EVENT,
   TOUR_DONE_KEY,
   TOUR_SESSION_KEY,
   TOUR_START_EVENT,
@@ -181,6 +182,11 @@ function writeSession(step: number) {
   }
 }
 
+// 사이드바 열기·닫기 (NavBar 가 받는다). 열면 예시 대화 하나가 보인다
+function setSidebar(open: boolean) {
+  window.dispatchEvent(new CustomEvent(TOUR_SIDEBAR_EVENT, { detail: { open } }));
+}
+
 function saveDone() {
   try {
     localStorage.setItem(TOUR_DONE_KEY, TOUR_VERSION);
@@ -203,6 +209,8 @@ export default function OnboardingTour() {
   const primaryRef = useRef<HTMLButtonElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
   const risen = useRef(false); // 이번에 연 시작 화면이 이미 올라왔는지 (한 번만 올라온다)
+  // 말풍선 위치가 바뀔 때 미끄러지게 할지. 처음 자리를 잡을 때는 끄고(보이지 않던 왼쪽 위에서 미끄러져 오지 않게), 그 뒤로 켠다
+  const [glide, setGlide] = useState(false);
   const router = useRouter();
   const { goHome } = useChat();
   // '이동·기다리기'가 다시 그릴 때마다 처음부터 시작하지 않게, 매번 새로 만들어지는 함수는 ref 로 본다
@@ -217,11 +225,13 @@ export default function OnboardingTour() {
     setReady(false);
     setMentorsMissing(false);
     risen.current = false;
+    setGlide(false);
     setStep(WELCOME);
   }, []);
 
   const finish = useCallback(() => {
     saveDone();
+    setSidebar(false);
     setStep(null);
     window.dispatchEvent(new Event(TOUR_DONE_EVENT));
   }, []);
@@ -280,6 +290,8 @@ export default function OnboardingTour() {
   useEffect(() => {
     if (step === null) return;
     const s = step === WELCOME ? null : TOUR_STEPS[step];
+    // 사이드바: 이 단계가 열어 두는 단계면 열고, 아니면 닫는다 (투어 전에 펼쳐져 있던 사이드바도 닫힌다)
+    setSidebar(Boolean(s?.sidebar));
     if (s) {
       const here = window.location.pathname;
       if (s.page === "/mentors" && here !== "/mentors") nav.current.router.push("/mentors");
@@ -295,19 +307,27 @@ export default function OnboardingTour() {
     const started = Date.now();
     let cancelled = false;
     let timer = 0;
-    const settle = () =>
-      window.requestAnimationFrame(() => {
-        if (cancelled) return;
-        layoutRef.current();
-        primaryRef.current?.focus({ preventScroll: true });
-      });
+    const settle = (delay = 0) =>
+      window.setTimeout(
+        () =>
+          window.requestAnimationFrame(() => {
+            if (cancelled) return;
+            layoutRef.current();
+            primaryRef.current?.focus({ preventScroll: true });
+            // 처음 자리를 잡은 다음 그림부터 위치 이동을 미끄럽게 (단계를 옮길 때)
+            window.requestAnimationFrame(() => {
+              if (!cancelled) setGlide(true);
+            });
+          }),
+        delay,
+      );
     const tick = () => {
       if (cancelled) return;
       const onPage = !s || window.location.pathname === s.page;
       if (onPage && (!first || visibleTargets(first).length > 0)) {
         if (mentorStep) window.scrollTo(0, 0);
         setWaiting(false);
-        settle();
+        settle(s?.sidebar ? 320 : 0); // 사이드바가 미끄러져 나오는 동안(0.3초)은 기다렸다가 잰다
         return;
       }
       const waited = Date.now() - started;
@@ -409,7 +429,13 @@ export default function OnboardingTour() {
   const current = step === WELCOME ? null : TOUR_STEPS[step];
   const total = TOUR_STEPS.length;
   const last = step === total - 1;
-  const motion = reduceMotion ? "" : " transition-[left,top,opacity] duration-300 ease-out";
+  // 위치(left·top)는 처음 자리를 잡은 뒤에만 미끄럽게 옮긴다. 처음부터 켜 두면 보이지 않던 (0, 0)에서 가운데로
+  // 미끄러져, 아래에서 올라오는 움직임과 겹쳐 "왼쪽 아래에서 비스듬히" 올라오는 것처럼 보인다
+  const motion = reduceMotion
+    ? ""
+    : glide
+      ? " transition-[left,top,opacity] duration-300 ease-out"
+      : " transition-opacity duration-300 ease-out";
   // 손가락으로 누르는 버튼은 휴대폰에서 44px (frontend/CLAUDE.md)
   const btn = "inline-flex h-11 items-center rounded-full text-sm font-bold sm:h-10";
 
