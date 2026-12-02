@@ -12,7 +12,7 @@
 같이 하는 일
 - 머리말: 파일 맨 위 "---" 두 줄 사이에 "인터뷰날짜: 2026-11-20" 처럼 적은 정보를 읽는다 (없어도 된다).
 - 맞장구 빼기: "네", "음", "아하" 처럼 맞장구만 있는 말은 뺀다 → 졸업생의 답이 중간에 끊기지 않는다.
-- 받아쓰기 교정: app/ingest/stt_glossary.json 에 적어 둔 틀린 말을 바른 말로 바꾼다 (예: 버캠 → 거캠).
+- 받아쓰기 교정: 용어 사전(app/glossary_terms.json)의 stt 칸에 적어 둔 틀린 말을 바른 말로 바꾼다 (예: 버캠 → 거캠).
   무엇을 몇 번째 줄에서 바꿨는지 기록해 검토 화면에 보여준다.
 - 꼬리 빼기: 맨 끝의 "clovanote.naver.com" 같은 내보내기 꼬리 줄.
 
@@ -21,14 +21,12 @@
 
 from __future__ import annotations
 
-import json
 import re
-from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app import glossary
 from app.ingest import text as textlib
 
 Format = Literal["speaker_time", "participant_time", "time_only", "plain"]
@@ -40,7 +38,6 @@ FORMAT_NAMES: dict[str, str] = {
     "plain": "일반 글 (기사형 인터뷰·에세이·문단만 있는 대본)",
 }
 
-GLOSSARY_PATH = Path(__file__).resolve().parent / "stt_glossary.json"  # app/data/ 는 .gitignore 의 data/ 에 걸려서 여기에 둔다
 MIN_TURN_HEADERS = 3  # 이런 줄이 이만큼 있어야 받아쓰기 대본으로 본다 (우연히 한두 줄 닮은 글을 잘못 바꾸지 않게)
 MAX_BACKCHANNEL_CHARS = 15
 MAX_CORRECTIONS = 300  # 기록으로 남기는 교정 개수 (이보다 많아도 교정은 모두 한다)
@@ -150,15 +147,9 @@ def is_backchannel(turn_lines: list[str]) -> bool:
 
 
 # ---------------------------------------------------------------- 받아쓰기 교정
-@lru_cache(maxsize=1)
 def load_glossary() -> dict[str, list[str]]:
-    """{바른 말: [틀리게 받아쓴 말, …]}. 파일이 없거나 깨졌으면 교정하지 않는다."""
-    try:
-        data = json.loads(GLOSSARY_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return {right: [w for w in wrongs if isinstance(w, str) and w and w != right]
-            for right, wrongs in data.items() if isinstance(right, str) and isinstance(wrongs, list) and not right.startswith("_")}
+    """{바른 말: [틀리게 받아쓴 말, …]}. 용어 사전(app/glossary_terms.json)의 stt 칸에서 온다."""
+    return glossary.stt_corrections()
 
 
 def apply_glossary(lines: list[str], glossary: dict[str, list[str]], first_line: int = 1) -> tuple[list[str], list[Correction], int]:

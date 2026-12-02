@@ -116,7 +116,7 @@ def test_header_is_read_and_kept():
 
 def test_shipped_glossary_loads():
     glossary = t.load_glossary()
-    assert "버캠" in glossary["거캠"] and all(not key.startswith("_") for key in glossary)
+    assert "버캠" in glossary["거캠"] and "MDA" in glossary["MTA"]
     assert "게임" not in [w for wrongs in glossary.values() for w in wrongs]  # 다른 뜻으로도 쓰이는 말은 넣지 않는다
 
 
