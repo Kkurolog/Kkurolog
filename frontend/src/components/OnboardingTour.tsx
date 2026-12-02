@@ -3,7 +3,8 @@
 //
 // 그리는 것 (모두 화면 맨 위, 처음 방문 인트로 z-[200] 보다 위)
 //  - 클릭 막이: 화면 전체를 덮는 투명한 막. 구멍 자리를 포함해 뒤 화면이 눌리지 않는다 (서랍·봉투·메일 창을 열지 않는다)
-//  - 흐림 막: 남색 반투명 + 흐림(blur 3px). 비출 곳만 SVG mask 로 구멍을 낸다 (흐림이 구멍 안쪽을 덮지 않는다)
+//  - 어두운 막: 남색 반투명(흐림 없음). 비출 곳만 SVG mask 로 구멍을 낸다 (막이 구멍 안쪽을 덮지 않는다)
+//    흐림(backdrop-blur)은 넣지 않는다: 단계를 넘길 때마다 화면 전체를 다시 흐리게 그려 초당 10~20프레임으로 버벅였다
 //  - 스포트라이트 테두리: 구멍 둘레의 노란(accent) 테두리
 //  - 말풍선: 진행 점 · "n / 5" · 제목 · 본문 · 건너뛰기(1단계만) · 이전 · 다음(마지막은 "시작하기")
 //  - 시작 화면(첫 인사): 메인 화면이면 노란 꾸로록(돔) 위에 꼬리 달린 말풍선으로 뜬다. 돔은 막에 구멍을 내 밝게 둔다 (노란 테두리 없음).
@@ -41,10 +42,10 @@ type Spot = { shape: "rect" | "circle"; x: number; y: number; w: number; h: numb
 type Pos = { left: number; top: number };
 
 const WELCOME = -1; // 시작 화면
-// 시작 화면이 뜨는 움직임: 말풍선이 꾸로록 쪽(아래 가운데)에서 톡 튀어나오고, 흐림 막은 GREET_FADE_MS 동안 나타난다
+// 시작 화면이 뜨는 움직임: 말풍선이 꾸로록 쪽(아래 가운데)에서 톡 튀어나오고, 어두운 막은 GREET_FADE_MS 동안 나타난다
 const POP_MS = 480;
 const POP_DELAY_MS = 120;
-const VEIL_FADE_MS = GREET_FADE_MS; // 흐림 막이 나타나는 시간 (처음 방문 인트로가 화면 요소를 같은 속도로 나타나게 한다)
+const VEIL_FADE_MS = GREET_FADE_MS; // 어두운 막이 나타나는 시간 (처음 방문 인트로가 화면 요소를 같은 속도로 나타나게 한다)
 const WELCOME_ABOVE_DOME = 24; // 첫 인사 말풍선 꼬리 끝과 꾸로록 머리 사이 (px)
 const TAIL = 12; // 말풍선 꼬리 높이 (px)
 const GAP = 16; // 말풍선과 구멍 사이
@@ -87,7 +88,7 @@ function measure(hole: TourHole): Spot | null {
   return { shape: "rect", x: left - p, y: top - p, w, h, r: Math.min(hole.radius ?? 14, w / 2, h / 2) };
 }
 
-// 흐림 막에 구멍을 내는 mask (화면 전체 사각형 + 구멍들, evenodd)
+// 어두운 막에 구멍을 내는 mask (화면 전체 사각형 + 구멍들, evenodd)
 function maskStyle(spots: Spot[]): React.CSSProperties {
   const W = window.innerWidth;
   const H = window.innerHeight;
@@ -303,8 +304,7 @@ export default function OnboardingTour() {
   }, [step, mobile]);
 
   // 투어가 떠 있는 동안 아래 화면의 반복 움직임(스티커 둥실·반짝이·눈 깜빡임 등)을 멈춘다 (globals.css html[data-tour-open]).
-  // 흐림 막(backdrop-blur)은 아래 화면이 조금이라도 움직이면 화면 전체를 매 프레임 다시 흐리게 그려서 버벅인다
-  // (1920×1080 측정: 움직임을 멈추면 초당 약 10 → 60프레임)
+  // 막에 흐림이 있던 때 버벅임을 줄이려고 넣었다. 흐림을 뺀 지금은 꼭 필요하지 않지만, 투어 중 화면이 차분하도록 그대로 둔다
   const tourOpen = step !== null;
   useEffect(() => {
     if (!tourOpen) return;
@@ -412,7 +412,7 @@ export default function OnboardingTour() {
     };
   }, [step, layout]);
 
-  // 시작 화면: 자리를 잡은 순간(화면에 그리기 전) 말풍선이 꾸로록 쪽에서 톡 튀어나오고 흐림 막이 나타난다.
+  // 시작 화면: 자리를 잡은 순간(화면에 그리기 전) 말풍선이 꾸로록 쪽에서 톡 튀어나오고 어두운 막이 나타난다.
   // '동작 줄이기'면 움직이지 않는다
   useLayoutEffect(() => {
     if (step !== WELCOME || !ready || !pos || risen.current) return;
@@ -482,11 +482,12 @@ export default function OnboardingTour() {
     <div id="kkurolog-tour" data-step={step} className="fixed inset-0 z-[300]">
       {/* 클릭 막이: 투명. 뒤 화면(구멍 자리 포함)이 눌리지 않는다 */}
       <div className="absolute inset-0" aria-hidden="true" onPointerDown={(e) => e.preventDefault()} />
-      {/* 흐림 막 + 구멍 */}
+      {/* 어두운 막 + 구멍 */}
       <div
         ref={veilRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[rgba(11,37,89,0.38)] backdrop-blur-[3px]"
+        // 색은 잉크 네이비(--color-ink = rgba(11,37,89)) 38%. bg-[rgba(...)] 로 쓰면 빌드 CSS 에 클래스가 만들어지지 않아 막이 투명했다
+        className="pointer-events-none absolute inset-0 bg-ink/[0.38]"
         // 시작 화면은 자리(꾸로록 구멍)를 잡기 전에는 막을 그리지 않는다. 안 그러면 구멍 없는 막이
         // 한두 프레임 화면 전체(꾸로록 포함)를 덮었다가 사라진 뒤 다시 페이드인되어 '깜빡'으로 보인다
         style={{ ...(spots.length ? maskStyle(spots) : {}), ...(step === WELCOME && !ready ? { opacity: 0 } : {}) }}
