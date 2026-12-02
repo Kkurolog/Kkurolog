@@ -208,89 +208,123 @@ export default function GuidePage() {
   return (
     // data-intro-hide: 처음 방문 인트로 동안 숨겨 둔다 (그 사이 귀퉁이를 펼친 상태로 바꿔 둠)
     <div ref={areaRef} data-intro-hide className="pointer-events-none absolute inset-0 z-30">
-      {/* 뒷장: 꾸로록 사용 가이드 (블루 바탕 위 크림 창) */}
+      {/* 뒷장: 꾸로록 사용 가이드 (블루 바탕 위 찢은 노트 종이 + 포스트잇) */}
       <section
         aria-labelledby="guide-title"
         aria-hidden={!open}
         inert={!open}
-        className={`absolute inset-0 bg-brand ${open ? "pointer-events-auto overflow-y-auto" : "overflow-hidden"}`}
+        className={`@container absolute inset-0 bg-brand ${open ? "pointer-events-auto overflow-y-auto" : "overflow-hidden"}`}
         style={{ clipPath: clip }}
       >
-        {/* 넓은 화면에서는 스크롤 없이 한 화면에 다 들어가게: 세로 가운데 정렬 + 간격·글자 크기를 화면 높이에 맞춰 줄인다 */}
-        <div className="mx-auto flex min-h-full w-full max-w-[920px] flex-col justify-center gap-[clamp(12px,2.6vh,24px)] px-5 py-[clamp(16px,4vh,40px)] pb-[calc(clamp(16px,4vh,40px)+env(safe-area-inset-bottom))] sm:px-10">
-          <div className="flex flex-col gap-2 text-white">
-            {/* 뒤로가기(←): 가이드를 덮고 메인 화면으로. 제목 줄 왼쪽에 붙여 한 화면 높이를 늘리지 않는다 */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => closeGuide()}
-                aria-label="사용 가이드 닫고 돌아가기"
-                className="-ml-2.5 inline-flex size-11 items-center justify-center rounded-full text-white hover:bg-white/15"
-              >
-                <ArrowLeftIcon className="size-6" />
-              </button>
-              <p className="w-fit rounded-full border-2 border-white/70 px-3 py-0.5 text-sm font-medium">꾸로록 사용 가이드</p>
-            </div>
-            <h2
-              id="guide-title"
-              ref={titleRef}
-              tabIndex={-1}
-              className="font-display text-2xl leading-tight focus:outline-none sm:text-[length:clamp(26px,4.6vh,40px)]"
+        {/* Figma '사용 가이드 — 노트 + 포스트잇': 파란 바탕 위에 찢은 노트 종이 한 장, 그 위에 포스트잇 세 장.
+            가이드 영역이 1008px(종이 960 + 양옆 24) 이상이면 Figma(1280×832) 수치 그대로 놓고(@min-[1008px]: 로 시작하는 값),
+            그보다 좁으면(휴대폰·태블릿·사이드바를 연 화면) 포스트잇을 세로로 쌓고 스크롤한다.
+            화면이 Figma(832px)보다 낮으면 위아래 여백부터 줄인다 (종이·버튼 높이 734px 를 뺀 나머지를 6:4 로 나눔) */}
+        <div className="mx-auto flex min-h-full w-full max-w-[1008px] flex-col justify-center px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] @min-[1008px]:px-6 @min-[1008px]:pt-[clamp(12px,calc((100dvh_-_734px)*0.6125),60px)] @min-[1008px]:pb-[clamp(12px,calc((100dvh_-_734px)*0.3875),38px)]">
+          {/* 뒤로가기(←) + 배지. 종이 위쪽 가장자리에 살짝 걸쳐 있다 */}
+          <div className="relative z-10 flex h-11 items-center text-white @min-[1008px]:-mb-3 @min-[1008px]:ml-[34px] @min-[1008px]:h-[30px]">
+            <button
+              type="button"
+              onClick={() => closeGuide()}
+              aria-label="사용 가이드 닫고 돌아가기"
+              className="-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/15 @min-[1008px]:ml-0 @min-[1008px]:-translate-y-[3px]"
             >
-              한 사람의 경험이 <br className="lg:hidden" />
-              다음 학생의 선택지가 되도록
-            </h2>
-            {/* 휴대폰에서는 세로 공간이 부족해 소개 문단을 빼고 3단계·약속만 보여준다 */}
-            <p className="hidden max-w-[680px] text-[15px] leading-relaxed text-white/90 sm:block">
-              거꾸로캠퍼스를 먼저 엑시트한 선배들의 인터뷰를 바탕으로, 어떤 길을 왜 골랐고 어떤 고민과 시행착오가 있었는지
-              들려주는 진로 상담 챗봇이에요.
-            </p>
+              <ArrowLeftIcon className="size-[22px]" />
+            </button>
+            <p className="rounded-full px-4 py-[5px] text-sm leading-5 font-medium @min-[1008px]:ml-px">꾸로록 사용 가이드</p>
           </div>
 
-          <ol className="grid gap-2 sm:grid-cols-3 sm:gap-3">
-            {[
-              {
-                n: "1",
-                title: "편하게 물어보기",
-                body: "진로 고민을 그대로 적어 보세요. 막막하면 노란 꾸로록을 누르면 추천 질문을 써 줘요.",
-              },
-              {
-                n: "2",
-                title: "출처 확인하기",
-                body: "답변 아래 '출처'를 누르면 어떤 선배의 어떤 인터뷰에서 나온 이야기인지 볼 수 있어요.",
-              },
-              {
-                n: "3",
-                title: "선배에게 메일 보내기",
-                body: "멘토 리스트에서 선배에게 메일을 보내요. 꾸로록이 전달하고, 선배 연락처는 공개되지 않아요.",
-              },
-            ].map((step) => (
-              <li key={step.n} className="flex flex-col gap-1 rounded-2xl bg-canvas px-4 py-3 sm:gap-1.5 sm:p-5">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-accent font-display text-base text-brand sm:size-8">
-                    {step.n}
-                  </span>
-                  <h3 className="text-base font-bold text-ink sm:text-[17px]">{step.title}</h3>
-                </div>
-                <p className="text-[13px] leading-relaxed text-body sm:text-sm">{step.body}</p>
-              </li>
-            ))}
-          </ol>
+          {/* 노트 (찢은 종이). 종이 그림은 그림자까지 들어 있어서 상자보다 조금 크게 깐다 */}
+          <div className="relative px-6 pt-14 pb-20 @min-[1008px]:px-[84px] @min-[1008px]:pt-[83px] @min-[1008px]:pb-[70px]">
+            <div
+              aria-hidden="true"
+              className="absolute inset-[-2.62%_-3.75%_-7.12%_-3.75%] bg-[url(/guide/paper.webp)] bg-[length:100%_100%] bg-no-repeat"
+            />
+            {/* 노트 줄: 36px 마다 1px */}
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-6 top-[140px] bottom-[9%] bg-[repeating-linear-gradient(to_bottom,rgba(157,182,227,0.5)_0,rgba(157,182,227,0.5)_1px,transparent_1px,transparent_36px)] @min-[1008px]:inset-x-[41px] @min-[1008px]:top-[155.5px] @min-[1008px]:bottom-[75.5px]"
+            />
 
-          <div className="rounded-2xl bg-canvas px-4 py-3 sm:px-5 sm:py-4">
-            <h3 className="text-[15px] font-bold text-ink">꾸로록이 지키는 약속</h3>
-            <ul className="mt-1.5 flex flex-col gap-1 text-[13px] leading-relaxed text-body sm:mt-2 sm:text-sm">
-              <li>• 인터뷰에 없는 내용은 지어내지 않아요. 자료가 부족하면 솔직하게 말하고 선배를 추천해요.</li>
-              <li>• 질문과 답변은 이름 없이 저장되고, 답변 품질을 높이는 데에만 쓰여요.</li>
-              <li>• &apos;최근 대화&apos; 목록은 이 브라우저에만 남아요. 사이드바에서 보거나 지울 수 있어요.</li>
-            </ul>
+            <div className="relative">
+              <h2
+                id="guide-title"
+                ref={titleRef}
+                tabIndex={-1}
+                className="font-display text-[26px] leading-9 text-brand focus:outline-none sm:text-[32px] sm:leading-[44px] @min-[1008px]:text-[36px] @min-[1008px]:leading-[64px] @min-[1008px]:whitespace-nowrap"
+              >
+                거캐머의 경험이 <br className="sm:hidden" />
+                다음 학생의 선택지가 되도록
+              </h2>
+              {/* 휴대폰에서는 세로 공간이 부족해 소개 문단을 빼고 포스트잇·약속만 보여준다 */}
+              <p className="mt-3 hidden max-w-[760px] text-[15px] leading-7 font-bold text-body sm:block @min-[1008px]:mt-[13px] @min-[1008px]:leading-9">
+                꾸로록은 거꾸로캠퍼스를 먼저 엑시트한 선배들의 인터뷰를 바탕으로, <br className="hidden @min-[1008px]:inline" />
+                어떤 길을 왜 골랐고 무슨 고민과 시행착오가 있었는지 들려주는 진로 상담 챗봇이에요.
+              </p>
+
+              {/* 포스트잇 세 장 (노랑·파랑·노랑, 조금씩 기울어 있다). 색은 Figma 값 그대로 */}
+              <ol className="mt-6 flex flex-wrap justify-center gap-5 @min-[1008px]:mt-[39px] @min-[1008px]:flex-nowrap @min-[1008px]:justify-start @min-[1008px]:gap-7">
+                {[
+                  {
+                    n: "1",
+                    title: "질문하고 출처 확인하기",
+                    body: "고민을 떠오르는대로 적어 보아요. 하단 꾸로록을 누르면 추천 질문으로 시작할 수 있어요. '출처'를 통해 인터뷰 원문도 확인해보아요.",
+                    className: "-rotate-[2.2deg] bg-[#fce58b]",
+                  },
+                  {
+                    n: "2",
+                    title: "대화하며 멘토 추천받기",
+                    body: "질문에 답변할 수 있는 데이터가 없을 때에는 채팅창에서 바로 멘토를 연결해드려요.",
+                    className: "rotate-[1.6deg] bg-[#bfd1f6]",
+                  },
+                  {
+                    n: "3",
+                    title: "선배에게 메일 보내기",
+                    body: "멘토 리스트에서 진로 관련 상담을 받고 싶은 선배에게 메일을 보내요. 따로 연락할 필요 없이, 꾸로록이 전달하고 본인 메일로 답변을 받아요.",
+                    className: "-rotate-[1.4deg] bg-[#fce58b]",
+                  },
+                ].map((step) => (
+                  <li
+                    key={step.n}
+                    className={`relative min-h-[176px] w-[244px] shrink-0 overflow-hidden rounded-[2px] px-[18px] pt-[34px] pb-2 shadow-[0px_2px_3px_0px_rgba(5,20,56,0.12),0px_10px_16px_-2px_rgba(5,20,56,0.16)] ${step.className}`}
+                  >
+                    {/* 접착 띠 + 오른쪽 아래가 살짝 들린 음영 */}
+                    <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[30px] bg-ink/5" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-[linear-gradient(144.2deg,rgba(10,38,89,0)_58.571%,rgba(10,38,89,0.05)_85.714%)]"
+                    />
+                    <div className="relative flex h-[38px] items-start">
+                      <span className="w-7 shrink-0 font-display text-[30px] leading-[38px] text-brand">{step.n}</span>
+                      <h3 className="mt-2 text-base leading-6 font-bold whitespace-nowrap text-ink">{step.title}</h3>
+                    </div>
+                    <p className="relative mt-2 text-[13px] leading-[22px] text-body">{step.body}</p>
+                  </li>
+                ))}
+              </ol>
+
+              <div className="mt-7 @min-[1008px]:mt-[39px]">
+                <h3 className="relative inline-block text-base leading-9 font-bold text-ink">
+                  {/* 형광펜 */}
+                  <span aria-hidden="true" className="absolute -inset-x-[5px] top-[17px] h-[13px] bg-accent/85" />
+                  <span className="relative">꾸로록이 지키는 약속</span>
+                </h3>
+                <ul className="flex flex-col gap-1.5 text-sm leading-6 text-body @min-[1008px]:gap-0 @min-[1008px]:leading-9 @min-[1008px]:whitespace-nowrap">
+                  <li>• 인터뷰에 없는 내용은 지어내지 않아요. 자료가 부족하면 솔직하게 말하고 답변 가능한 선배를 추천해요.</li>
+                  {/* Figma 의 "서버가 아니라 이 브라우저에만 저장돼요"는 사실과 달라서 쓰지 않는다 (질문·답변은 이름 없이 서버에 저장된다) */}
+                  <li>
+                    • 질문과 답변은 이름 없이 저장되고, 답변 품질을 높이는 데에만 쓰여요. &apos;최근 대화&apos; 목록은 이 브라우저에서만 보여요.
+                  </li>
+                </ul>
+              </div>
+            </div>
           </div>
 
-          <div>
+          <div className="relative z-10 flex justify-end @min-[1008px]:pr-[31px]">
             <button
               type="button"
               onClick={() => closeGuide(true)}
-              className="min-h-12 rounded-full bg-accent px-8 font-bold text-brand hover:brightness-95"
+              className="rounded-full border-2 border-brand bg-accent px-8 py-3 leading-6 font-bold text-brand hover:brightness-95"
             >
               시작하기
             </button>
