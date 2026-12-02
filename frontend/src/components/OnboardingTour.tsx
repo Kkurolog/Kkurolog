@@ -136,9 +136,14 @@ function holePath({ x, y, w, h, r: radius }: Spot): string {
   return `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 }
 
+// 투어 화면(fixed inset-0)의 크기. 스크롤 막대가 있으면 그만큼 좁다 (window.innerWidth 는 막대를 포함해, 멘토 화면처럼
+// 스크롤되는 화면에서 구멍이 막대 폭만큼 눌려 오른쪽으로 갈수록 노란 테두리와 어긋났다)
+const viewW = () => document.documentElement.clientWidth;
+const viewH = () => document.documentElement.clientHeight;
+
 function maskStyle(spots: Spot[]): React.CSSProperties {
-  const W = window.innerWidth;
-  const H = window.innerHeight;
+  const W = viewW();
+  const H = viewH();
   const holes = spots.map((s) => `<path d='${holePath(s)}'/>`).join("");
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'><mask id='m'><rect width='${W}' height='${H}' fill='white'/><g fill='black'>${holes}</g></mask><rect width='${W}' height='${H}' mask='url(#m)'/></svg>`;
   const url = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0 / 100% 100% no-repeat`;
@@ -164,8 +169,8 @@ function ringStyle(s: Spot | undefined): React.CSSProperties {
 
 // 말풍선 자리: 정한 쪽 → 아래 → 오른쪽 → 위 → 왼쪽 중 화면 안에 들어가는 곳. 그래도 넘치면 가장자리 안으로 민다
 function placeTip(a: Spot | null, place: TourPlace, tw: number, th: number): Pos {
-  const W = window.innerWidth;
-  const H = window.innerHeight;
+  const W = viewW();
+  const H = viewH();
   if (!a) return { left: (W - tw) / 2, top: (H - th) / 2 };
   const tries: Record<TourPlace, [number, number]> = {
     below: [a.x + a.w / 2 - tw / 2, a.y + a.h + GAP],
@@ -384,7 +389,7 @@ export default function OnboardingTour() {
       const dome = measure({ targets: [{ tour: "kkuro-dome" }], shape: "circle", pad: 0 });
       if (dome) {
         const cx = dome.x + dome.w / 2;
-        const left = Math.max(EDGE, Math.min(cx - tip.width / 2, window.innerWidth - tip.width - EDGE));
+        const left = Math.max(EDGE, Math.min(cx - tip.width / 2, viewW() - tip.width - EDGE));
         const top = Math.max(EDGE, dome.y - WELCOME_ABOVE_DOME - TAIL - tip.height);
         setSpots([dome]);
         setPos({ left, top });

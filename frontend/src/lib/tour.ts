@@ -91,7 +91,7 @@ export const TOUR_STEPS: TourStep[] = [
       },
     ],
     place: () => "below",
-    extraHoldMs: 500, // 멘토 화면이 뜬 뒤 봉투들을 먼저 볼 수 있게
+    extraHoldMs: 450, // 멘토 화면이 뜬 뒤 봉투들을 먼저 볼 수 있게
     title: "선배를 직접 찾아볼 수도 있어요",
     body: () => "봉투마다 선배가 거쳐 온 길과 경험 태그가 담겨 있어요. 위의 분야 버튼으로 골라 볼 수도 있어요.",
   },
