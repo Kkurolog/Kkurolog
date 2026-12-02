@@ -55,6 +55,11 @@ const EDGE = 16; // 화면 가장자리 여백
 const MENTOR_LOADING_DELAY_MS = 1000;
 const SIDEBAR_SLIDE_MAX_MS = 400; // 사이드바가 나오는 움직임(NavBar animate-slide-left 0.25초)을 기다리는 최대 시간
 const TARGET_POLL_MS = 60; // 비출 요소가 나타났는지 다시 보는 간격
+// 단계를 넘길 때 말풍선: 옛 자리에서 옛 글 그대로 사라졌다가(TIP_OUT_MS) → 안 보이는 동안 글을 바꾸고 새 자리로 옮긴 뒤
+// → 새 자리에서 TIP_RISE_PX 아래에서 떠오르며 나타난다(TIP_IN_MS). 예전에는 글이 먼저 바뀌고 화면을 대각선으로 미끄러져 어색했다
+const TIP_OUT_MS = 120;
+const TIP_IN_MS = 200;
+const TIP_RISE_PX = 8;
 
 // 사이드바가 미끄러져 나오는 움직임이 끝난 순간 done 을 부른다 (움직임이 없으면 바로, 늦어도 SIDEBAR_SLIDE_MAX_MS).
 // 예전에는 0.32초를 고정으로 기다려, 사이드바가 먼저 다 나와도 그만큼 멈춰 있었다
@@ -242,8 +247,10 @@ export default function OnboardingTour() {
   const veilRef = useRef<HTMLDivElement>(null);
   const risen = useRef(false); // 이번에 연 시작 화면이 이미 올라왔는지 (한 번만 올라온다)
   const sidebarShown = useRef(false); // 투어가 사이드바를 열어 둔 상태인지 (넘김이 사이드바를 열고 닫는지 알려고)
-  // 말풍선 위치가 바뀔 때 미끄러지게 할지. 처음 자리를 잡을 때는 끄고(보이지 않던 왼쪽 위에서 미끄러져 오지 않게), 그 뒤로 켠다
-  const [glide, setGlide] = useState(false);
+  // 말풍선에 보이고 있는 단계. 넘길 때 옛 글이 사라질 때까지(TIP_OUT_MS) step 보다 한 박자 늦게 따라간다
+  const [shown, setShown] = useState<number | null>(null);
+  const shownRef = useRef<number | null>(null);
+  const settledRef = useRef(false); // 말풍선이 새 자리에 다 나타났는지 (사라지는 중에 또 누르면 한 단계를 건너뛰지 않게)
   const router = useRouter();
   const { goHome } = useChat();
   // '이동·기다리기'가 다시 그릴 때마다 처음부터 시작하지 않게, 매번 새로 만들어지는 함수는 ref 로 본다
@@ -258,7 +265,6 @@ export default function OnboardingTour() {
     setReady(false);
     setMentorsMissing(false);
     risen.current = false;
-    setGlide(false);
     setStep(WELCOME);
   }, []);
 
@@ -281,9 +287,24 @@ export default function OnboardingTour() {
   );
 
   const go = useCallback((next: number) => {
-    setReady(false); // 앞 단계 자리에서 흐리게 있다가 새 자리로 옮긴다
+    if (!settledRef.current) return; // 말풍선이 사라지거나 나타나는 중이면 받지 않는다
+    settledRef.current = false;
+    setReady(false); // 옛 자리에서 옛 글 그대로 사라진다
     setStep(next);
   }, []);
+
+  // 말풍선 글 바꾸기: 처음 열 때·'동작 줄이기'면 바로, 단계를 넘길 때는 옛 글이 다 사라진 뒤에
+  useEffect(() => {
+    if (step === null || shown === null || shown === step || reduceMotion) {
+      setShown(step); // eslint-disable-line react-hooks/set-state-in-effect -- 넘김이 아닐 때는 기다리지 않는다
+      return;
+    }
+    const timer = window.setTimeout(() => setShown(step), TIP_OUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [step, shown, reduceMotion]);
+  useEffect(() => {
+    shownRef.current = shown;
+  }, [shown]);
 
   // 여는 길: 같은 탭 새로고침 이어 하기, 개발용 ?tour=1, 다시 보기 신호.
   // 처음 방문 인트로(FirstVisitIntro, #67)가 도는 중이면 끝난 뒤에 연다 (afterIntro)
@@ -388,17 +409,14 @@ export default function OnboardingTour() {
             if (cancelled) return;
             layoutRef.current();
             primaryRef.current?.focus({ preventScroll: true });
-            // 처음 자리를 잡은 다음 그림부터 위치 이동을 미끄럽게 (단계를 옮길 때)
-            window.requestAnimationFrame(() => {
-              if (!cancelled) setGlide(true);
-            });
           }),
         delay,
       );
     const tick = () => {
       if (cancelled) return;
       const onPage = !s || window.location.pathname === s.page;
-      if (onPage && (!first || visibleTargets(first).length > 0)) {
+      // 말풍선 글이 새 단계로 바뀐 뒤에 잰다 (옛 글 크기로 자리를 잡지 않게)
+      if (onPage && (!first || visibleTargets(first).length > 0) && shownRef.current === step) {
         if (mentorStep) window.scrollTo(0, 0);
         setWaiting(false);
         if (s?.sidebar) afterSidebarSlide(() => settle()); // 사이드바가 다 나온 순간 잰다
@@ -502,18 +520,30 @@ export default function OnboardingTour() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [step, finish, go, prevOf]);
 
+  // 말풍선이 새 단계 글로 새 자리에 다 나타났는지 (멘토 목록을 기다리는 안내도 나타난 것으로 본다)
+  const tipVisible = step !== null && shown === step && (ready || waiting);
+  useEffect(() => {
+    settledRef.current = tipVisible;
+  }, [tipVisible]);
+
   if (step === null) return null;
 
-  const current = step === WELCOME ? null : TOUR_STEPS[step];
+  const view = shown ?? step; // 말풍선에 보이는 단계 (넘기는 동안 옛 단계)
+  const current = view === WELCOME ? null : TOUR_STEPS[view];
   const total = TOUR_STEPS.length;
-  const last = step === total - 1;
-  // 위치(left·top)는 처음 자리를 잡은 뒤에만 미끄럽게 옮긴다. 처음부터 켜 두면 보이지 않던 (0, 0)에서 가운데로
-  // 미끄러져, 아래에서 올라오는 움직임과 겹쳐 "왼쪽 아래에서 비스듬히" 올라오는 것처럼 보인다
+  const last = view === total - 1;
+  // 위치는 움직이지 않는다 (안 보일 때 옮긴다). 사라질 때는 불투명도만, 나타날 때는 불투명도 + 아래에서 떠오르기.
+  // 글이 바뀐 뒤 아직 안 보일 때 TIP_RISE_PX 아래로 내려 두면(움직임 없이) 나타나면서 제자리로 올라온다
+  const swapped = shown === step;
+  const rise = !reduceMotion && step !== WELCOME && swapped && !tipVisible;
   const motion = reduceMotion
     ? ""
-    : glide
-      ? " transition-[left,top,opacity] duration-300 ease-out"
-      : " transition-opacity duration-300 ease-out";
+    : tipVisible
+      ? " transition-[opacity,transform] ease-out"
+      : swapped
+        ? ""
+        : " transition-opacity ease-in";
+  const motionMs = tipVisible ? TIP_IN_MS : TIP_OUT_MS;
   // 손가락으로 누르는 버튼은 휴대폰에서 44px (frontend/CLAUDE.md)
   const btn = "inline-flex h-11 items-center rounded-full text-sm font-bold sm:h-10";
 
@@ -550,7 +580,14 @@ export default function OnboardingTour() {
         className={`absolute w-[340px] max-w-[calc(100vw-32px)] rounded-2xl border-2 border-brand bg-surface px-5 pt-[18px] pb-3.5 text-ink shadow-[0_6px_16px_rgba(11,37,89,.12)]${motion} ${current ? "" : "sm:w-[360px]"}`}
         style={
           pos
-            ? { left: pos.left, top: pos.top, opacity: ready || waiting ? 1 : 0.4, transformOrigin: tailX !== null ? `${tailX}px 100%` : undefined }
+            ? {
+                left: pos.left,
+                top: pos.top,
+                opacity: tipVisible ? 1 : 0,
+                transform: rise ? `translateY(${TIP_RISE_PX}px)` : undefined,
+                transitionDuration: motion ? `${motionMs}ms` : undefined,
+                transformOrigin: tailX !== null ? `${tailX}px 100%` : undefined,
+              }
             : { left: 0, top: 0, opacity: 0 }
         }
       >
@@ -570,7 +607,7 @@ export default function OnboardingTour() {
               <span aria-hidden="true">…</span>
             </p>
             <span id="kkurolog-tour-body" className="sr-only">
-              {total}단계 중 {step + 1}단계
+              {total}단계 중 {view + 1}단계
             </span>
           </div>
         ) : current ? (
@@ -580,13 +617,13 @@ export default function OnboardingTour() {
                 {TOUR_STEPS.map((_, i) => (
                   <span
                     key={i}
-                    className={`h-1.5 rounded-full ${i === step ? "w-4 bg-brand" : "w-1.5 bg-line"}${reduceMotion ? "" : " transition-[width] duration-300"}`}
+                    className={`h-1.5 rounded-full ${i === view ? "w-4 bg-brand" : "w-1.5 bg-line"}${reduceMotion ? "" : " transition-[width] duration-300"}`}
                   />
                 ))}
               </div>
               <span className="text-[12.5px] text-muted">
                 <span className="sr-only">{total}단계 중 </span>
-                {step + 1} / {total}
+                {view + 1} / {total}
               </span>
             </div>
             <h3 id="kkurolog-tour-title" className="mt-0.5 mb-1.5 font-display text-xl text-brand">
@@ -596,14 +633,14 @@ export default function OnboardingTour() {
               {current.body(mobile)}
             </p>
             {/* 건너뛰기는 1단계에만 둔다. 2단계부터는 이전 · 다음(마지막은 "시작하기")만 */}
-            <div className={`flex items-center ${step === 0 ? "justify-between" : "justify-end"}`}>
-              {step === 0 && (
+            <div className={`flex items-center ${view === 0 ? "justify-between" : "justify-end"}`}>
+              {view === 0 && (
                 <button type="button" onClick={finish} className={`${btn} px-1 font-medium text-muted`}>
                   건너뛰기
                 </button>
               )}
               <div className="flex items-center gap-1">
-                {step > 0 && (
+                {view > 0 && (
                   <button type="button" onClick={() => go(prevOf(step))} className={`${btn} px-2.5 text-brand`}>
                     이전
                   </button>
