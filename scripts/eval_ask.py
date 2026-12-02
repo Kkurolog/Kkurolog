@@ -377,6 +377,15 @@ def run_intent(args, settings: RagSettings) -> None:
         for key in ("career_paths", "career_fields"):
             if key in case and sorted(getattr(r, key)) != sorted(case[key]):
                 problems.append(f"{key} {getattr(r, key)} (기대 {case[key]})")
+        # 범위 밖 질문(out_of_scope): kind(이론·시사·실시간·과제·그 밖)와 이어 줄 분야(버튼) 유무.
+        # getattr: 이 칸이 없던 예전 코드로 돌린 기준선에서도 같은 사례 파일을 쓸 수 있게
+        kind, bridge, topic = (getattr(r, name, None) for name in ("oos_kind", "bridge_field", "topic"))
+        if "kind" in case and kind != case["kind"]:
+            problems.append(f"범위 밖 종류 {kind} (기대 {case['kind']})")
+        if "bridge" in case and bool(bridge) != case["bridge"]:
+            problems.append(f"이어 줄 분야 {bridge} (기대 {'있음' if case['bridge'] else '없음'})")
+        if topic is not None and len(topic) > 20:
+            problems.append(f"topic {len(topic)}자 (20자 넘음)")
         ok += not problems
         rows.append({"text": text, "got": r.model_dump(), "problems": problems})
         if problems:

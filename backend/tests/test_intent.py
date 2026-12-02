@@ -725,3 +725,105 @@ def test_pointed_index_out_of_range_uses_all_previous_seniors():
 
 def test_intro_says_gwaje_not_sukje():
     assert "과제를 대신" in ABOUT["what"].body and "숙제를 대신" not in ABOUT["what"].body
+
+
+# ---- 답변 범위 밖 질문 (out_of_scope): 교과 개념·시사·실시간 정보·과제 대행·그 밖 (2026-12-02) ----
+# 답 문장은 모델이 쓰지 않는다. "{topic}에 대한 질문이네요." + 종류별 고정 문구 (intent.oos_reply)
+
+PROMISE_WORDS = ("찾아 드릴", "찾아드릴", "찾아볼게", "찾아 볼게", "알려 드릴게")
+
+
+def oos(kind, topic="경제학의 수요 곡선", bridge=None):
+    return IntentResult(intent="out_of_scope", oos_kind=kind, topic=topic, bridge_field=bridge)
+
+
+def test_out_of_scope_reply_is_topic_line_plus_kind_text():
+    from app.rag.intent import OOS_TEXT
+
+    for kind, text in OOS_TEXT.items():
+        reply = fixed_reply_for(oos(kind))
+        assert reply.text == f"경제학의 수요 곡선에 대한 질문이네요. {text}"
+        assert not any(word in reply.text for word in PROMISE_WORDS)  # 약속 문장을 쓰지 않는다
+    assert "공식 안내에서 확인해 주세요" in fixed_reply_for(oos("realtime")).text
+    assert "이론이나 개념은 설명하지 않아요" in fixed_reply_for(oos("theory")).text
+
+
+def test_out_of_scope_without_kind_is_other():
+    from app.rag.intent import OOS_TEXT
+
+    assert fixed_reply_for(oos(None)).text.endswith(OOS_TEXT["other"])
+
+
+def test_out_of_scope_topic_is_cut_and_dropped_when_unsafe():
+    from app.rag.intent import OOS_TEXT, clean_topic
+
+    assert clean_topic("가" * 20) == "가" * 20
+    assert clean_topic("가" * 21) is None  # 20자를 넘으면 자르지 않고 첫 문장을 뺀다 (자르면 문장이 깨진다)
+    assert clean_topic("  “경제학의 수요 곡선”  ") == "경제학의 수요 곡선"
+    # 낱말 모양만 비슷한 평범한 주제는 지우지 않는다 (예전 규칙은 20개 중 19개를 지웠다)
+    for keep in ["MZ세대의 퇴사 이유", "조선 시대 신분제", "현대 미술이 어려운 이유", "사형제 반대 의견", "의대 정원 확대 논란",
+                 "서울대 정시 등급컷", "태재대 입학 전형", "학교 휴대폰 수거", "대학교 등록금 인상", "고등학교 수학 과목"]:
+        assert clean_topic(keep) == keep, keep
+    # 코드가 지우는 것: 메일·전화번호·주소·6자리 넘는 숫자 (사람 이름·"우리 학교"는 지시문이 맡는다)
+    for unsafe in ["test@example.com 문의", "010-1234-5678 연락처", "서울시 강남구 역삼동", "역삼동 123-4 근처",
+                   "https://example.com 글", "학번 202312345", "", None]:
+        assert clean_topic(unsafe) is None, unsafe
+        # topic 을 지우면 첫 문장("…에 대한 질문이네요.")을 빼고 종류 문구만
+        assert fixed_reply_for(oos("other", topic=unsafe)).text == OOS_TEXT["other"]
+
+
+def test_out_of_scope_bridge_button_only_for_known_field():
+    assert fixed_reply_for(oos("theory", bridge="business_social_innovation")).follow_ups == [
+        "경영·사회혁신 쪽 선배 이야기가 있는지 찾아볼까요?"
+    ]
+    assert fixed_reply_for(oos("theory", bridge=None)).follow_ups == []
+    assert fixed_reply_for(oos("theory", bridge="economics")).follow_ups == []  # 목록에 없는 값이면 버튼 없음
+    reply = fixed_reply_for(oos("theory", bridge="science_engineering"))
+    assert "찾아볼까요" not in reply.text  # 버튼 문장은 본문에 넣지 않는다
+
+
+def test_out_of_scope_skips_search_and_answer_model_and_logs_kind():
+    p, gen, _ = pipeline_with(oos("theory", bridge="business_social_innovation"))
+    result = p.answer("경제학에서 수요그래프 왜 우하향하게 그려져?")
+    assert gen.calls == [] and result.sources == []  # 검색·답변 모델을 부르지 않는다
+    assert result.answer_type == "off_topic" and result.intent == "out_of_scope"
+    assert result.answer.startswith("경제학의 수요 곡선에 대한 질문이네요.")
+    assert result.trace.route == "fixed" and result.trace.fixed_reply == "oos:theory"
+    res = to_ask_response(result)
+    assert res.has_enough_evidence is True and res.intent == "out_of_scope"
+    assert res.follow_ups == ["경영·사회혁신 쪽 선배 이야기가 있는지 찾아볼까요?"]
+
+
+def test_out_of_scope_fields_are_cleaned_after_analysis():
+    base = {"has_greeting": False, "user_context": None, "confidence": "high", "emotional_state": "none", "feeling": None}
+    payload = {**base, "intent": "out_of_scope", "oos_kind": None, "topic": "롤 티어", "bridge_field": "economics"}
+    analyzer, _ = analyzer_with(json_response(payload))
+    result = analyzer.analyze("롤 티어 올리는 법 알려줘")
+    assert result.oos_kind == "other" and result.bridge_field is None  # 종류가 없으면 other, 모르는 분야는 버린다
+    payload = {**base, "intent": "career_question", "oos_kind": "theory", "topic": "x", "bridge_field": "dev_it"}
+    analyzer, _ = analyzer_with(json_response(payload))
+    result = analyzer.analyze("경제학과 간 선배 있어?")
+    assert result.oos_kind is None and result.topic is None and result.bridge_field is None
+
+
+def test_out_of_scope_is_known_to_schema_api_and_classifier():
+    from typing import get_args
+
+    from app import schemas
+    from app.rag import intent as intent_module
+
+    assert sorted(get_args(schemas.Intent)) == sorted(get_args(intent_module.Intent))
+    assert sorted(intent_module.INTENT_SCHEMA["properties"]["intent"]["enum"]) == sorted(get_args(intent_module.Intent))
+    assert sorted(intent_module.INTENT_SCHEMA["properties"]["oos_kind"]["anyOf"][0]["enum"]) == sorted(
+        get_args(intent_module.OosKind)
+    )
+    assert {"oos_kind", "topic", "bridge_field"} <= set(intent_module.INTENT_SCHEMA["required"])
+
+
+def test_homework_and_rule_breaking_moved_out_of_smalltalk():
+    from app.rag.intent import INTENT_SYSTEM_PROMPT
+
+    smalltalk_line = next(line for line in INTENT_SYSTEM_PROMPT.splitlines() if line.startswith('- "smalltalk"'))
+    assert "숙제" not in smalltalk_line and "지시" not in smalltalk_line
+    assert "경제학과 간 선배 있어?" in INTENT_SYSTEM_PROMPT  # 학과·진학 경계 예시
+    assert "청년 실업 심한데 취업 준비 어떻게 해?" in INTENT_SYSTEM_PROMPT
