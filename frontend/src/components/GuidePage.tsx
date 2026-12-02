@@ -68,9 +68,11 @@ export default function GuidePage() {
     if (!document.documentElement.hasAttribute("data-first-visit")) return;
     setPeel(0); // eslint-disable-line react-hooks/set-state-in-effect -- 그리기 전에 펼친 상태로 바꿔야 한다
     setIntroPending(true);
-    function fold() {
+    function fold(e: Event) {
       setIntroPending(false);
-      latest.current.animateTo(latest.current.rest, 700, undefined, true);
+      // 첫 인사(온보딩 투어)로 이어질 때는 접는 움직임 없이 접힌 채로 나타난다 (detail.instant)
+      if ((e as CustomEvent<{ instant?: boolean }>).detail?.instant) setPeel(null);
+      else latest.current.animateTo(latest.current.rest, 700, undefined, true);
     }
     window.addEventListener("kkurolog:intro-reveal", fold, { once: true });
     return () => window.removeEventListener("kkurolog:intro-reveal", fold);

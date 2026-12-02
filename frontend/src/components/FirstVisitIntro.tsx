@@ -3,6 +3,9 @@
 //       → 한 번 깜빡, 좌우로 두리번 → 화면 요소가 나타남:
 //         사이드바(data-intro="fade") 페이드인 + 가운데 글·입력창(data-intro="rise") 살짝 아래에서 떠오르며 페이드인 (같은 0.7초),
 //         같은 순간 오른쪽 아래 가이드 귀퉁이도 펼쳐져 있다가 접히기 시작한다 (GuidePage 가 'kkurolog:intro-reveal' 신호를 받아 접음)
+//   단, 온보딩 투어를 아직 안 봤으면(대부분의 처음 방문) 두리번 뒤 바로 첫 인사로 잇는다:
+//         꾸로록 말풍선("꾸로록에 온 걸 환영해요!")이 뜨고 회색 막이 페이드인되며, 화면 요소도 같은 속도(GREET_FADE_MS)로 페이드인.
+//         귀퉁이는 접힌 채로 같이 나타난다. 말풍선·막은 OnboardingTour 가 그린다 (TOUR_START_EVENT)
 // 인트로 동안 화면 요소는 globals.css 가 숨겨 둔다 (html[data-first-visit] [data-intro] …). 바탕은 메인 화면의 노트 줄 그대로.
 //
 // '처음 방문'은 이 브라우저 기준이다: 방문 표시(VISITED_KEY)도 대화 기록도 없으면 처음으로 본다.
@@ -13,6 +16,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { GREET_FADE_MS, TOUR_DONE_KEY, TOUR_START_EVENT, TOUR_VERSION } from "@/lib/tour";
 import { KkuroEyes } from "./Kkuro";
 
 export const VISITED_KEY = "kkurolog-visited";
@@ -49,6 +53,25 @@ export default function FirstVisitIntro() {
     const timers: number[] = [];
     let done = false;
 
+    // 온보딩 투어를 아직 안 봤는지 (봤으면 첫 인사 없이 원래대로 나타난다)
+    function tourPending() {
+      try {
+        return localStorage.getItem(TOUR_DONE_KEY) !== TOUR_VERSION;
+      } catch {
+        return false;
+      }
+    }
+
+    // 첫 인사로 잇기: 화면 요소(귀퉁이 포함)는 제자리에서 회색 막과 같은 속도로 페이드인, 귀퉁이는 접힌 채로.
+    // 말풍선과 회색 막은 투어(OnboardingTour)가 같은 순간에 그린다
+    function revealWithGreeting() {
+      document.querySelectorAll<HTMLElement>("[data-intro], [data-intro-hide]").forEach((el) => {
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: GREET_FADE_MS, fill: "backwards" });
+      });
+      window.dispatchEvent(new CustomEvent(INTRO_REVEAL_EVENT, { detail: { instant: true } }));
+      window.dispatchEvent(new Event(TOUR_START_EVENT));
+    }
+
     // 화면 요소 나타내기: 숨김(CSS)을 풀고, 시작 모습(투명·살짝 아래)에서 애니메이션으로 제자리에
     function reveal() {
       document.querySelectorAll<HTMLElement>("[data-intro]").forEach((el) => {
@@ -69,7 +92,8 @@ export default function FirstVisitIntro() {
       done = true;
       timers.forEach(clearTimeout);
       animations.forEach((a) => a.cancel());
-      reveal();
+      if (tourPending()) revealWithGreeting();
+      else reveal();
       html.removeAttribute("data-first-visit");
       root.removeEventListener("pointerdown", finish);
       window.removeEventListener("keydown", finish);

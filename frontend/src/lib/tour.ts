@@ -38,10 +38,13 @@ export type TourStep = {
   body: (mobile: boolean) => string;
 };
 
+// 시작 화면(첫 인사). 메인 화면에서는 노란 꾸로록 위에 말풍선으로 뜬다 (꾸로록이 말을 거는 것처럼)
 export const TOUR_WELCOME = {
   title: "꾸로록에 온 걸 환영해요!",
-  body: "꾸로록의 주요 기능을 하나씩 안내해 드릴게요. 함께 살펴볼까요?",
+  body: ["꾸로록의 주요 기능을 하나씩 안내해 드릴게요.", "함께 살펴볼까요?"], // 한 줄씩
 };
+// 첫 인사 때 회색 막이 나타나는 시간. 처음 방문 인트로가 이어서 화면 요소를 같은 속도로 나타나게 한다 (FirstVisitIntro)
+export const GREET_FADE_MS = 450;
 
 export const TOUR_STEPS: TourStep[] = [
   {
