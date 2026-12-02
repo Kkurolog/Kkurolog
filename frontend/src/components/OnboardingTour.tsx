@@ -61,10 +61,10 @@ const TIP_OUT_MS = 120;
 const TIP_IN_MS = 200;
 const TIP_RISE_PX = 8;
 const GLIDE_MS = 380;
-const FIRST_GLIDE_MS = 460; // 시작 화면 → 1단계 (꾸로록 → 입력창)만 조금 더 천천히
+const FIRST_GLIDE_MS = 960; // 시작 화면 → 1단계 (꾸로록 → 입력창)만 조금 더 천천히
 // 스포트라이트를 미끄러뜨리지 않는 넘김(단계 표의 glide: false)에서는 새 자리에 스포트라이트가 생긴 뒤
 // 이만큼 더 기다렸다가 말풍선이 떠오른다 (비춘 곳을 먼저 보게)
-const NO_GLIDE_HOLD_MS = 240;
+const NO_GLIDE_HOLD_MS = 290;
 // 화면이 바뀌는 넘김(사이드바를 열고 닫거나 다른 화면으로 감): 말풍선이 다 사라진 뒤(SCREEN_SWITCH_DELAY_MS)에 화면을 바꾼다.
 // 예전에는 말풍선이 떠 있는 채로 사이드바가 툭 사라지고 화면이 밀리고 바뀌어 어색했다.
 // (화면이 바뀌는 동안 막을 잠깐 더 어둡게 하는 '장막'도 두었다가, 배경 색이 달라져 보여 뺐다)
