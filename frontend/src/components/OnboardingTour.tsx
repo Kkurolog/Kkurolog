@@ -120,6 +120,42 @@ function placeTip(a: Spot | null, place: TourPlace, tw: number, th: number): Pos
   };
 }
 
+// ---- 처음 방문 인트로(components/FirstVisitIntro.tsx, #67)와 겹치지 않게 ----
+// 인트로가 도는 동안에는 <html data-first-visit> 가 붙어 있다 (layout.tsx 의 <head> 스크립트가 붙이고, 인트로가 끝날 때 뗀다).
+// 인트로는 끝나는 순간부터 0.7초 동안 화면 요소를 나타나게 하고 가이드 귀퉁이를 접는다 (FirstVisitIntro APPEAR = 700ms).
+// 그래서 속성이 사라지고 INTRO_SETTLE_MS 가 지난 뒤에 투어를 연다. 인트로 파일은 고치지 않는다.
+// 속성이 없으면(두 번째 방문부터, '동작 줄이기') 바로 연다. 속성이 끝내 안 사라져도 INTRO_MAX_MS 뒤에는 연다.
+const INTRO_SETTLE_MS = 800; // 인트로가 끝난 뒤 화면 요소가 다 나타날 때까지 (700ms + 여유)
+const INTRO_MAX_MS = 8000; // 인트로가 멈춰도 투어가 영영 안 뜨지 않게
+
+function afterIntro(run: () => void): () => void {
+  const html = document.documentElement;
+  let timer = 0;
+  if (!html.hasAttribute("data-first-visit")) {
+    timer = window.setTimeout(run, 0);
+    return () => window.clearTimeout(timer);
+  }
+  let done = false;
+  const start = (delay: number) => {
+    if (done) return;
+    done = true;
+    observer.disconnect();
+    window.clearTimeout(fallback);
+    timer = window.setTimeout(run, delay);
+  };
+  const observer = new MutationObserver(() => {
+    if (!html.hasAttribute("data-first-visit")) start(INTRO_SETTLE_MS);
+  });
+  observer.observe(html, { attributes: true, attributeFilter: ["data-first-visit"] });
+  const fallback = window.setTimeout(() => start(0), INTRO_MAX_MS);
+  return () => {
+    done = true;
+    observer.disconnect();
+    window.clearTimeout(fallback);
+    window.clearTimeout(timer);
+  };
+}
+
 // 같은 탭 새로고침 때 이어 할 단계
 function readSession(): number | null {
   try {
@@ -198,16 +234,17 @@ export default function OnboardingTour() {
     setStep(next);
   }, []);
 
-  // 여는 길: 같은 탭 새로고침 이어 하기, 개발용 ?tour=1, 다시 보기 신호
+  // 여는 길: 같은 탭 새로고침 이어 하기, 개발용 ?tour=1, 다시 보기 신호.
+  // 처음 방문 인트로(FirstVisitIntro, #67)가 도는 중이면 끝난 뒤에 연다 (afterIntro)
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    const stop = afterIntro(() => {
       const resume = readSession();
       if (resume !== null) setStep(resume);
       else if (new URLSearchParams(window.location.search).get("tour") === "1") open();
-    }, 0);
+    });
     window.addEventListener(TOUR_START_EVENT, open);
     return () => {
-      window.clearTimeout(timer);
+      stop();
       window.removeEventListener(TOUR_START_EVENT, open);
     };
   }, [open]);
