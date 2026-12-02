@@ -318,8 +318,11 @@ export default function OnboardingTour() {
   const go = useCallback((next: number) => {
     if (!settledRef.current) return; // 말풍선이 사라지거나 나타나는 중이면 받지 않는다
     settledRef.current = false;
-    // 지금 구멍 자리를 적어 둔다. 새 자리를 잡으면 스포트라이트가 여기서부터 미끄러져 간다
-    if (!reduceMotionRef.current) fromRef.current = { spots: spotsRef.current };
+    // 지금 구멍 자리를 적어 둔다. 새 자리를 잡으면 스포트라이트가 여기서부터 미끄러져 간다.
+    // 들어가거나 나오는 단계가 glide: false 면 적지 않는다 → 새 자리에 바로 생긴다 (말풍선만 떠오른다)
+    const here = shownRef.current;
+    const noGlide = [here, next].some((i) => i !== null && i >= 0 && TOUR_STEPS[i]?.glide === false);
+    fromRef.current = reduceMotionRef.current || noGlide ? null : { spots: spotsRef.current };
     setReady(false); // 옛 자리에서 옛 글 그대로 사라진다
     setStep(next);
   }, []);
