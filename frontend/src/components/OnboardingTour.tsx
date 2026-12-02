@@ -6,6 +6,8 @@
 //  - 흐림 막: 남색 반투명 + 흐림(blur 3px). 비출 곳만 SVG mask 로 구멍을 낸다 (흐림이 구멍 안쪽을 덮지 않는다)
 //  - 스포트라이트 테두리: 구멍 둘레의 노란(accent) 테두리
 //  - 말풍선: 진행 점 · "n / 5" · 제목 · 본문 · 건너뛰기(1단계만) · 이전 · 다음(마지막은 "시작하기")
+//  - 시작 화면(첫 인사): 메인 화면이면 노란 꾸로록(돔) 위에 꼬리 달린 말풍선으로 뜬다. 돔은 막에 구멍을 내 밝게 둔다 (노란 테두리 없음).
+//    말풍선은 꾸로록 쪽에서 톡 튀어나오고, 회색 막은 GREET_FADE_MS 동안 페이드인. 돔이 없는 화면이면 가운데에 꼬리 없이
 // 키보드: → 다음, ← 이전, Esc 건너뛰기. Tab 은 말풍선 안에서만 돈다. '동작 줄이기'면 움직임 없이.
 // 화면 이동: 멘토 화면은 router.push("/mentors"), 첫 화면은 로고와 같이 goHome() + router.push("/") (페이지를 새로 부르지 않는다).
 // 이동 뒤에는 비출 요소가 나타날 때까지 기다린다. 멘토 목록은 최대 15초 ("선배 목록을 불러오고 있어요"), 없으면 3·4단계를 건너뛴다.
@@ -28,6 +30,7 @@ import {
   TOUR_STEPS,
   TOUR_VERSION,
   TOUR_WELCOME,
+  GREET_FADE_MS,
   type TourHole,
   type TourPlace,
 } from "@/lib/tour";
@@ -38,10 +41,12 @@ type Spot = { shape: "rect" | "circle"; x: number; y: number; w: number; h: numb
 type Pos = { left: number; top: number };
 
 const WELCOME = -1; // 시작 화면
-// 시작 화면이 뜨는 움직임: 처음 방문 인트로(FirstVisitIntro)의 꾸로록 돔과 같이 화면 아래에서 '통통' 올라온다 (같은 시간·곡선)
-const RISE_MS = 650;
-const RISE_BOUNCE = "cubic-bezier(0.34, 1.4, 0.64, 1)"; // 살짝 지나쳤다 돌아오는 '통통' (FirstVisitIntro 의 BOUNCE 와 같음)
-const VEIL_FADE_MS = 300; // 흐림 막이 나타나는 시간
+// 시작 화면이 뜨는 움직임: 말풍선이 꾸로록 쪽(아래 가운데)에서 톡 튀어나오고, 흐림 막은 GREET_FADE_MS 동안 나타난다
+const POP_MS = 480;
+const POP_DELAY_MS = 120;
+const VEIL_FADE_MS = GREET_FADE_MS; // 흐림 막이 나타나는 시간 (처음 방문 인트로가 화면 요소를 같은 속도로 나타나게 한다)
+const WELCOME_ABOVE_DOME = 24; // 첫 인사 말풍선 꼬리 끝과 꾸로록 머리 사이 (px)
+const TAIL = 12; // 말풍선 꼬리 높이 (px)
 const GAP = 16; // 말풍선과 구멍 사이
 const EDGE = 16; // 화면 가장자리 여백
 
@@ -202,6 +207,7 @@ export default function OnboardingTour() {
   const [step, setStep] = useState<number | null>(null); // null: 닫힘, -1: 시작 화면, 0~: 단계
   const [spots, setSpots] = useState<Spot[]>([]);
   const [pos, setPos] = useState<Pos | null>(null); // null 이면 아직 자리를 못 잡음 (보이지 않게)
+  const [tailX, setTailX] = useState<number | null>(null); // 첫 인사 말풍선 꼬리의 가로 위치 (말풍선 안 기준). null 이면 꼬리 없음
   const [ready, setReady] = useState(false); // 이번 단계의 자리를 다 잡았는지 (잡는 동안은 흐리게)
   const [waiting, setWaiting] = useState(false); // 멘토 목록을 기다리는 중 (말풍선에 안내 문구)
   const [mentorsMissing, setMentorsMissing] = useState(false); // 멘토 목록을 못 불러와 3·4단계를 건너뛰었는지
@@ -272,8 +278,27 @@ export default function OnboardingTour() {
     const s = step === WELCOME ? null : TOUR_STEPS[step];
     const next = s ? s.holes(mobile).map(measure).filter((x): x is Spot => x !== null) : [];
     const tip = tipRef.current.getBoundingClientRect();
+    if (!s) {
+      // 시작 화면: 메인 화면의 노란 꾸로록 위에 말풍선 (돔은 구멍으로 밝게). 돔이 없으면 가운데
+      const dome = measure({ targets: [{ tour: "kkuro-dome" }], shape: "circle", pad: 0 });
+      if (dome) {
+        const cx = dome.x + dome.w / 2;
+        const left = Math.max(EDGE, Math.min(cx - tip.width / 2, window.innerWidth - tip.width - EDGE));
+        const top = Math.max(EDGE, dome.y - WELCOME_ABOVE_DOME - TAIL - tip.height);
+        setSpots([dome]);
+        setPos({ left, top });
+        setTailX(cx - left);
+      } else {
+        setSpots([]);
+        setPos(placeTip(null, "below", tip.width, tip.height));
+        setTailX(null);
+      }
+      setReady(true);
+      return;
+    }
+    setTailX(null);
     setSpots(next);
-    setPos(placeTip(s ? (next[0] ?? null) : null, s ? s.place(mobile) : "below", tip.width, tip.height));
+    setPos(placeTip(next[0] ?? null, s.place(mobile), tip.width, tip.height));
     setReady(true);
   }, [step, mobile]);
 
@@ -376,17 +401,20 @@ export default function OnboardingTour() {
     };
   }, [step, layout]);
 
-  // 시작 화면: 자리를 잡은 순간(화면에 그리기 전) 아래에서 올라오는 움직임을 건다. '동작 줄이기'면 움직이지 않는다
+  // 시작 화면: 자리를 잡은 순간(화면에 그리기 전) 말풍선이 꾸로록 쪽에서 톡 튀어나오고 흐림 막이 나타난다.
+  // '동작 줄이기'면 움직이지 않는다
   useLayoutEffect(() => {
     if (step !== WELCOME || !ready || !pos || risen.current) return;
     risen.current = true;
     if (reduceMotion) return;
-    const from = window.innerHeight - pos.top + 40; // 화면 아래 밖에서 시작
-    tipRef.current?.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }], {
-      duration: RISE_MS,
-      easing: RISE_BOUNCE,
-      fill: "backwards",
-    });
+    tipRef.current?.animate(
+      [
+        { opacity: 0, transform: "translateY(16px) scale(0.6)" },
+        { opacity: 1, transform: "translateY(-4px) scale(1.03)", offset: 0.7 },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: POP_MS, delay: POP_DELAY_MS, easing: "ease-out", fill: "backwards" },
+    );
     veilRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: VEIL_FADE_MS, fill: "backwards" });
   }, [step, ready, pos, reduceMotion]);
 
@@ -450,8 +478,8 @@ export default function OnboardingTour() {
         className="pointer-events-none absolute inset-0 bg-[rgba(11,37,89,0.38)] backdrop-blur-[3px]"
         style={spots.length ? maskStyle(spots) : undefined}
       />
-      {/* 스포트라이트 테두리 */}
-      {spots.map((s, i) => (
+      {/* 스포트라이트 테두리 (시작 화면의 꾸로록 구멍에는 두르지 않는다) */}
+      {step !== WELCOME && spots.map((s, i) => (
         <div
           key={i}
           aria-hidden="true"
@@ -467,8 +495,20 @@ export default function OnboardingTour() {
         aria-labelledby="kkurolog-tour-title"
         aria-describedby="kkurolog-tour-body"
         className={`absolute w-[340px] max-w-[calc(100vw-32px)] rounded-2xl border-2 border-brand bg-surface px-5 pt-[18px] pb-3.5 text-ink shadow-[0_6px_16px_rgba(11,37,89,.12)]${motion} ${current ? "" : "sm:w-[360px]"}`}
-        style={pos ? { left: pos.left, top: pos.top, opacity: ready || waiting ? 1 : 0.4 } : { left: 0, top: 0, opacity: 0 }}
+        style={
+          pos
+            ? { left: pos.left, top: pos.top, opacity: ready || waiting ? 1 : 0.4, transformOrigin: tailX !== null ? `${tailX}px 100%` : undefined }
+            : { left: 0, top: 0, opacity: 0 }
+        }
       >
+        {/* 첫 인사 말풍선 꼬리: 노란 꾸로록 쪽을 가리킨다 */}
+        {current === null && tailX !== null && (
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-[13px] size-[22px] -translate-x-1/2 rotate-45 rounded-br-[4px] border-r-2 border-b-2 border-brand bg-surface"
+            style={{ left: tailX }}
+          />
+        )}
         {current && waiting ? (
           // 멘토 목록을 기다리는 동안 (3단계라 건너뛰기 없음. 15초가 지나면 저절로 5단계로 간다)
           <div className="flex min-h-11 items-center">
@@ -532,7 +572,11 @@ export default function OnboardingTour() {
               {TOUR_WELCOME.title}
             </h2>
             <p id="kkurolog-tour-body" className="mb-4 text-[15px] leading-[1.65] break-keep text-body">
-              {TOUR_WELCOME.body}
+              {TOUR_WELCOME.body.map((line, i) => (
+                <span key={i} className="block">
+                  {line}
+                </span>
+              ))}
             </p>
             <div className="flex items-center justify-end gap-2">
               <button type="button" onClick={finish} className={`${btn} px-2 font-medium text-muted`}>
