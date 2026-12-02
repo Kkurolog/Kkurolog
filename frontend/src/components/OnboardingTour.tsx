@@ -303,8 +303,8 @@ export default function OnboardingTour() {
     setReady(true);
   }, [step, mobile]);
 
-  // 투어가 떠 있는 동안 아래 화면의 반복 움직임(스티커 둥실·반짝이·눈 깜빡임 등)을 멈춘다 (globals.css html[data-tour-open]).
-  // 막에 흐림이 있던 때 버벅임을 줄이려고 넣었다. 흐림을 뺀 지금은 꼭 필요하지 않지만, 투어 중 화면이 차분하도록 그대로 둔다
+  // 투어가 떠 있는 동안 <html data-tour-open> 을 붙인다. 가이드 귀퉁이의 '넘겨서 사용 가이드 보기' 말풍선이
+  // 투어 말풍선과 겹쳐 보이지 않게 숨긴다 (globals.css). 투어를 닫으면 다시 보인다
   const tourOpen = step !== null;
   useEffect(() => {
     if (!tourOpen) return;
