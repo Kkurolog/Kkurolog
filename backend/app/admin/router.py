@@ -48,6 +48,7 @@ from app.admin.models import (
 from app.mail import store as store_module
 from app.mail.config import MailNotConfigured, mail_enabled
 from app.mail.mail_settings import DEFAULTS, NUMBER_KEYS
+from app.services import mentors as mentor_service
 from app.mail.reply_parser import INQUIRY_ID_PATTERN
 from app.mail.store import StoreError
 
@@ -160,9 +161,11 @@ def admin_mentors() -> list[AdminMentor]:
 def create_mentor(body: MentorCreate) -> AdminMentor:
     store = _store()
     try:
-        return AdminMentor(**store.insert_mentor(body.model_dump()))
+        created = AdminMentor(**store.insert_mentor(body.model_dump()))
     except StoreError as err:
         raise _store_error(err) from None
+    mentor_service.clear_cache()  # 학생 화면 멘토 목록에 바로 보이게
+    return created
 
 
 # 비워도(null) 되는 칸. 나머지 칸에 null 을 보내면 "안 바꿈"으로 본다
@@ -182,6 +185,7 @@ def update_mentor(mentor_id: str, body: MentorUpdate) -> AdminMentor:
         raise _store_error(err) from None
     if not row:
         raise HTTPException(status_code=404, detail="멘토를 찾을 수 없어요.")
+    mentor_service.clear_cache()  # 동의·연락 가능을 끄면 학생 화면에서 바로 빠지게
     return AdminMentor(**row)
 
 
@@ -200,6 +204,7 @@ def delete_mentor(mentor_id: str) -> Response:
         raise _store_error(err) from None
     if not deleted:
         raise HTTPException(status_code=404, detail="멘토를 찾을 수 없어요.")
+    mentor_service.clear_cache()
     return Response(status_code=204)
 
 
