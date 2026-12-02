@@ -180,6 +180,15 @@ def test_crisis_shown_again_is_recorded_as_short_notice(store):
     assert store.rows[0]["fixed_reply"] == "safety_short"
 
 
+def test_short_reply_right_after_crisis_is_saved_as_sensitive(store):
+    """위기 안내 바로 뒤의 짧은 말(A2)은 민감 기록. 고정 문구라 답변 글은 저장하지 않는다."""
+    data = ask("고마워", previous_answer=answer_service.SAFETY_MESSAGE).json()
+    row = store.rows[0]
+    assert data["answer"] == answer_service.CRISIS_FOLLOWUP_MESSAGE and data["answer_type"] == "off_topic"
+    assert (row["route"], row["fixed_reply"], row["sensitive"]) == ("crisis_followup", "crisis_followup", True)
+    assert row["emotional_state"] == "T0" and row["answer"] is None
+
+
 def test_demo_fast_greeting_and_keywords_are_saved(store):
     ask("안녕")
     ask("주제밖 질문이에요")
