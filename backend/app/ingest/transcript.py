@@ -11,7 +11,9 @@
 
 같이 하는 일
 - 머리말: 파일 맨 위 "---" 두 줄 사이에 "인터뷰날짜: 2026-11-20" 처럼 적은 정보를 읽는다 (없어도 된다).
-- 맞장구 빼기: "네", "음", "아하" 처럼 맞장구만 있는 말은 뺀다 → 졸업생의 답이 중간에 끊기지 않는다.
+- 맞장구 빼기: "네", "음", "아하" 처럼 맞장구만 있는 말이 다른 사람의 말 중간에 끼어들었으면 뺀다 → 졸업생의 답이 중간에 끊기지 않는다.
+  질문 바로 뒤의 "네."(대답)와 말한 사람 표시가 없는 대본의 맞장구는 남긴다.
+- 형식 알아보기: 차례 시작 줄이 3개 이상이고 글 줄의 20% 이상일 때만 대본으로 본다 (기사 속 시간표 몇 줄은 대본이 아니다).
 - 받아쓰기 교정: 용어 사전(app/glossary_terms.json)의 stt 칸에 적어 둔 틀린 말을 바른 말로 바꾼다 (예: 버캠 → 거캠).
   무엇을 몇 번째 줄에서 바꿨는지 기록해 검토 화면에 보여준다.
 - 꼬리 빼기: 맨 끝의 "clovanote.naver.com" 같은 내보내기 꼬리 줄.
@@ -39,6 +41,7 @@ FORMAT_NAMES: dict[str, str] = {
 }
 
 MIN_TURN_HEADERS = 3  # 이런 줄이 이만큼 있어야 받아쓰기 대본으로 본다 (우연히 한두 줄 닮은 글을 잘못 바꾸지 않게)
+MIN_TURN_HEADER_RATIO = 0.2  # 그리고 글이 있는 줄의 이 비율 이상이어야 한다
 MAX_BACKCHANNEL_CHARS = 15
 MAX_CORRECTIONS = 300  # 기록으로 남기는 교정 개수 (이보다 많아도 교정은 모두 한다)
 
@@ -124,7 +127,11 @@ def detect_format(lines: list[str]) -> Format:
         elif _TIME_ONLY.match(line):
             counts["time_only"] += 1
     best = max(counts, key=lambda k: counts[k])
-    return best if counts[best] >= MIN_TURN_HEADERS else "plain"  # type: ignore[return-value]
+    filled = sum(1 for line in lines if line.strip())
+    # 대본은 차례 시작 줄이 글 줄의 절반쯤 된다. 기사에 시간표 몇 줄이 섞인 정도로는 대본으로 보지 않는다
+    if counts[best] < MIN_TURN_HEADERS or counts[best] < filled * MIN_TURN_HEADER_RATIO:
+        return "plain"
+    return best  # type: ignore[return-value]
 
 
 def _turn_header(line: str, fmt: Format) -> tuple[bool, str]:
@@ -144,6 +151,18 @@ def is_backchannel(turn_lines: list[str]) -> bool:
     if not text or len(text) > MAX_BACKCHANNEL_CHARS:
         return not text
     return all(word in BACKCHANNEL_WORDS for word in text.split())
+
+
+def _interrupts(before: list[tuple[str, list[str]]], after: list[tuple[str, list[str]]], speaker: str) -> bool:
+    """이 맞장구가 다른 사람의 말 중간에 끼어든 것인가 (그때만 뺀다).
+    "엑시트하고 바로 취업했어요?" 다음의 "네."는 대답이라 남긴다. 말한 사람 표시가 없는 대본은 알 수 없어서 남긴다."""
+    if not speaker or not before:
+        return False
+    prev_speaker, prev_said = before[-1]
+    nxt = next(((s, w) for s, w in after if w and not is_backchannel(w)), None)
+    if nxt is None or prev_speaker == speaker or nxt[0] != prev_speaker:
+        return False
+    return not prev_said[-1].rstrip().endswith(("?", "？"))
 
 
 # ---------------------------------------------------------------- 받아쓰기 교정
@@ -202,9 +221,11 @@ def standardize(raw: str, glossary: dict[str, list[str]] | None = None) -> Stand
                 preamble.append(line)
 
         kept: list[tuple[str, list[str]]] = []
-        for speaker, said in turns:
-            if is_backchannel(said):
-                report.dropped_backchannels += 1 if said else 0
+        for i, (speaker, said) in enumerate(turns):
+            if not said:
+                continue  # 시간 줄만 있고 말이 없는 차례
+            if is_backchannel(said) and _interrupts(kept, turns[i + 1 :], speaker):
+                report.dropped_backchannels += 1
                 continue
             if kept and speaker and kept[-1][0] == speaker:
                 kept[-1][1].extend(said)  # 맞장구를 빼고 나니 같은 사람이 이어서 말함 → 한 차례로
