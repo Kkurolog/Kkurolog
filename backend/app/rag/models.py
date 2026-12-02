@@ -62,6 +62,8 @@ class AnswerTrace(BaseModel):
     used_chunk_ids: list[str] = Field(default_factory=list)  # 답변이 실제로 근거로 삼은 조각
     # 카드마다: 본문과 그 카드가 인용한 원문 사이의 가장 긴 연속 일치 글자 수 (cards.card_copy_lengths). 기록만 한다
     copy_lengths: list[int] = Field(default_factory=list)
+    # 의도를 규칙이 정했으면 그 판정 주체 (예: "rule:bye"). 질문 기록의 intent_model 칸에 모델 이름 대신 적는다
+    intent_stage: str | None = None
     timings: dict[str, int] = Field(default_factory=dict)  # 단계별 걸린 시간(ms): intent, retrieve, context, generate, total
     usage: dict[str, Usage] = Field(default_factory=dict)  # 'intent'(의도 분석), 'answer'(답변 생성)
     settings: dict = Field(default_factory=dict)  # 그때의 주요 설정값 (top_k, max_posts, 유사도 하한 등)
