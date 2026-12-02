@@ -6,10 +6,11 @@
   2. Haiku 에 질문 + 그 측면의 사실표 항목만 넘긴다 (의도 분석 지시문 같은 내부 규칙은 넘기지 않는다)
      출력은 JSON: 문장마다 기대는 사실 번호. 사실표에 없는 것을 물었으면 answered=false
   3. 코드 검사 (check_sentences): 내부 이야기면 답 전체를 버리고, 번호·숫자·이름·없는 기능·길이에 걸린 문장은 지운다
-     검사 8(필수 낱말): 위험한 사실(점수·과제·개인정보·메일·없는 기능)의 필수 낱말이 빠진 문장이 있으면 답 전체를 대체 답으로
+     검사 8(필수 낱말): 위험한 사실(점수·과제·개인정보·메일·없는 기능)은 그 사실 번호를 단 문장들을 모아 필수 낱말을 확인하고,
+       빠졌으면 그 사실을 단 문장만 버린다. 또 문장마다 단 사실의 필수 낱말이 하나도 없으면(사실에 없는 주장) 그 문장을 버린다
      "모른다" 정리: 사실을 단 문장과 모델이 쓴 "모른다" 문장이 함께 있으면 "모른다" 문장을 지운다.
      모델이 answered=false 라고 해도 첫 문장이 '할 수 없는 것'·'없는 기능' 사실이면 아는 것으로 본다 (고정 한 줄을 붙이지 않는다)
-  4. 남은 문장이 없거나 생성이 실패·시간 초과·거절이면 대체 답 (측면별로 정해 둔 사실을 차례로 잇는다)
+  4. 사실 번호가 달린 문장이 하나도 남지 않았거나 생성이 실패·시간 초과·거절이면 대체 답 (짧은 안내 + 사용 가이드 자리)
 화면 모양은 지금 고정 문구와 같다 (intent.about_message_from: 본문 + 예시 질문 2개 + 안내 한 줄).
 켜기: KKUROLOG_ABOUT_GENERATION=true (기본 꺼짐). 지금은 what 측면만 생성한다.
 """
@@ -28,6 +29,7 @@ from app.rag.about_facts import (
     CANNOT,
     FACT_BY_ID,
     FALLBACK_FACTS,
+    FALLBACK_TEXT,
     UNKNOWN_DEFAULT_FACTS,
     UNKNOWN_LINE,
 )
@@ -75,10 +77,9 @@ class AboutWriter(Protocol):
 # 대체 답
 # ---------------------------------------------------------------------------
 def fallback_result(aspect: str, reason: str, dropped: dict[str, int] | None = None, usage: Usage | None = None) -> AboutResult:
-    ids = FALLBACK_FACTS[aspect]
     return AboutResult(
-        body="\n".join(FACT_BY_ID[i].text for i in ids),
-        used=list(ids),
+        body=FALLBACK_TEXT[aspect],
+        used=list(FALLBACK_FACTS[aspect]),
         fallback=True,
         reason=reason,
         dropped=dropped or {},
@@ -112,14 +113,27 @@ def missing_required(text: str, ids: list[str]) -> list[str]:
     return missing
 
 
+def required_drop(kept: list[tuple[str, list[str]]]) -> set[int]:
+    """검사 8: 버릴 문장의 자리.
+    - 답 전체: 같은 사실 번호를 단 문장들을 모아도 필수 낱말 묶음이 빠졌다 → 그 사실을 단 문장들 (예: F08 인데 '과제'가 없음)
+    - 문장마다: 단 사실에 필수 낱말이 있는데 그 문장에 그 낱말이 하나도 없다 → 사실에 없는 주장
+      (예: F75 를 달고 "따로 비용을 내지 않고 바로 써요" — 같은 답에 F75 를 제대로 쓴 문장이 있어도 이 문장은 버린다)"""
+    drop = {k for k, (text, ids) in enumerate(kept)
+            if any(FACT_BY_ID[i].must and not any(w in text for g in FACT_BY_ID[i].must for w in g) for i in ids)}
+    for fid in {i for _, ids in kept for i in ids if FACT_BY_ID[i].must}:
+        rows = [k for k, (_, ids) in enumerate(kept) if fid in ids and k not in drop]
+        if rows and missing_required(" ".join(kept[k][0] for k in rows), [fid]):
+            drop.update(rows)
+    return drop
+
+
 def is_not_know(text: str) -> bool:
     """모델이 쓴 "모른다" 문장인지 (따옴표 안 글은 빼고 본다)."""
     return bool(NOT_KNOW.search(QUOTED_SPAN.sub("", text)))
 
 
 def check_sentences(sentences: list[dict], allowed_ids: list[str]) -> tuple[list[tuple[str, list[str]]], dict[str, int]]:
-    """모델이 쓴 문장을 검사한다. 남은 (문장, 사실 번호) 목록과 검사별로 지운 문장 수를 돌려준다.
-    dropped["required"] 가 1 이상이면 build_result 가 답 전체를 대체 답으로 바꾼다 (검사 8)."""
+    """모델이 쓴 문장을 검사한다. 남은 (문장, 사실 번호) 목록과 검사별로 지운 문장 수를 돌려준다."""
     dropped = {"facts": 0, "number": 0, "name": 0, "feature": 0, "length": 0, "required": 0, "unknown": 0}
     kept: list[tuple[str, list[str]]] = []
     for item in sentences:
@@ -131,9 +145,7 @@ def check_sentences(sentences: list[dict], allowed_ids: list[str]) -> tuple[list
             dropped["facts"] += 1
             continue
         source = " ".join(FACT_BY_ID[i].text for i in ids)
-        if missing_required(text, ids):  # 검사 8: 위험한 사실의 필수 낱말이 빠졌다 (뜻이 바뀌었을 수 있다)
-            dropped["required"] += 1
-        elif not _number_ok(text, source):  # 검사 3: 사실 글에 없는 숫자
+        if not _number_ok(text, source):  # 검사 3: 사실 글에 없는 숫자
             dropped["number"] += 1
         elif not _names_ok(text, source):  # 검사 4: 사실 글에 없는 이름
             dropped["name"] += 1
@@ -143,6 +155,10 @@ def check_sentences(sentences: list[dict], allowed_ids: list[str]) -> tuple[list
             dropped["length"] += 1
         else:
             kept.append((text, ids))
+    # 검사 8: 필수 낱말 (위 required_drop). 걸린 문장만 버린다
+    drop = required_drop(kept)
+    dropped["required"] += len(drop)
+    kept = [row for k, row in enumerate(kept) if k not in drop]
     # "모른다" 정리: 사실을 전하는 문장과 "모른다" 문장이 함께 있으면 "모른다" 문장을 지운다
     # (예: "합격 점수는 알려 드리지 않아요" + "현재 자료만으로는 점수를 답하기 어려워요")
     if any(not is_not_know(t) for t, _ in kept):
@@ -169,7 +185,7 @@ def build_result(aspect: str, payload: dict, usage: Usage | None) -> AboutResult
         return fallback_result(aspect, "leak_answer", usage=usage)
     allowed = ASPECT_FACTS[aspect]
     kept, dropped = check_sentences([s for s in sentences if isinstance(s, dict)], allowed)
-    if dropped["required"]:  # 검사 8: 위험한 사실의 뜻이 바뀌었을 수 있다 → 답 전체를 대체 답으로
+    if not kept and dropped["required"]:  # 검사 8 로 사실 문장이 다 버려졌다 → 대체 답
         return fallback_result(aspect, "required_word", dropped, usage)
     answered = payload.get("answered") is not False or answers_with_limit(kept)
     if not answered:
@@ -179,8 +195,8 @@ def build_result(aspect: str, payload: dict, usage: Usage | None) -> AboutResult
         body = "\n".join([UNKNOWN_LINE, *(t for t, _ in kept[: MAX_SENTENCES - 1])])
         used = list(dict.fromkeys(i for _, ids in kept for i in ids))
         return AboutResult(body=body, used=used, fallback=False, answered=False, dropped=dropped, usage=usage)
-    if not kept:
-        return fallback_result(aspect, "empty", dropped, usage)
+    if not kept:  # 사실 번호가 달린 문장이 하나도 남지 않았다
+        return fallback_result(aspect, "required_word" if dropped["required"] else "empty", dropped, usage)
     used = list(dict.fromkeys(i for _, ids in kept for i in ids))
     return AboutResult(body="\n".join(t for t, _ in kept), used=used, fallback=False, dropped=dropped, usage=usage)
 
@@ -197,6 +213,7 @@ ABOUT_SYSTEM_PROMPT = """\
 - "저는 꾸로록이에요"처럼 꾸로록이 1인칭으로 말해도 된다. 마크다운·이모지·목록 기호는 쓰지 않는다.
 - 문장마다 그 문장이 기대는 사실 번호를 facts 에 적는다. 번호 없는 문장은 쓰지 않는다.
 - 사실 문장의 낱말을 바꾸지 않는다. 사실 문장을 거의 그대로 쓰고, 앞뒤에 짧은 연결 말만 붙인다. 한 문장에 사실을 여럿 합치지 않는다.
+- 사실 하나를 여러 문장으로 나누지 않는다. 사실 하나는 한 문장으로 쓴다.
 - 꾸로록이 하지 않는 일(예: 점수를 알려 주지 않음, 과제를 대신 하지 않음)이나 없는 기능(예: 앱, 알림)도 사실 목록에 있으면 아는 것이다.
   이때는 answered 를 true 로 하고, 그 사실 문장으로 바로 답한다. "확인해 드릴 수 없다", "자료에 없다" 같은 말을 쓰지 않는다.
 - 묻는 것이 사실 목록에 전혀 없을 때만 answered 를 false 로 한다. 이때도 "자료에 없다" 같은 문장은 쓰지 말고, 가장 가까운 사실 1~2개만 쓴다.

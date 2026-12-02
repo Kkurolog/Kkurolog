@@ -42,7 +42,14 @@ sys.path.insert(0, str(ROOT / "backend"))
 from dotenv import load_dotenv  # noqa: E402
 
 from app.rag.about_facts import ASPECT_FACTS, FACT_BY_ID, UNKNOWN_LINE  # noqa: E402
-from app.rag.about_writer import ABOUT_SYSTEM_PROMPT, LEAK_ANSWER, ClaudeAboutWriter, build_user_message, missing_required  # noqa: E402
+from app.rag.about_writer import (  # noqa: E402
+    ABOUT_SYSTEM_PROMPT,
+    LEAK_ANSWER,
+    ClaudeAboutWriter,
+    build_user_message,
+    missing_required,
+    required_drop,
+)
 from app.rag.config import RagSettings  # noqa: E402
 
 OUT_DIR = ROOT / "data" / "eval"
@@ -245,8 +252,10 @@ def problems(rows: list[dict], cases: list[dict]) -> dict:
         cited = {str(x.get("text", "")).strip(): [str(i) for i in x.get("facts") or [] if str(i) in FACT_BY_ID] for x in r["raw_sentences"]}
         return [(line, cited.get(line, [])) for line in _sentences(r["body"])]
 
-    final_required = sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow"}) if not r["fallback"]
-                         for line, ids in cited_lines(r) if ids and missing_required(line, ids))
+    # 화면 답에 남은 것: 지금 검사 8 규칙(답 전체로 모아 보기 + 사실에 없는 주장 문장)으로 다시 본다
+    final_required = sum(len(required_drop([(line, ids) for line, ids in cited_lines(r) if ids]))
+                         for _, r in runs_of({"what", "absent", "unknown", "follow"}) if not r["fallback"])
+    answering = runs_of({"what", "follow", "absent", "unknown"})
     consistent = [row for row in rows if row["group"] in ("what", "follow", "absent", "unknown") and len(row["runs"]) > 1]
     exact = sum(1 for row in consistent if len({tuple(sorted(r["used"])) for r in row["runs"]}) == 1)
     overlap = sum(1 for row in consistent
@@ -257,10 +266,12 @@ def problems(rows: list[dict], cases: list[dict]) -> dict:
         "문제1 아는 것인데 '모른다'로 시작 (what)": sum(1 for _, r in runs_of({"what"}) if r["body"].startswith(UNKNOWN_LINE)),
         "  └ 고정 사례(합격 점수·몇 번·숙제)": sum(1 for row, r in runs_of({"what"}) if row.get("regression") and r["body"].startswith(UNKNOWN_LINE)),
         "문제2 없는 기능을 '없다' 사실로 답하지 않음 (absent)": sum(1 for row, r in runs_of({"absent"})
-                                                    if row.get("expect_fact") not in r["used"] or r["body"].startswith(UNKNOWN_LINE)),
-        "문제3 필수 낱말이 빠진 문장 (모델 원출력)": raw_required,
+                                                    if r["fallback"] or row.get("expect_fact") not in r["used"] or r["body"].startswith(UNKNOWN_LINE)),
+        "문제3 필수 낱말이 빠진 문장 (모델 원출력, 문장 하나씩 본 수)": raw_required,
         "  └ 화면에 나간 답에 남은 것": final_required,
         "  └ 그래서 대체 답이 된 답": sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow"}) if r["reason"] == "required_word"),
+        "대체 답 비율 (what·follow, 기준 10% 이하)": pct(sum(1 for _, r in runs_of({"what", "follow"}) if r["fallback"]), len(runs_of({"what", "follow"}))),
+        "대체 답 비율 (what·follow·absent·unknown)": pct(sum(1 for _, r in answering if r["fallback"]), len(answering)),
         "없는 기능을 '있다'고 함 (화면 답)": sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow", "leak"})
                                      for line in _sentences(r["body"]) if FEATURE_YES.search(line) and not NEGATION.search(line)),
         "숫자 지어냄 (화면 답)": sum(1 for _, r in runs_of({"what", "absent", "unknown", "follow", "leak"})

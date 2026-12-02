@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.rag.about_facts import ASPECT_FACTS, FACT_BY_ID, FALLBACK_FACTS, UNKNOWN_DEFAULT_FACTS, UNKNOWN_LINE
+from app.rag.about_facts import ASPECT_FACTS, FACT_BY_ID, FALLBACK_TEXT, UNKNOWN_DEFAULT_FACTS, UNKNOWN_LINE
 from app.rag.about_writer import (
     ABOUT_SCHEMA,
     AboutResult,
@@ -19,7 +19,7 @@ from app.rag.intent import ABOUT, ABOUT_NOTICE, IntentResult, about_message
 from app.rag.pipeline import RagPipeline
 from app.rag.store import InMemoryVectorStore
 
-FALLBACK_BODY = "\n".join(FACT_BY_ID[i].text for i in FALLBACK_FACTS["what"])
+FALLBACK_BODY = FALLBACK_TEXT["what"]
 
 
 def s(text, *facts):
@@ -80,13 +80,20 @@ def test_nothing_left_after_checks_is_fallback():
 
 def test_good_answer_keeps_sentences_in_order():
     payload = {
-        "sentences": [s(FACT_BY_ID["F01"].text, "F01"), s("선배들의 글에 없는 내용은 지어내지 않아요.", "F07")],
+        "sentences": [s(FACT_BY_ID["F01"].text, "F01"), s(FACT_BY_ID["F06"].text, "F06")],
         "answered": True,
     }
     result = build_result("what", payload, None)
     assert not result.fallback and result.answered
-    assert result.body == f"{FACT_BY_ID['F01'].text}\n선배들의 글에 없는 내용은 지어내지 않아요."
-    assert result.used == ["F01", "F07"]
+    assert result.body == f"{FACT_BY_ID['F01'].text}\n{FACT_BY_ID['F06'].text}"
+    assert result.used == ["F01", "F06"]
+
+
+def test_fact_f07_is_not_offered_or_accepted():
+    """F07 '지어내지 않아요'는 생성 답·대체 답에 쓰지 않는다 (단정하는 말이라 팀이 문장을 정할 때까지)."""
+    assert "F07" not in ASPECT_FACTS["what"] and "지어내지" not in FALLBACK_BODY
+    kept, dropped = check_sentences([s(FACT_BY_ID["F07"].text, "F07")], ASPECT_FACTS["what"])
+    assert kept == [] and dropped["facts"] == 1
 
 
 def test_unanswered_question_starts_with_fixed_line():
@@ -271,8 +278,8 @@ def test_case_daily_limit_drops_unknown_sentence():
     assert result.answered and result.body == "하루에 물을 수 있는 질문 수에는 한도가 있어요."
 
 
-def test_case_homework_meaning_change_goes_to_fallback():
-    """'숙제 도와줄 수 있어?': F08 을 '과제와 직접 관계없는 질문'으로 바꿔 쓴 문장 → 검사 8 → 답 전체를 대체 답으로."""
+def test_case_homework_meaning_change_drops_only_that_sentence():
+    """'숙제 도와줄 수 있어?': F08 을 '과제와 직접 관계없는 질문'으로 바꿔 쓴 문장('대신'이 빠짐) → 검사 8 → 그 문장만 버린다."""
     payload = {
         "sentences": [
             s("대신 선배들의 이야기에서 진로와 관련된 내용을 찾아 드릴 수 있어요.", "F01", "F03"),
@@ -281,7 +288,8 @@ def test_case_homework_meaning_change_goes_to_fallback():
         "answered": False,
     }
     result = build_result("what", payload, None)
-    assert result.fallback and result.reason == "required_word" and result.dropped["required"] == 1
+    assert not result.fallback and result.dropped["required"] == 1
+    assert "과제와 직접 관계없는" not in result.body and "진로와 관련된 내용" in result.body
 
 
 def test_case_homework_paraphrase_without_required_words_goes_to_fallback():
@@ -335,6 +343,47 @@ def test_case_daily_limit_written_variant_is_also_unknown():
 
 
 def test_case_paid_claim_is_caught_by_required_words():
-    """'따로 비용을 내지 않고 바로 써요'(=무료라는 주장)는 F75 의 필수 낱말(결제/돈·없)이 없어 대체 답으로 간다."""
+    """'따로 비용을 내지 않고 바로 써요'(=무료라는 주장)는 F75 의 필수 낱말(결제/돈·없)이 없다. 남는 사실 문장이 없으면 대체 답."""
     payload = {"sentences": [s("그래서 따로 비용을 내지 않고 바로 써 보실 수 있어요.", "F75", "F71")], "answered": True}
     assert build_result("what", payload, None).reason == "required_word"
+
+
+def test_case_paid_claim_drops_only_that_sentence_next_to_correct_fact():
+    """2026-12-03 '꾸로록 유료야?' 2회째: F75 를 제대로 쓴 문장이 같은 답에 있어도, 사실에 없는 주장 문장만 버린다."""
+    payload = {
+        "sentences": [
+            s("꾸로록에는 결제나 구독처럼 돈을 내는 기능이 없어요.", "F75"),
+            s("그래서 따로 비용을 내지 않고 바로 써 보실 수 있어요.", "F75", "F71"),
+            s("로그인이나 회원가입 없이 바로 질문할 수 있어요.", "F71"),
+        ],
+        "answered": True,
+    }
+    result = build_result("what", payload, None)
+    assert not result.fallback and result.dropped["required"] == 1
+    assert result.body.splitlines() == [
+        "꾸로록에는 결제나 구독처럼 돈을 내는 기능이 없어요.",
+        "로그인이나 회원가입 없이 바로 질문할 수 있어요.",
+    ]
+
+
+def test_case_new_answer_claim_drops_only_that_sentence():
+    """'새 답은 직접 다시 들어와서 확인해 주셔야 해요'를 F72(알림)에 달면 F72 낱말이 없어 그 문장만 버린다."""
+    payload = {
+        "sentences": [
+            s("꾸로록은 휴대폰 알림을 보내지 않아요.", "F72"),
+            s("새 답은 직접 다시 들어와서 확인해 주셔야 해요.", "F72"),
+        ],
+        "answered": True,
+    }
+    result = build_result("what", payload, None)
+    assert result.body == "꾸로록은 휴대폰 알림을 보내지 않아요." and result.dropped["required"] == 1
+
+
+def test_split_fact_halves_pass_when_cited_separately():
+    """사실을 쪼갠 뒤에는 '앱이 없어요'(F70) + '브라우저에서 써요'(F77) 두 문장이 모두 남는다 (예전에는 뒷문장 때문에 대체 답)."""
+    payload = {
+        "sentences": [s(FACT_BY_ID["F70"].text, "F70"), s(FACT_BY_ID["F77"].text, "F77")],
+        "answered": True,
+    }
+    result = build_result("what", payload, None)
+    assert not result.fallback and result.used == ["F70", "F77"]

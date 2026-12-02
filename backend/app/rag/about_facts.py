@@ -58,10 +58,17 @@ FACTS: list[Fact] = [
     Fact("F07", "선배들의 글에 없는 내용은 지어내지 않아요.", CANNOT, ("backend/app/rag/generator.py", "지어내")),
     Fact(
         "F08",
-        "과제를 대신 하거나 진로와 관계없는 질문에는 답하지 않아요.",
+        "과제를 대신 하지 않아요.",
         CANNOT,
         ("backend/app/rag/intent.py", "def oos_reply"),
-        must=(("과제",), ("진로",), ("않",)),
+        must=(("과제",), ("대신",), ("않",)),
+    ),
+    Fact(
+        "F76",
+        "진로와 관계없는 질문에는 답하지 않아요.",
+        CANNOT,
+        ("backend/app/rag/intent.py", "def oos_reply"),
+        must=(("진로",), ("관계없",), ("않",)),
     ),
     Fact("F11", "찾은 글에 없으면 \"현재 자료만으로는 답하기 어려워요\"라고 말해요.", FEATURE, ("backend/app/services/answer.py", "현재 자료만으로는 답하기 어려워요")),
     Fact(
@@ -90,9 +97,15 @@ FACTS: list[Fact] = [
     ),
     Fact(
         "F52",
-        "선배 이야기 답 아래에 좋아요·싫어요가 있고, 누가 눌렀는지는 남지 않아요.",
+        "선배 이야기 답 아래에 좋아요·싫어요가 있어요.",
         USAGE,
         ("frontend/src/components/AnswerFeedback.tsx", 'message.answerType === "answer" || message.answerType === "no_evidence"'),
+    ),
+    Fact(
+        "F79",
+        "좋아요·싫어요를 누가 눌렀는지는 남지 않아요.",
+        CANNOT,
+        ("backend/app/asklog/feedback.py", "누가 눌렀는지는 남기지 않는다"),
         must=(("누가",), ("남지 않",)),
     ),
     Fact(
@@ -118,10 +131,17 @@ FACTS: list[Fact] = [
     # ---- 없는 기능 (2026-12-03 코드로 확인. absent 의 정규식이 걸리면 기능이 생긴 것이니 문장을 고친다) ----
     Fact(
         "F70",
-        "꾸로록은 따로 설치하는 앱이 없고, 휴대폰이나 컴퓨터의 브라우저에서 써요.",
+        "꾸로록은 따로 설치하는 앱이 없어요.",
         ABSENT,
         absent=("frontend/src,frontend/public", r"serviceWorker|beforeinstallprompt|manifest\.(json|webmanifest|ts)|\bsw\.js"),
         must=(("앱",), ("없",)),
+    ),
+    Fact(
+        "F77",
+        "휴대폰이나 컴퓨터의 브라우저에서 써요.",
+        USAGE,
+        ("frontend/package.json", '"next"'),
+        note="Next.js 웹 화면 (Vercel 배포 예정)",
     ),
     Fact(
         "F71",
@@ -148,10 +168,16 @@ FACTS: list[Fact] = [
     ),
     Fact(
         "F74",
-        "음성으로 묻는 기능은 없고, 입력창에 글로 적어 물어요.",
+        "음성으로 묻는 기능은 없어요.",
         ABSENT,
         absent=("frontend/src", r"SpeechRecognition|webkitSpeech|getUserMedia"),
         must=(("음성",), ("없",)),
+    ),
+    Fact(
+        "F78",
+        "입력창에 글로 적어 물어요.",
+        USAGE,
+        ("frontend/src/components/QuestionForm.tsx", "<textarea"),
     ),
     Fact(
         "F75",
@@ -165,14 +191,21 @@ FACTS: list[Fact] = [
 
 FACT_BY_ID: dict[str, Fact] = {f.id: f for f in FACTS}
 
+# 생성 답·대체 답에 쓰지 않는 사실. F07 "지어내지 않아요"는 AI 답이 틀릴 수 있는데 단정해서 뺐다 (문장을 고칠지는 팀이 정한다)
+NOT_GENERATED = {"F07"}
+
 # 측면(aspect)마다 생성에 넘길 사실. 지금은 what(꾸로록 소개)만 생성한다 (계획 7절 2단계)
 ASPECT_FACTS: dict[str, list[str]] = {
-    "what": [f.id for f in FACTS if f.category in (SOURCE, FEATURE, CAN, CANNOT, USAGE, ABSENT)],
+    "what": [f.id for f in FACTS if f.category in (SOURCE, FEATURE, CAN, CANNOT, USAGE, ABSENT) and f.id not in NOT_GENERATED],
 }
 
-# 생성에 실패하거나 검사에서 다 지워졌을 때의 대체 답 (순서대로 잇는다): 소개 + 할 수 있는 것 2 + 할 수 없는 것 2
+# 생성에 실패하거나 검사에서 다 지워졌을 때의 대체 답: 짧은 안내 + 사용 가이드 자리 (F46 을 짧게 쓴 문장)
+# (예전 대체 답은 자기소개 5문장이라 "앱 있어?"처럼 묻는 말에 답하지 않았다)
+FALLBACK_TEXT: dict[str, str] = {
+    "what": "그 부분은 제가 정확히 안내하기 어려워요.\n첫 화면 오른쪽 아래 종이 귀퉁이를 넘기면 사용 가이드를 볼 수 있어요.",
+}
 FALLBACK_FACTS: dict[str, list[str]] = {
-    "what": ["F01", "F03", "F04", "F07", "F08"],
+    "what": ["F46"],
 }
 
 # 사실표에 없는 것을 물었을 때: 고정 한 줄 + 관련 사실 (모델이 못 고르면 이 두 개)
