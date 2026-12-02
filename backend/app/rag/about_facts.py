@@ -61,7 +61,7 @@ FACTS: list[Fact] = [
         "과제를 대신 하지 않아요.",
         CANNOT,
         ("backend/app/rag/intent.py", "def oos_reply"),
-        must=(("과제",), ("대신",), ("않",)),
+        must=(("과제", "숙제"), ("대신",), ("않",)),
     ),
     Fact(
         "F76",

@@ -6,8 +6,9 @@
   2. Haiku 에 질문 + 그 측면의 사실표 항목만 넘긴다 (의도 분석 지시문 같은 내부 규칙은 넘기지 않는다)
      출력은 JSON: 문장마다 기대는 사실 번호. 사실표에 없는 것을 물었으면 answered=false
   3. 코드 검사 (check_sentences): 내부 이야기면 답 전체를 버리고, 번호·숫자·이름·없는 기능·길이에 걸린 문장은 지운다
-     검사 8(필수 낱말): 위험한 사실(점수·과제·개인정보·메일·없는 기능)은 그 사실 번호를 단 문장들을 모아 필수 낱말을 확인하고,
-       빠졌으면 그 사실을 단 문장만 버린다. 또 문장마다 단 사실의 필수 낱말이 하나도 없으면(사실에 없는 주장) 그 문장을 버린다
+     검사 8(필수 낱말): 위험한 사실(점수·과제·개인정보·메일·없는 기능)은 그 사실 번호를 단 문장들을 모아 필수 낱말을 확인한다.
+       또 문장마다 단 사실의 필수 낱말이 하나도 없으면(사실에 없는 주장) 걸린 것으로 본다.
+       걸린 문장은 그 사실의 원문으로 바꾸고, 같은 사실이 답에 이미 제대로 들어 있으면 버린다 (fix_required)
      "모른다" 정리: 사실을 단 문장과 모델이 쓴 "모른다" 문장이 함께 있으면 "모른다" 문장을 지운다.
      모델이 answered=false 라고 해도 첫 문장이 '할 수 없는 것'·'없는 기능' 사실이면 아는 것으로 본다 (고정 한 줄을 붙이지 않는다)
   4. 사실 번호가 달린 문장이 하나도 남지 않았거나 생성이 실패·시간 초과·거절이면 대체 답 (짧은 안내 + 사용 가이드 자리)
@@ -113,18 +114,50 @@ def missing_required(text: str, ids: list[str]) -> list[str]:
     return missing
 
 
-def required_drop(kept: list[tuple[str, list[str]]]) -> set[int]:
-    """검사 8: 버릴 문장의 자리.
-    - 답 전체: 같은 사실 번호를 단 문장들을 모아도 필수 낱말 묶음이 빠졌다 → 그 사실을 단 문장들 (예: F08 인데 '과제'가 없음)
+def required_failures(kept: list[tuple[str, list[str]]]) -> dict[int, set[str]]:
+    """검사 8: 걸린 문장의 자리 → 그 문장에서 필수 낱말이 맞지 않는 사실 번호.
     - 문장마다: 단 사실에 필수 낱말이 있는데 그 문장에 그 낱말이 하나도 없다 → 사실에 없는 주장
-      (예: F75 를 달고 "따로 비용을 내지 않고 바로 써요" — 같은 답에 F75 를 제대로 쓴 문장이 있어도 이 문장은 버린다)"""
-    drop = {k for k, (text, ids) in enumerate(kept)
-            if any(FACT_BY_ID[i].must and not any(w in text for g in FACT_BY_ID[i].must for w in g) for i in ids)}
+      (예: F75 를 달고 "따로 비용을 내지 않고 바로 써요")
+    - 답 전체: 같은 사실 번호를 단 문장들을 모아도 필수 낱말 묶음이 빠졌다 → 그 사실을 단 문장들 (예: F08 인데 '대신'이 없음)"""
+    fails: dict[int, set[str]] = {}
+    for k, (text, ids) in enumerate(kept):
+        for i in ids:
+            if FACT_BY_ID[i].must and not any(w in text for g in FACT_BY_ID[i].must for w in g):
+                fails.setdefault(k, set()).add(i)
     for fid in {i for _, ids in kept for i in ids if FACT_BY_ID[i].must}:
-        rows = [k for k, (_, ids) in enumerate(kept) if fid in ids and k not in drop]
+        rows = [k for k, (_, ids) in enumerate(kept) if fid in ids and fid not in fails.get(k, set())]
         if rows and missing_required(" ".join(kept[k][0] for k in rows), [fid]):
-            drop.update(rows)
-    return drop
+            for k in rows:
+                fails.setdefault(k, set()).add(fid)
+    return fails
+
+
+def required_drop(kept: list[tuple[str, list[str]]]) -> set[int]:
+    """검사 8 에 걸린 문장의 자리 (시험 스크립트가 화면 답을 다시 볼 때 쓴다)."""
+    return set(required_failures(kept))
+
+
+def fix_required(kept: list[tuple[str, list[str]]], dropped: dict[str, int]) -> list[tuple[str, list[str]]]:
+    """검사 8 에 걸린 문장을 그 사실의 원문으로 바꾼다. 같은 사실이 답에 이미 제대로 들어 있으면 그 문장은 버린다 (중복 방지).
+    문장을 버리기만 하면 답의 핵심(예: '숙제는 대신 하지 않아요')이 빠지는 일이 있어서 원문으로 살린다."""
+    fails = required_failures(kept)
+    if not fails:
+        return kept
+    present = {i for k, (_, ids) in enumerate(kept) for i in ids if i not in fails.get(k, set())}
+    fixed: list[tuple[str, list[str]]] = []
+    for k, (text, ids) in enumerate(kept):
+        if k not in fails:
+            fixed.append((text, ids))
+            continue
+        new = [i for i in ids if i in fails[k] and i not in present]
+        if not new:
+            dropped["required"] += 1
+            continue
+        for i in new:
+            fixed.append((FACT_BY_ID[i].text, [i]))
+            present.add(i)
+        dropped["replaced"] += 1
+    return fixed
 
 
 def is_not_know(text: str) -> bool:
@@ -134,7 +167,7 @@ def is_not_know(text: str) -> bool:
 
 def check_sentences(sentences: list[dict], allowed_ids: list[str]) -> tuple[list[tuple[str, list[str]]], dict[str, int]]:
     """모델이 쓴 문장을 검사한다. 남은 (문장, 사실 번호) 목록과 검사별로 지운 문장 수를 돌려준다."""
-    dropped = {"facts": 0, "number": 0, "name": 0, "feature": 0, "length": 0, "required": 0, "unknown": 0}
+    dropped = {"facts": 0, "number": 0, "name": 0, "feature": 0, "length": 0, "required": 0, "replaced": 0, "unknown": 0}
     kept: list[tuple[str, list[str]]] = []
     for item in sentences:
         text = str(item.get("text", "")).strip()
@@ -155,10 +188,8 @@ def check_sentences(sentences: list[dict], allowed_ids: list[str]) -> tuple[list
             dropped["length"] += 1
         else:
             kept.append((text, ids))
-    # 검사 8: 필수 낱말 (위 required_drop). 걸린 문장만 버린다
-    drop = required_drop(kept)
-    dropped["required"] += len(drop)
-    kept = [row for k, row in enumerate(kept) if k not in drop]
+    # 검사 8: 필수 낱말. 걸린 문장은 그 사실의 원문으로 바꾸고, 같은 사실이 이미 답에 있으면 버린다 (fix_required)
+    kept = fix_required(kept, dropped)
     # "모른다" 정리: 사실을 전하는 문장과 "모른다" 문장이 함께 있으면 "모른다" 문장을 지운다
     # (예: "합격 점수는 알려 드리지 않아요" + "현재 자료만으로는 점수를 답하기 어려워요")
     if any(not is_not_know(t) for t, _ in kept):

@@ -278,8 +278,8 @@ def test_case_daily_limit_drops_unknown_sentence():
     assert result.answered and result.body == "하루에 물을 수 있는 질문 수에는 한도가 있어요."
 
 
-def test_case_homework_meaning_change_drops_only_that_sentence():
-    """'숙제 도와줄 수 있어?': F08 을 '과제와 직접 관계없는 질문'으로 바꿔 쓴 문장('대신'이 빠짐) → 검사 8 → 그 문장만 버린다."""
+def test_case_homework_meaning_change_is_replaced_with_fact_text():
+    """'숙제 도와줄 수 있어?': F08 을 '과제와 직접 관계없는 질문'으로 바꿔 쓴 문장('대신'이 빠짐) → 검사 8 → F08 원문으로 바꾼다."""
     payload = {
         "sentences": [
             s("대신 선배들의 이야기에서 진로와 관련된 내용을 찾아 드릴 수 있어요.", "F01", "F03"),
@@ -288,13 +288,30 @@ def test_case_homework_meaning_change_drops_only_that_sentence():
         "answered": False,
     }
     result = build_result("what", payload, None)
-    assert not result.fallback and result.dropped["required"] == 1
-    assert "과제와 직접 관계없는" not in result.body and "진로와 관련된 내용" in result.body
+    assert not result.fallback and result.dropped["replaced"] == 1 and result.dropped["required"] == 0
+    assert "과제와 직접 관계없는" not in result.body
+    assert "과제를 대신 하지 않아요." in result.body.splitlines()
 
 
-def test_case_homework_paraphrase_without_required_words_goes_to_fallback():
+def test_case_homework_paraphrase_is_replaced_and_answers():
+    """'숙제를 대신 해 드리는 건 어려워요'는 '않'이 빠져 걸린다 → F08 원문으로 바꾸고, 첫 문장이 '하지 않는 일'이라 아는 것으로 답한다."""
     payload = {"sentences": [s("숙제를 대신 해 드리는 건 어려워요.", "F08")], "answered": False}
-    assert build_result("what", payload, None).reason == "required_word"
+    result = build_result("what", payload, None)
+    assert not result.fallback and result.answered and result.body == "과제를 대신 하지 않아요."
+
+
+def test_case_homework_word_passes_with_synonym():
+    """고정 사례: '숙제를 대신 하지는 않아요.'(F08) → F08 필수 낱말 묶음 (과제/숙제) 로 그대로 통과한다."""
+    payload = {"sentences": [s("숙제를 대신 하지는 않아요.", "F08")], "answered": True}
+    result = build_result("what", payload, None)
+    assert result.body == "숙제를 대신 하지는 않아요." and result.dropped["replaced"] == 0
+
+
+def test_case_homework_missing_words_is_replaced():
+    """고정 사례: '과제는 못 해요'(F08, '대신'·'않'이 빠짐) → '과제를 대신 하지 않아요.' 로 바뀐다."""
+    payload = {"sentences": [s("과제는 못 해요.", "F08")], "answered": True}
+    result = build_result("what", payload, None)
+    assert result.body == "과제를 대신 하지 않아요." and result.dropped["replaced"] == 1
 
 
 def test_case_homework_with_fact_words_is_answered():
@@ -310,10 +327,11 @@ def test_case_app_question_answers_with_absent_fact():
     assert result.answered and not result.fallback and result.used == ["F70"]
 
 
-def test_absent_fact_flipped_to_yes_goes_to_fallback():
-    """'없다'를 '있다'로 바꾸면 필수 낱말('없')이 빠져 대체 답으로 간다."""
+def test_absent_fact_flipped_to_yes_is_replaced_with_fact_text():
+    """'없다'를 '있다'로 바꾸면 필수 낱말('없')이 빠져 걸린다 → F70 원문('앱이 없어요')으로 바뀐다."""
     payload = {"sentences": [s("꾸로록은 휴대폰 앱이 있어요.", "F70")], "answered": True}
-    assert build_result("what", payload, None).reason == "required_word"
+    result = build_result("what", payload, None)
+    assert result.body == FACT_BY_ID["F70"].text and "있어요" not in result.body
 
 
 def test_truly_unknown_question_keeps_unknown_line():
@@ -342,10 +360,12 @@ def test_case_daily_limit_written_variant_is_also_unknown():
     assert build_result("what", payload, None).body == "하루에 물을 수 있는 질문 수에는 한도가 있어요."
 
 
-def test_case_paid_claim_is_caught_by_required_words():
-    """'따로 비용을 내지 않고 바로 써요'(=무료라는 주장)는 F75 의 필수 낱말(결제/돈·없)이 없다. 남는 사실 문장이 없으면 대체 답."""
+def test_case_paid_claim_alone_is_replaced_with_fact_texts():
+    """'따로 비용을 내지 않고 바로 써요'(=무료라는 주장)만 있으면, 단 사실(F75·F71)의 원문으로 바뀐다 ('무료'라는 말은 남지 않는다)."""
     payload = {"sentences": [s("그래서 따로 비용을 내지 않고 바로 써 보실 수 있어요.", "F75", "F71")], "answered": True}
-    assert build_result("what", payload, None).reason == "required_word"
+    result = build_result("what", payload, None)
+    assert result.body.splitlines() == [FACT_BY_ID["F75"].text, FACT_BY_ID["F71"].text]
+    assert "비용" not in result.body
 
 
 def test_case_paid_claim_drops_only_that_sentence_next_to_correct_fact():
@@ -367,7 +387,9 @@ def test_case_paid_claim_drops_only_that_sentence_next_to_correct_fact():
 
 
 def test_case_new_answer_claim_drops_only_that_sentence():
-    """'새 답은 직접 다시 들어와서 확인해 주셔야 해요'를 F72(알림)에 달면 F72 낱말이 없어 그 문장만 버린다."""
+    """'새 답은 직접 다시 들어와서 확인해 주셔야 해요'를 F72(알림)에 달면 F72 낱말이 없어 걸린다.
+    F72 를 제대로 쓴 문장이 이미 답에 있으므로 원문으로 바꾸지 않고 버린다 (같은 말 되풀이 방지).
+    '직접 다시 들어와 확인해야 한다'는 사실표에 없는 안내라 버리는 게 맞다."""
     payload = {
         "sentences": [
             s("꾸로록은 휴대폰 알림을 보내지 않아요.", "F72"),
