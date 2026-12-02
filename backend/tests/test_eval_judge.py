@@ -232,3 +232,51 @@ def test_full_run_refuses_without_confirm_cost(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as stop:
         eval_ask.main()
     assert stop.value.code == 2 and "--confirm-cost" in capsys.readouterr().out
+
+
+def test_intent_run_refuses_without_confirm_cost(monkeypatch, tmp_path, capsys):
+    """의도 분류 시험도 유료라서 --confirm-cost 없이는 부르지 않는다."""
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([{"text": "안녕", "intent": ["greeting"]}]), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["eval_ask.py", "--intent", str(cases)])
+    with pytest.raises(SystemExit) as stop:
+        eval_ask.main()
+    assert stop.value.code == 2 and "--confirm-cost" in capsys.readouterr().out
+
+
+def test_recording_generator_keeps_the_docs_the_answer_model_actually_saw():
+    """판정 근거는 '다시 찾은 글'이 아니라 답변 모델에게 실제로 넘어간 글이어야 한다 (2026-12-02, #66 뒤 어긋남)."""
+    seen = []
+    inner = SimpleNamespace(generate=lambda q, docs, **kw: seen.append((q, docs, kw)) or "out", model="m")
+    rec = eval_ask.RecordingGenerator(inner)
+    docs = [SimpleNamespace(source_id="p1"), SimpleNamespace(source_id="p2")]
+    assert rec.generate("질문", docs, intent="x") == "out"
+    assert [d.source_id for d in rec.last_docs] == ["p1", "p2"]
+    assert seen[0][2] == {"intent": "x"}
+    assert rec.model == "m"  # 다른 속성은 원래 답변 모델에게 넘긴다
+
+
+def test_retrieve_one_applies_the_same_negation_rules_as_the_service(monkeypatch):
+    """서비스는 검색 전에 apply_conditions 로 부정 표현을 한 번 더 본다. 평가 도구도 같은 순서여야 한다."""
+    called = []
+    monkeypatch.setattr(eval_ask, "apply_conditions", lambda intent, text: called.append(text))
+    intent = SimpleNamespace(intent="career_question", model_dump=lambda: {})
+    found = SimpleNamespace(hits=[], tagged_sources=set())
+    pipeline = SimpleNamespace(
+        analyze_intent=lambda text: intent, retrieve=lambda text, i: found,
+        settings=RagSettings(),
+    )
+    monkeypatch.setattr(eval_ask, "fixed_reply_for", lambda i: None)
+    row = eval_ask.retrieve_one(pipeline, {"question": "대학 안 가고 취업한 선배"})
+    assert called == ["대학 안 가고 취업한 선배"]
+    assert row["route"] == "search"
+
+
+def test_relevance_without_a_real_reason_is_dropped_but_sentences_are_kept():
+    """관련성 0점에 이유가 'x' 처럼 비어 있으면 관련성만 빼고(None) 문장 판정은 그대로 쓴다 (2026-12-02 실제로 있었다)."""
+    units = [{"n": 1, "kind": "본문", "where": "카드 1 · 선배 A · 본문", "text": "팀 프로젝트에서 시작했대요."}]
+    verdict = {"sentences": [{"n": 1, "verdict": "supported", "note": ""}], "relevance": 0, "relevance_reason": "x"}
+    judge = SimpleNamespace(judge=lambda q, e, u: verdict)
+    row = eval_ask.judge_row(judge, "질문", "<documents/>", units)
+    assert row["relevance"] is None
+    assert row["supported"] == 1 and row["faithful"] is True

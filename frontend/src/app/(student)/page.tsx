@@ -68,6 +68,8 @@ function KkuroCharacter({
         type="button"
         onClick={onClick}
         aria-label="꾸로록에게 추천 질문 받기 (입력창에 질문이 써져요)"
+        data-kkuro-dome // 처음 방문 인트로(FirstVisitIntro)가 이 돔·눈 위치에 맞춰 올라온다
+        data-tour="kkuro-dome" // 온보딩 투어가 비추는 곳 (components/OnboardingTour.tsx)
         className="group pointer-events-auto absolute top-2 left-1/2 size-[900px] -translate-x-1/2 cursor-pointer sm:size-[1100px] rounded-full bg-accent transition-transform duration-300 ease-out hover:-translate-y-2 focus-visible:-translate-y-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-brand active:translate-y-0 lg:size-[1504px]"
       >
         <KkuroEyes
@@ -75,7 +77,7 @@ function KkuroCharacter({
           lookX={lookX}
           className="absolute top-[clamp(12px,3dvh,32px)] left-1/2 h-[clamp(60px,13dvh,104px)] -translate-x-1/2 lg:top-12 lg:h-[140px]"
         />
-        <span className="absolute top-[calc(clamp(120px,24dvh,200px)-40px)] left-1/2 -translate-x-1/2 text-sm font-bold whitespace-nowrap text-brand sm:text-[15px] lg:top-[218px]">
+        <span data-intro="fade" className="absolute top-[calc(clamp(120px,24dvh,200px)-40px)] left-1/2 -translate-x-1/2 text-sm font-bold whitespace-nowrap text-brand sm:text-[15px] lg:top-[218px]">
           <span className="group-hover:hidden group-focus-visible:hidden">
             {typing ? "꾸로록이 질문을 쓰고 있어요" : "꾸로록이 듣고 있어요"}
           </span>
@@ -193,7 +195,7 @@ export default function Home() {
       <main className="paper-lines relative flex min-h-[480px] flex-1 flex-col items-center overflow-hidden px-5">
         {/* section 에는 z-index 를 주지 않는다: 그래야 스티커(z-0)가 꾸로록 돔(z-10) 뒤로 숨을 수 있다. 글·입력창은 z-20
             넓은 화면 윗여백: Figma(832px 높이)처럼 33vh. 키가 낮은 화면에서는 스티커가 돔에 가리지 않게 더 줄인다 (화면 높이 - 540px) */}
-        <section className="relative flex w-full max-w-[680px] flex-col items-center gap-6 pt-[14dvh] text-center sm:pt-[22vh] lg:pt-[max(24px,min(33vh,calc(100dvh_-_540px)))]">
+        <section data-intro="rise" className="relative flex w-full max-w-[680px] flex-col items-center gap-6 pt-[14dvh] text-center sm:pt-[22vh] lg:pt-[max(24px,min(33vh,calc(100dvh_-_540px)))]">
           {/* 넓은 화면(Figma)에는 이 안내 배지가 없다. 휴대폰·태블릿에서만 보인다 */}
           <p className="relative z-20 rounded-full border-2 border-brand bg-surface px-3 py-1 text-xs font-medium text-brand sm:px-4 sm:text-sm lg:hidden">
             거꾸로캠퍼스 선배들의 이야기로 답하는 챗봇
@@ -224,7 +226,7 @@ export default function Home() {
           </h1>
           <div className="relative mt-4 w-full lg:mt-7">
             {/* 자동 초점(autoFocus)을 주지 않는다: 처음에는 스티커가 보이고, 입력창을 누르면 떨어지게 (Figma 메인 1 → 2) */}
-            <div className="relative z-20">
+            <div data-tour="ask-form" className="relative z-20">
               <QuestionForm
                 value={draft}
                 onChange={setDraft}

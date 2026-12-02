@@ -33,13 +33,14 @@ export type AnswerCard = {
   one_liner: string | null; // status_short 와 같은 값 (예전 화면용). 새 화면은 status_short 를 쓴다
   status_short?: string | null; // 인터뷰 당시의 상태. 명사형 15자 이내, 회사·학교 이름 없음 (예: "대학 재학 · 프로젝트 활동")
   interview_year?: number | null; // 그 글이 쓰인 해. "2022년 인터뷰" 배지로 보여 준다
-  body: string[]; // 본문 조각 2~4개 (주어 없이 쓴 문장)
+  body: string[]; // 본문 문단 1~2개 (선배 1인칭 해요체 "~했어요")
   sources: Source[]; // 이 카드가 인용한 글 (카드별 출처, 보통 1개)
   avatar_id: string; // "avatar-1"~"avatar-7". 같은 선배는 항상 같은 값. 그림은 lib/avatar.ts 가 고른다
 };
 
 // [추가] 카드형 답변. components/AnswerCards.tsx 가 그린다
 export type StructuredAnswer = {
+  result_line?: string | null; // [추가] 머리말 위 작은 회색 한 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있을 때만
   headline: string; // 질문에 대한 한 문장 답
   sub_headline?: string | null; // [추가] 머리말 바로 아래 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말보다 작고 덜 굵게 그린다
   compare: string | null; // 선배들의 길이 어떻게 다른지 한 줄 (카드 2장 이상일 때만)
@@ -70,12 +71,14 @@ export type AskResponse = {
   // [추가] 글이 물은 주제를 직접 다루지 않아 가까운 이야기로 답했는지. true 면 show_mentors 도 true 다
   topic_indirect?: boolean;
   show_mentors?: boolean;
+  // 멘토 추천에 그대로 넘기는 말. "학생의 질문 ‖ 백엔드가 덧붙인 말" 모양일 수 있다. 화면에 보여 주지 않는다
   mentor_query?: string | null;
   no_more?: boolean;
   // [추가] 상담 번호가 들어 있는 안내(위기 안내 등)였는지. 받으면 같은 대화의 다음 요청부터 safety_notice_shown 을 보낸다
   safety_notice?: boolean;
   more_hint?: boolean; // [추가] 맺음말에 "다른 선배 이야기도 더 있어요"가 붙었는지. 받으면 다음 요청부터 more_hint_shown 을 보낸다
   crisis_notice?: boolean; // [추가] 위기 안내였는지. 받으면 다음 요청부터 crisis_notice_shown 을 보낸다
+  sensitive?: boolean; // [추가] 민감한 답인지 (위기·감정 안내, 들어주기 등). 참이면 이 대화의 제목을 중립 제목으로 고정한다 (lib/useChat.ts)
   // [추가] 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때 "막막한 게 당연해요. …"). 없으면 null
   preface?: string | null;
   intent?: Intent | null; // [추가] 학생의 말을 어떻게 이해했는지. 분석하지 않았으면 null
@@ -83,7 +86,7 @@ export type AskResponse = {
   // [추가] 꾸로록 자신에 대한 질문(왜·누가 만들었는지, 자료, 신뢰, 질문 저장, 누가 보는지)에 고정 문구로 답했을 때 어느 측면인지.
   // 선배 글이 아니라 꾸로록의 설명이라 sources 는 비어 있다. answer 끝에 "꾸로록이 직접 알려드리는 내용이에요."가 붙는다
   about_aspect?: AboutAspect | null;
-  follow_ups?: string[]; // [추가] 다음에 물어볼 예시 질문 (about_service 일 때 2개). answer 글에도 들어 있다
+  follow_ups?: string[]; // [추가] 다음에 물어볼 예시 질문 (about_service 일 때 2개, answer 글에도 있음 / out_of_scope 이고 이어 줄 분야가 있으면 1개, answer 글에는 없음)
   emphasis?: string | null; // [추가] answer 안에서 굵게 강조할 문장 (글자 그대로 answer 에 들어 있다). 없으면 null
   // [추가] 이 질문·답변을 backend 가 저장한 기록의 번호. 좋아요/싫어요를 보낼 때 쓴다.
   // 저장하지 않았으면(기록 꺼짐 등) null → 평가 버튼을 보이지 않는다
@@ -101,14 +104,18 @@ export type AboutAspect =
   | "goal" // 바라는 것
   | "stage" // 지금 어느 단계인지
   | "who"
+  | "who_team" // [추가] 만든 학생들이 어떤 학생들인지 (전공·팀 소개)
+  | "who_detail" // [추가] 팀원 개인에 대한 더 깊은 질문 (이름·학년·연락처 등은 알려 주지 않음)
   | "data"
   | "trust"
   | "privacy" // 질문이 저장되는지
-  | "privacy_who"; // 질문을 누가 보는지 (직접 물었을 때만)
+  | "privacy_who" // 질문을 누가 보는지 (직접 물었을 때만)
+  | "contact"; // [추가] 선배에게 보낸 메일이 어떻게 전해지는지 (바로 가는지, 답장은 어디로 오는지)
 
 // [추가] 1차 의도 분석 결과 (backend/app/schemas.py 의 Intent 와 같다)
 // greeting·about_service·smalltalk·unclear 는 backend 가 고정 안내 문구로 답한다 (answer_type 은 off_topic)
-export type Intent = "greeting" | "about_service" | "career_question" | "mentor_request" | "smalltalk" | "unclear";
+// out_of_scope: [추가] 진로·거캠 밖의 질문·부탁 (교과 개념·시사·실시간 정보·과제 대행). answer_type 은 off_topic
+export type Intent = "greeting" | "about_service" | "career_question" | "mentor_request" | "smalltalk" | "unclear" | "out_of_scope";
 
 // [추가] 브라우저별 익명 ID. backend 가 '학생 한 명당 질문 횟수'를 셀 때 쓴다.
 // 학교 와이파이는 모두 IP가 같아서 IP로는 학생을 구분할 수 없다.
@@ -231,7 +238,7 @@ export type Mentor = {
   exit_year: number; // 엑시트(졸업) 연도
   career_paths: string[]; // 진로 경로 (대학 진학 / 해외 대학 / 취업 / 창업 / 디자인·예술 / 개발 / 기타 경로)
   path_summary: string; // 진로 경로 한 줄 요약
-  summary: string; // 경험 요약 1~2줄
+  summary?: string; // 경험 요약 1~2줄. 학생 화면은 쓰지 않는다. 채팅 추천(/mentors/recommend)에는 오지 않는다 (backend RecommendedMentor)
   tags: string[]; // 경험 태그
   topics: string[]; // 답변 가능 주제
   available: boolean; // 지금 연락 가능한지

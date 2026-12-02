@@ -10,8 +10,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { TOUR_DEMO_TITLE, TOUR_SIDEBAR_EVENT } from "@/lib/tour";
 import { useChat } from "@/lib/useChat";
+import type { Conversation } from "@/lib/types";
 import ConfirmDialog from "./ConfirmDialog";
 import Logo from "./Logo";
 import { CloseIcon, HistoryIcon, MailIcon, MenuIcon, NewChatIcon, SidebarIcon } from "./icons";
@@ -39,6 +41,19 @@ export default function NavBar() {
   const { conversations, currentId, goHome, open: openConversation, remove } = useChat();
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null); // 지울 대화 id
+  // 온보딩 투어(components/OnboardingTour.tsx)가 보내는 신호로 사이드바를 열고 닫는다.
+  // 열려 있는 동안 '최근 대화'에는 예시 대화 하나만 보여 준다 (저장하지 않는다. 학생의 실제 목록은 가린다)
+  const [tourDemo, setTourDemo] = useState<Conversation | null>(null);
+  useEffect(() => {
+    function onTour(e: Event) {
+      const show = (e as CustomEvent<{ open?: boolean }>).detail?.open === true;
+      setTourDemo(show ? { id: "tour-demo", title: TOUR_DEMO_TITLE, updatedAt: Date.now(), messages: [] } : null);
+      setOpen(show);
+    }
+    window.addEventListener(TOUR_SIDEBAR_EVENT, onTour);
+    return () => window.removeEventListener(TOUR_SIDEBAR_EVENT, onTour);
+  }, []);
+  const shownConversations = tourDemo ? [tourDemo] : conversations;
 
   // 열린 사이드바가 화면 위에 겹쳐 뜨는 좁은 화면(lg 미만)에서만 닫는다.
   // 넓은 화면에서는 사이드바가 옆에 자리를 차지하므로, 메뉴를 눌러도 열린 상태를 유지한다
@@ -81,11 +96,12 @@ export default function NavBar() {
   return (
     <>
       {/* 휴대폰: 위쪽 막대. 손가락으로 누르기 쉽게 버튼은 44px. 노치에 가리지 않게 위쪽 안전 영역만큼 띄운다 */}
-      <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b-2 border-brand bg-sky px-2 pt-[env(safe-area-inset-top)] sm:hidden">
+      <header data-intro="fade" className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b-2 border-brand bg-sky px-2 pt-[env(safe-area-inset-top)] sm:hidden">
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="메뉴 열기"
+          data-tour="mobile-menu"
           className="inline-flex size-11 items-center justify-center rounded-xl text-brand active:bg-surface"
         >
           <MenuIcon className="size-6" />
@@ -99,6 +115,7 @@ export default function NavBar() {
           type="button"
           onClick={handleNewChat}
           aria-label="새 채팅"
+          data-tour="mobile-new-chat"
           className="inline-flex size-11 items-center justify-center rounded-xl text-brand active:bg-surface"
         >
           <NewChatIcon className="size-6" />
@@ -106,7 +123,7 @@ export default function NavBar() {
       </header>
 
       {/* 닫힌 레일 (넓은 화면에서 항상 자리를 차지한다) */}
-      <header className="sticky top-0 z-20 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-7 border-r-2 border-brand bg-sky pt-5 sm:flex">
+      <header data-intro="fade" className="sticky top-0 z-20 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-7 border-r-2 border-brand bg-sky pt-5 sm:flex">
         <button type="button" onClick={() => setOpen(true)} aria-label="사이드바 열기" className={iconButton}>
           <span className="group-hover:hidden group-focus-visible:hidden">
             <Logo />
@@ -120,6 +137,7 @@ export default function NavBar() {
             type="button"
             onClick={handleNewChat}
             aria-label="새 채팅"
+            data-tour="rail-new-chat"
             aria-current={onNewChat ? "page" : undefined}
             className={`${iconButton} ${onNewChat ? "bg-surface" : ""}`}
           >
@@ -129,6 +147,7 @@ export default function NavBar() {
           <Link
             href="/mentors"
             aria-label="멘토 리스트"
+            data-tour="rail-mentors"
             aria-current={onMentors ? "page" : undefined}
             className={`${iconButton} ${onMentors ? "bg-surface" : ""}`}
           >
@@ -139,6 +158,7 @@ export default function NavBar() {
             type="button"
             onClick={() => setOpen(true)}
             aria-label="최근 대화 보기"
+            data-tour="rail-history"
             className={`${iconButton} ${onChat && currentId !== null ? "bg-surface" : ""}`}
           >
             <HistoryIcon className="size-6" />
@@ -152,6 +172,7 @@ export default function NavBar() {
         <>
           <div className="fixed inset-0 z-30 bg-ink/30 lg:hidden motion-safe:animate-fade-in" onClick={() => setOpen(false)} aria-hidden="true" />
           <aside
+            data-intro="fade"
             aria-label="사이드바"
             className="fixed inset-y-0 left-0 z-40 flex w-[280px] max-w-[85vw] flex-col border-r-2 border-brand bg-sky pt-[env(safe-area-inset-top)] lg:sticky lg:top-0 lg:z-20 lg:-ml-[72px] lg:h-screen lg:shrink-0 motion-safe:animate-slide-left"
           >
@@ -166,7 +187,7 @@ export default function NavBar() {
               </button>
             </div>
 
-            <nav className="mt-[18px] flex flex-col gap-1 px-3">
+            <nav data-tour="sidebar-menu" className="mt-[18px] flex flex-col gap-1 px-3">
               <button
                 type="button"
                 onClick={handleNewChat}
@@ -191,13 +212,13 @@ export default function NavBar() {
               <h2 id="history-title" className="px-[18px] pb-2 text-[13px] font-bold text-brand">
                 최근 대화
               </h2>
-              {conversations.length === 0 ? (
+              {shownConversations.length === 0 ? (
                 <p className="px-[18px] text-[13px] leading-relaxed text-muted">
                   아직 대화가 없어요. 질문을 보내면 여기에 남아요.
                 </p>
               ) : (
-                <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-2">
-                  {conversations.map((c) => {
+                <ul data-tour="sidebar-history" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-2">
+                  {shownConversations.map((c) => {
                     const active = onChat && c.id === currentId;
                     return (
                       <li key={c.id} className="group/item relative">
@@ -235,7 +256,10 @@ export default function NavBar() {
             </section>
 
             <p className="mx-3 mt-3 mb-5 rounded-[14px] bg-butter p-3 text-xs leading-relaxed text-body">
-              이 목록은 이 브라우저에만 저장돼요. 같이 쓰는 컴퓨터라면 다 쓴 뒤 지워 주세요.
+              {/* 문장마다 한 줄씩 (사이드바 폭 280px 고정이라 두 문장 모두 한 줄에 들어간다) */}
+              이 목록은 이 브라우저에만 저장돼요.
+              <br />
+              같이 쓰는 컴퓨터라면 다 쓴 뒤 지워 주세요.
             </p>
           </aside>
         </>

@@ -108,15 +108,20 @@ AnswerType = Literal["answer", "no_evidence", "off_topic", "safety"]
 #   greeting        : 인사만
 #   about_service   : 꾸로록이 뭔지·뭘 할 수 있는지·어떻게 쓰는지
 #   career_question : 진로·거캠 생활 질문 (검색 + 답변 생성)
-#   smalltalk       : 잡담·감사·무관한 말
+#   smalltalk       : 감사·칭찬·웃음처럼 묻지 않는 가벼운 말
 #   unclear         : 막연해서 분야를 못 잡음 → 되묻기
-Intent = Literal["greeting", "about_service", "career_question", "mentor_request", "smalltalk", "unclear"]
+#   out_of_scope    : [추가] 진로·거캠 밖의 질문·부탁 (교과 개념·시사·실시간 정보·과제 대행 등) → 고정 문구.
+#                     answer_type 은 off_topic. 이어 줄 진로 분야가 있으면 follow_ups 에 추천 질문 하나
+Intent = Literal["greeting", "about_service", "career_question", "mentor_request", "smalltalk", "unclear", "out_of_scope"]
 
 # about_service 안에서 무엇을 묻는지 (app/rag/intent.py 의 AboutAspect 와 같아야 한다)
-#   what: 뭘 할 수 있어 / why: 왜 만들었어 / who: 누가 만들었어
+#   what: 뭘 할 수 있어 / why: 왜 만들었어 / who: 누가·어디서 만들었어
+#   who_team: [추가] 만든 학생들이 어떤 학생들인지 / who_detail: [추가] 팀원 개인에 대한 더 깊은 질문 (알려 주지 않음)
 #   data: 자료가 어디서 났어 / trust: 믿어도 돼 / privacy: 내 질문 저장돼 / privacy_who: 내 질문 누가 봐
+#   contact: [추가] 선배에게 보낸 메일이 어떻게 전해지는지 (바로 가는지, 답장은 어디로 오는지)
 AboutAspect = Literal[
-    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "data", "trust", "privacy", "privacy_who"
+    "what", "name", "why", "story", "survey", "difference", "goal", "stage", "who", "who_team", "who_detail", "data",
+    "trust", "privacy", "privacy_who", "contact",
 ]
 
 
@@ -137,7 +142,7 @@ class AnswerCard(BaseModel):
         None, description="인터뷰 당시의 상태. 명사형 15자 이내, 회사·학교 이름 없음 (예: '대학 재학 · 프로젝트 활동'). 모르면 null"
     )
     interview_year: int | None = Field(None, description="그 글이 쓰인 해 (예: 2022). 화면이 '2022년 인터뷰' 배지로 보여 준다")
-    body: list[str] = Field(..., description="본문 조각 2~4개. 근거가 확인된 것만 남는다. 주어 없이 쓴 문장이다")
+    body: list[str] = Field(..., description="본문 문단 1~2개. 근거가 확인된 것만 남는다. 선배 1인칭 해요체('~했어요')로 쓴 글이다")
     sources: list[Source] = Field(..., description="이 카드가 인용한 글 (카드별 출처, 보통 1개)")
     avatar_id: str = Field(
         ..., description="'avatar-1'~'avatar-7'. 같은 선배는 어느 답변에서든 같은 값 (그림: frontend/public/avatars)"
@@ -147,6 +152,10 @@ class AnswerCard(BaseModel):
 class StructuredAnswer(BaseModel):
     """카드형 답변. 제목만 읽어도 선배들의 길이 어떻게 다른지 보이게 한다."""
 
+    # [추가] 머리말 위의 작은 회색 한 줄. 카드가 있는 답변에만 온다 (문단형·안내 문구에는 null)
+    result_line: str | None = Field(
+        None, description="머리말 위 작은 한 줄: '선배 이야기 2개를 찾았어요' / '앞의 선배 이야기를 이어서 가져왔어요'"
+    )
     headline: str = Field(..., description="질문에 대한 한 문장 답")
     # [추가] 머리말 바로 아래의 작은 제목. 글이 물은 주제를 직접 다루지 않을 때 "대신 ~ 이야기가 있어요."가 온다
     sub_headline: str | None = Field(None, description="머리말 아래 작은 제목 (주제를 직접 다룬 글이 적을 때)")
@@ -183,6 +192,9 @@ class AskResponse(BaseModel):
     safety_notice: bool = Field(False, description="상담 번호 안내가 들어 있는 답인지")
     # [추가] 위기 안내(answer_type safety)였는지. 받으면 다음 요청부터 crisis_notice_shown=true 를 보낸다
     crisis_notice: bool = Field(False, description="위기 안내였는지")
+    # [추가] 민감한 답인지 (위기 안내, 감정 안내 T1~T3, 들어주기 버튼 등). 질문 기록의 민감 판정(asklog/recorder.is_sensitive)과 같은 기준.
+    # 프론트는 이걸 받으면 그 대화의 제목을 학생 글 대신 중립 제목("12월 2일 대화")으로 고정한다
+    sensitive: bool = Field(False, description="민감한 답인지 (위기·감정 안내). 대화 제목에 학생 글을 쓰지 않는다")
     # [추가] 맺음말에 "다른 선배 이야기도 더 있어요"를 붙였는지. 받으면 다음 요청부터 more_hint_shown=true 를 보낸다
     more_hint: bool = Field(False, description="'다른 선배 이야기도 더 있어요'를 붙였는지")
     # [추가] 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때 "막막한 게 당연해요. …"). 없으면 null
@@ -196,7 +208,11 @@ class AskResponse(BaseModel):
     # [추가] 학생이 멘토·프로필·연락할 선배를 찾았을 때 true (intent 는 mentor_request).
     # 화면은 answer 아래에 멘토 카드를 그린다. 멘토는 mentor_query 로 /mentors/recommend 를 불러서 받는다
     show_mentors: bool = Field(False, description="멘토 카드를 보여 줄 답인지")
-    mentor_query: str | None = Field(None, description="멘토 추천(/mentors/recommend)에 넘길 말. show_mentors 일 때만")
+    mentor_query: str | None = Field(
+        None,
+        description="멘토 추천(/mentors/recommend)에 그대로 넘길 말. show_mentors 일 때만. "
+        "'학생의 질문 ‖ 백엔드가 덧붙인 말' 모양일 수 있다 (화면에 보여 주지 않는다)",
+    )
     no_more: bool = Field(False, description="이어지는 질문에 더 전할 이야기가 없는지")
     temporary_error: bool = Field(
         False,
@@ -227,7 +243,11 @@ class AskResponse(BaseModel):
         ),
     )
     follow_ups: list[str] = Field(
-        default_factory=list, description="다음에 물어볼 만한 예시 질문 (about_service 일 때 2개). answer 글에도 들어 있다"
+        default_factory=list,
+        description=(
+            "다음에 물어볼 만한 예시 질문. about_service 일 때 2개(answer 글에도 들어 있다), "
+            "감정 안내일 때 버튼 문구, out_of_scope 이고 이어 줄 진로 분야가 있을 때 1개(answer 글에는 없다)"
+        ),
     )
     emphasis: str | None = Field(
         None,
@@ -314,10 +334,31 @@ class RecommendRequest(BaseModel):
     )
 
 
+class RecommendedMentor(BaseModel):
+    """
+    채팅 추천에 싣는 멘토 프로필. Mentor 에서 summary(경험 요약)를 뺐다.
+    summary 는 관리자가 쓰는 소개 글이고 학생 화면(MentorCard·ContactModal)은 쓰지 않는다 (3단계, 2026-11-30).
+    """
+
+    id: str = Field(..., description="멘토 ID")
+    name: str = Field(..., description="화면에 보여줄 이름 또는 별명")
+    exit_year: int = Field(..., description="엑시트(졸업) 연도")
+    career_paths: list[str] = Field(..., description="진로 경로")
+    path_summary: str = Field(..., description="진로 경로 한 줄 요약")
+    tags: list[str] = Field(default_factory=list, description="주요 경험 태그")
+    topics: list[str] = Field(default_factory=list, description="답변 가능 주제")
+    available: bool = Field(..., description="지금 연락을 받을 수 있는지")
+    avatar_id: str = Field(..., description="'avatar-1'~'avatar-7' (Mentor 와 같다)")
+
+    @classmethod
+    def from_mentor(cls, mentor: Mentor) -> "RecommendedMentor":
+        return cls.model_validate(mentor.model_dump(exclude={"summary"}))
+
+
 class MentorRecommendation(BaseModel):
     """추천 멘토 한 명 + 추천 이유."""
 
-    mentor: Mentor
+    mentor: RecommendedMentor
     reason: str = Field(..., description="이 멘토를 추천한 이유 한 줄")
 
 

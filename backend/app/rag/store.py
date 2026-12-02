@@ -113,6 +113,14 @@ class SupabaseVectorStore:
         rows = self._client.rpc(MATCH_FUNCTION, params).execute().data
         return [ScoredChunk(chunk=Chunk.model_validate(row), score=row["similarity"]) for row in rows or []]
 
+    def sources_with_field_detail(self, detail: str) -> list[str]:
+        """
+        분야 상세 값(people.field_detail, 예: "의학")을 가진 선배의 글 번호. 읽기만 한다.
+        정식 태그가 없는 분야(etc)를 찾을 때 쓴다 (app/rag/conditions.py 의 FIELD_DETAIL_TERMS).
+        """
+        rows = self._client.table("people").select("source_ids").contains("field_detail", [detail]).execute().data
+        return list(dict.fromkeys(sid for row in rows or [] for sid in row.get("source_ids") or []))
+
     def get_chunks(self, source_id: str, indices: list[int]) -> list[Chunk]:
         """검색된 chunk 의 앞뒤 chunk. 같은 글(source)이라 글의 공개 등급은 검색 때 이미 확인됐다."""
         if not indices:

@@ -168,6 +168,16 @@ export function ChevronRightIcon({ className }: IconProps) {
   );
 }
 
+// 수정 (연필)
+export function PencilIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" />
+      <path d="M13.5 6.5l4 4" />
+    </Svg>
+  );
+}
+
 // 드롭다운 열기 (아래 꺾쇠)
 export function ChevronDownIcon({ className }: IconProps) {
   return (

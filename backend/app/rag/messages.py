@@ -7,6 +7,7 @@ RAG 가 쓰는 위기 신호 판정과 안내 문구.
 """
 
 from app.services.answer import (
+    CRISIS_FOLLOWUP_MESSAGE,
     MORE_STORIES_HINT,
     NO_EVIDENCE_MESSAGE,
     NO_MORE_MESSAGE,
@@ -14,12 +15,15 @@ from app.services.answer import (
     SAFETY_MESSAGE,
     SAFETY_MESSAGE_SHORT,
     TEMPORARY_ERROR_MESSAGE,
+    is_crisis_followup,
     looks_like_crisis,
     safety_message,
 )
 
 __all__ = [
     "looks_like_crisis",
+    "is_crisis_followup",
+    "CRISIS_FOLLOWUP_MESSAGE",
     "SAFETY_MESSAGE",
     "SAFETY_MESSAGE_SHORT",
     "safety_message",

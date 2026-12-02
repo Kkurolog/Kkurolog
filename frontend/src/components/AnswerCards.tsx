@@ -1,5 +1,6 @@
 // 선배별 답변: 선배 한 명당 묶음 하나. (backend 응답의 structured 를 그린다)
-//   headline  — 맨 위, 큰 글씨 (질문에 대한 한 문장 답)
+//   result_line — 맨 위, 작은 회색 알약 ("선배 이야기 2개를 찾았어요". 카드가 있을 때만)
+//   headline  — 그 아래 큰 글씨, 굵기 600 (질문에 대한 한 문장 답)
 //   compare   — 그 아래 회색 한 줄 (선배들이 무엇에서 갈리는지)
 //   선배 묶음  — 바탕·상자 없이 글로. 묶음 사이는 구분선 하나 + 선배 아바타로 구분한다
 //               (구분선은 노트 바탕의 줄 하나를 굵게 만든 것처럼, 바탕 줄과 같은 자리에 놓인다 → RuledDivider)
@@ -104,27 +105,30 @@ function chipSourceLabel(source: Source) {
 // 원문이 공개된 글(L3)의 출처 칩: "원문 보기 | 2024년 10월 「글 제목」 ↗"
 // Figma '꾸로록 출처 버튼 시안' > 출처 칩 (최종). 흰 알약 모양 + 옅은 그림자.
 // 마우스를 올리거나 키보드로 고르면(focus-visible): 바탕 #F4F8FE, 그림자 진하게, 글자 밑줄.
-// 시안은 본문 21px 기준으로 그려져 있어서, 꾸로록 본문(15px)에 맞게 글자·여백을 같은 비율(약 1/1.4)로 줄였다.
-// (시안: 글자 21px / 구분선 18px / 여백 10px 20px / 간격 12px → 여기: 15px / 13px / 7px 14px / 9px)
+// 크기는 본문보다 한 단계 작게 (Figma '출처 칩 크기 비교 · 권장'): 글자 = 본문의 약 85%, 높이 = 본문 글자의 약 2배.
+// 꾸로록 본문 15px 기준 → 글자 13px / 높이 30px(위아래 6px + 줄 18px) / 좌우 여백 13px / 간격 7px / 구분선 11px / 아이콘 12px.
+// (디자인 CSS 는 font-size: 0.85em; padding: 0.45em 1em 인데, 칩을 감싼 footer 가 12px 라서 em 대신 px 로 적었다.
+//  본문 글자 크기를 바꾸면 여기 숫자도 같은 비율로 바꾼다.)
 function SourceChip({ source, href }: { source: Source; href: string }) {
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="group inline-flex max-w-full items-center gap-[9px] rounded-full bg-surface px-3.5 py-[7px] text-[15px] leading-[22px] text-chip-ink shadow-[0_2px_8px_rgba(20,41,84,0.10)] transition-[background-color,box-shadow] outline-none hover:bg-chip-hover hover:shadow-[0_3px_12px_rgba(20,41,84,0.16)] focus-visible:bg-chip-hover focus-visible:shadow-[0_3px_12px_rgba(20,41,84,0.16)]"
+      className="group inline-flex max-w-full items-center gap-[7px] rounded-full bg-surface px-[13px] py-1.5 text-[13px] leading-[18px] text-chip-ink shadow-[0_2px_8px_rgba(20,41,84,0.10)] transition-[background-color,box-shadow] outline-none hover:bg-chip-hover hover:shadow-[0_3px_12px_rgba(20,41,84,0.16)] focus-visible:bg-chip-hover focus-visible:shadow-[0_3px_12px_rgba(20,41,84,0.16)]"
     >
-      <span className="shrink-0 font-bold underline-offset-4 group-hover:underline group-focus-visible:underline">원문 보기</span>
-      <span aria-hidden="true" className="shrink-0 text-[13px] font-light text-chip-divider">
+      <span className="shrink-0 font-bold underline-offset-2 group-hover:underline group-focus-visible:underline">원문 보기</span>
+      <span aria-hidden="true" className="shrink-0 text-[11px] font-light text-chip-divider">
         |
       </span>
       {/* 휴대폰처럼 좁은 화면에서 제목이 길면 두 줄이 되지 않게 끝을 "…"로 줄인다 (칩은 늘 한 줄 알약 모양) */}
-      <span className="min-w-0 truncate font-medium underline-offset-4 group-hover:underline group-focus-visible:underline">
+      {/* 줄 높이가 18px 이라 밑줄을 2px 아래에 긋는다 (더 내리면 truncate 칸 밖으로 나가 잘린다) */}
+      <span className="min-w-0 truncate font-medium underline-offset-2 group-hover:underline group-focus-visible:underline">
         {chipSourceLabel(source)}
       </span>
       {/* ↗ 아이콘 (Figma 에서 내보낸 그대로). 새 탭으로 열린다는 표시라 화면 읽기 프로그램용 문구를 따로 둔다 */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/icons/arrow-up-right.svg" alt="" aria-hidden="true" width={16} height={16} className="shrink-0" />
+      <img src="/icons/arrow-up-right.svg" alt="" aria-hidden="true" width={12} height={12} className="size-3 shrink-0" />
       <span className="sr-only">(새 탭에서 열림)</span>
     </a>
   );
@@ -217,7 +221,17 @@ function Card({ card, order, onOpenSource }: { card: AnswerCard; order: number; 
   );
 }
 
-// 머리말 바로 아래의 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말(22px, 굵기 700)과 본문(15px, 굵기 400) 사이인 17px·굵기 500 으로 그린다. (불러오는 굵기는 400·500·700 뿐이다)
+// 머리말 위의 결과 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있는 답변에만 온다.
+// 둥근 알약(pill) 모양: 잉크 색을 아주 옅게(3.5%) 깐 바탕 + 보조 글자색. 글자 길이만큼만 차지한다 (self-start)
+// (꾸로록 이름 옆에도 놓아 봤지만, 머리말 위에 따로 두는 쪽이 읽기 좋아서 이 자리로 정했다)
+function ResultLine({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <p className="mb-4 self-start rounded-full bg-ink/[0.035] px-3 py-1 text-sm leading-6 font-medium text-body">{text}</p>
+  );
+}
+
+// 머리말 바로 아래의 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말(22px, 굵기 600)과 본문(15px, 굵기 400) 사이인 17px·굵기 500 으로 그린다. (불러오는 굵기는 400·500·600·700 뿐이다)
 function SubHeadline({ text }: { text?: string | null }) {
   if (!text) return null;
   return <p className="mt-1 text-[17px] leading-7 font-medium break-keep text-ink">{text}</p>;
@@ -230,7 +244,8 @@ export default function AnswerCards({ answer, onOpenSource, sources = [] }: Prop
   if (summary.length > 0 && answer.cards.length === 0) {
     return (
       <section className="flex flex-col text-ink">
-        {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-bold">{answer.headline}</h2>}
+        <ResultLine text={answer.result_line} />
+        {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-semibold">{answer.headline}</h2>}
         <SubHeadline text={answer.sub_headline} />
         <div className="mt-4 flex flex-col gap-3 text-[15px] leading-[1.7] break-keep">
           {summary.map((paragraph, i) => (
@@ -245,7 +260,8 @@ export default function AnswerCards({ answer, onOpenSource, sources = [] }: Prop
 
   return (
     <section className="flex flex-col text-ink">
-      {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-bold">{answer.headline}</h2>}
+      <ResultLine text={answer.result_line} />
+      {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-semibold">{answer.headline}</h2>}
       <SubHeadline text={answer.sub_headline} />
       {answer.compare && <p className="text-[15px] leading-6 text-muted">{answer.compare}</p>}
 

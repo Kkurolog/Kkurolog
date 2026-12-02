@@ -36,7 +36,7 @@ def mail_disabled_by_default(monkeypatch):
     진짜 Supabase·메일 웹앱은 절대 부르지 않는다. 메일 기능 테스트(test_mail_*.py)는 가짜를 끼워서 따로 켠다.
     """
     for name in ("MAIL_ENABLED", "SUPABASE_URL", "SUPABASE_KEY", "APPS_SCRIPT_URL", "APPS_SCRIPT_API_KEY",
-                 "MAIL_WEBHOOK_SECRET", "ADMIN_PASSWORD"):
+                 "MAIL_WEBHOOK_SECRET", "ADMIN_PASSWORD", "IMPORT_SCAN_STAGE"):
         monkeypatch.delenv(name, raising=False)
 
 

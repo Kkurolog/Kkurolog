@@ -153,7 +153,23 @@
 | `POST /admin/imports/{id}/publish` | 200 `{source_id, people, chunks}` / 422 남은 할 일 / 409 같은 ID·이미 공개 / 502 임베딩·DB 실패 (아무것도 저장 안 됨) |
 | `DELETE /admin/imports/{id}` | 204. 공개한 데이터는 그대로 |
 
+**훑기 → 원문 확인** (`IMPORT_SCAN_STAGE=true`일 때만. 설명: docs/DATA.md 6장, 형식: backend/app/ingest/scan.py)
+
+| 주소 | 하는 일 |
+|---|---|
+| `GET /admin/imports/{id}/scan` | `{scan, problems, cleaned_text}` (`cleaning`일 때만, 아니면 409). `cleaned_text` = 지금 고른 처리를 적용한 미리 보기 |
+| `PUT /admin/imports/{id}/scan` `{findings, header_ack}` | 찾은 곳 전체를 통째로 저장 (사람이 더하거나 뺀 것 포함). 응답은 위와 같음. 줄 번호·이름표가 이상하면 422 |
+| `POST /admin/imports/{id}/scan/confirm` | 확정 → `analyzing`. 남은 할 일이 있으면 422. 원문이 바뀌고 되돌릴 수 없음 |
+| `POST /admin/imports/{id}/scan/rerun` | 다시 훑기 → `scanning` (`cleaning`이거나 원문 확인 전에 `failed`인 것만, 아니면 409). 고른 처리는 버려짐 |
+
+- `status`에 `scanning`(AI가 찾는 중), `cleaning`(원문 확인 중)이 더해집니다. `GET /admin/imports/{id}`의 응답에 `scan`이 더해집니다 (`cleaning`일 때만 값이 있음).
+- `Finding`: `{id, kind, start, end, text, pii_kind, reason, suggestion, by, action, replacement}`. `kind`: `pii`·`requested`·`consent_talk`·`trim`·`sensitive`·`conflict`. `action`: `drop`·`mask`·`rewrite`·`keep`·`null`(아직 안 고름). `suggestion`은 AI가 권하는 처리.
+- `POST …/analyze`(다시 분석)는 `cleaning`이면 409, 원문 확인 전에 실패한 파일이면 훑기부터 다시 합니다.
+
 `ImportItem`: `{id, filename, status, error, summary: {people, chunks, confirmed, pii} | null, source_id, created_at, updated_at, analyzed_at, published_at}`
+
+- `raw_text`는 올린 글 그대로가 아니라 **자동 정리를 거친 글**입니다 (받아쓰기 대본이면 `이름: 말` 모양, 맞장구·시간 표시 없음, 받아쓰기 교정 적용). 줄 번호도 이 글 기준입니다.
+- `draft.prep`: 올릴 때 자동으로 한 정리 기록 `{format, turns, dropped_backchannels, removed_footer_lines, header, corrections: [{line, before, after}], corrections_total} | null`. 서버가 채웁니다. `PUT …/draft`로 다른 값을 보내도 서버 기록으로 덮어씁니다.
 
 ## 8. 학생 질문 (질문 기록, 보기 전용)
 설명: docs/DATA.md 7장. 구현: backend/app/admin/questions.py, 형식: backend/app/admin/models.py의 `Question*`.

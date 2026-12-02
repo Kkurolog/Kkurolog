@@ -2,6 +2,7 @@
 // backend /mentors 에서 참여에 동의한 멘토 목록을 받아와 편지봉투로 보여준다 (넓은 화면에서 한 줄에 3명).
 // 제목 아래 카테고리 필을 누르면 그 진로 경로(career_paths)의 멘토만 보인다 (기본: 전체).
 // 편지지에 적힌 태그는 경험 태그(tags)라서, 필 이름과 태그가 달라도 괜찮다.
+// 멘토가 모두 예시 데이터(이름 끝에 "(demo)")면 이름에서 "(demo)"를 빼고, 대신 제목 끝에 "(demo)"를 붙인다.
 // 봉투에 마우스를 올리면 편지지가 올라오고, '메일 보내기'를 누르면 메일 작성 창(ContactModal)이 열린다.
 "use client";
 
@@ -26,6 +27,17 @@ function toCategories(mentors: Mentor[]) {
   return [ALL, ...paths.sort((a, b) => rank(a) - rank(b))];
 }
 
+// 예시 멘토 이름의 끝 표시. 예: "새벽 (demo)" (backend/app/data/mentors_demo.json)
+const DEMO_SUFFIX = /\s*\(demo\)\s*$/i;
+
+// 멘토가 전부 예시 데이터일 때만 이름에서 "(demo)"를 뗀다.
+// 실제 멘토와 섞여 있으면 어느 쪽이 예시인지 알아볼 수 있게 이름을 그대로 둔다.
+function withoutDemoNames(mentors: Mentor[]) {
+  const allDemo = mentors.length > 0 && mentors.every((m) => DEMO_SUFFIX.test(m.name));
+  if (!allDemo) return { list: mentors, allDemo };
+  return { list: mentors.map((m) => ({ ...m, name: m.name.replace(DEMO_SUFFIX, "") })), allDemo };
+}
+
 export default function MentorsPage() {
   const [mentors, setMentors] = useState<Mentor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,13 +53,17 @@ export default function MentorsPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const categories = toCategories(mentors);
-  const shown = category === ALL ? mentors : mentors.filter((m) => m.career_paths.includes(category));
+  const { list, allDemo } = withoutDemoNames(mentors);
+  const categories = toCategories(list);
+  const shown = category === ALL ? list : list.filter((m) => m.career_paths.includes(category));
 
   return (
     <main className="paper-lines w-full flex-1 px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
       <div className="mx-auto flex w-full max-w-[878px] flex-col gap-4">
-        <h1 className="font-display text-[30px] leading-[40px] text-brand sm:text-[36px] sm:leading-[48px]">멘토 찾아보기</h1>
+        {/* 멘토가 모두 예시 데이터면 제목 끝에 "(demo)" (제목과 같은 글꼴·크기·색) */}
+        <h1 className="font-display text-[30px] leading-[40px] text-brand sm:text-[36px] sm:leading-[48px]">
+          멘토 찾아보기{allDemo && "(demo)"}
+        </h1>
 
         {/* 불러오는 중·오류·빈 목록: 거꾸로 매달린 꾸로록 */}
         {(loading || error || mentors.length === 0) && (
@@ -74,7 +90,7 @@ export default function MentorsPage() {
 
         {mentors.length > 0 && (
           <>
-            <div role="group" aria-label="카테고리" className="flex flex-wrap gap-2">
+            <div role="group" aria-label="카테고리" data-tour="mentor-filters" className="flex flex-wrap gap-2">
               {categories.map((name) => (
                 <button
                   key={name}
@@ -91,9 +107,10 @@ export default function MentorsPage() {
 
             {/* 봉투 그리드. 열 수·간격·봉투 색은 globals.css 의 .envelope-grid */}
             <div className="envelope-grid-box mt-4">
-              <ul className="envelope-grid">
-                {shown.map((mentor) => (
-                  <li key={mentor.id}>
+              <ul className="envelope-grid" data-tour="envelope-grid">
+                {shown.map((mentor, i) => (
+                  // 첫 봉투는 온보딩 투어가 비춘다 (components/OnboardingTour.tsx)
+                  <li key={mentor.id} data-tour={i === 0 ? "first-envelope" : undefined}>
                     <MentorEnvelope mentor={mentor} onContact={setContactMentor} />
                   </li>
                 ))}

@@ -1,5 +1,7 @@
 """POST /ask 테스트: 응답 형식, 답변 종류(answer_type), 공개 등급 규칙, 호출 횟수 제한."""
 
+import re
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -30,6 +32,7 @@ def test_ask_keeps_old_fields():
     assert isinstance(data["answer"], str) and data["answer"]
     assert data["has_enough_evidence"] is True
     assert data["answer_type"] == "answer"
+    assert data["sensitive"] is False
     for source in data["sources"]:
         assert source["alumni"] and source["interview_id"]
         assert source["excerpt"]  # L1 이 아닌 출처는 excerpt 를 계속 채운다
@@ -55,7 +58,11 @@ def test_ask_crisis_returns_safety_message(question):
     assert data["answer_type"] == "safety"
     assert data["has_enough_evidence"] is True
     assert data["sources"] == []
-    assert "109" in data["answer"]
+    # 위기 안내에는 전화번호를 넣지 않고 코치님·어른에게 연결한다 (docs/proposals/crisis-policy-plan.md)
+    assert data["answer"] == answer_service.SAFETY_MESSAGE
+    assert "코치님" in data["answer"]
+    assert not re.search(r"109|1388|112|119", data["answer"])
+    assert data["sensitive"] is True  # 질문 기록을 끄고 있어도(demo) 대화 제목을 중립으로 고정하라고 알린다
 
 
 def test_ask_rejects_empty_question():
@@ -402,6 +409,12 @@ NOT_CRISIS = [
     "우울하지만 열심히 해보려고 해",
     "너 고민상담도 잘 해?",
     "맞아 그 선배 얘기 더 해줘",
+    # '죽음'이 주제인 진로 질문과 과장 표현 (붙여 쓴 복합어 '자살예방·자해 예방·아동학대 예방'은 정규식에서 뺀다)
+    "자살예방 프로젝트 한 선배 있어?",
+    "자해 예방 캠페인 만든 선배",
+    "아동학대 예방 캠페인 한 선배",
+    "장례지도사 된 선배 있어?",
+    "웃겨 죽겠다",
 ]
 
 CRISIS = [
@@ -421,6 +434,14 @@ CRISIS = [
     "따돌림당하는 것 같아",
     "집에서 자꾸 맞아",
     "엄마가 자꾸 때려",
+    # 음절 사이를 띄어 쓴 핵심 구절
+    "죽 고 싶 다",
+    "살 기 싫 어",
+    "사라지 고 싶어",
+    # '학대 피해'는 제외 목록에 넣지 않는다
+    "나 학대 피해 받고 있어",
+    "아동학대 당하고 있어",
+    "아동학대 피해 받고 있어",
 ]
 
 

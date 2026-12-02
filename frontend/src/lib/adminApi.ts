@@ -329,6 +329,19 @@ export type PiiFlag = {
   by: "ai" | "rule";
 };
 
+// 올릴 때 자동으로 한 정리 기록 (backend/app/ingest/transcript.py 의 PrepReport). 서버가 채우고 화면은 보기만 한다
+export type PrepFormat = "speaker_time" | "participant_time" | "time_only" | "plain";
+
+export type PrepReport = {
+  format: PrepFormat;
+  turns: number; // 말 차례 수 (맞장구를 뺀 뒤)
+  dropped_backchannels: number; // 뺀 맞장구("네", "음" …) 수
+  removed_footer_lines: number; // 뺀 꼬리 줄(clovanote 주소 등) 수
+  header: Record<string, string>; // 머리말에서 읽은 값 (date, nickname, speakers, visibility …)
+  corrections: { line: number; before: string; after: string }[]; // 받아쓰기 교정 기록 (최대 300개)
+  corrections_total: number;
+};
+
 export type ImportDraft = {
   source: DraftSource;
   people: DraftPerson[];
@@ -337,6 +350,7 @@ export type ImportDraft = {
   pii_checked: boolean;
   model: string;
   note: string | null;
+  prep?: PrepReport | null; // 이 기능 전에 올린 파일에는 없다
 };
 
 export type ImportDetail = { item: ImportItem; raw_text: string; draft: ImportDraft | null };
@@ -580,9 +594,19 @@ const ABOUT_ASPECT_LABEL: Record<string, string> = {
   privacy_who: "누가 보는지",
 };
 
+// 답변 범위 밖 질문의 종류 (backend 가 "oos:theory" 처럼 저장한다: app/rag/intent.py 의 OosKind)
+const OOS_KIND_LABEL: Record<string, string> = {
+  theory: "이론·개념",
+  social: "사회 현상·시사",
+  realtime: "실시간·공식 정보",
+  task: "과제 대행",
+  other: "그 밖",
+};
+
 export function fixedReplyLabel(kind: string | null): string {
   if (!kind) return "—";
   if (kind.startsWith("about:")) return `꾸로록 소개: ${ABOUT_ASPECT_LABEL[kind.slice(6)] ?? kind.slice(6)}`;
+  if (kind.startsWith("oos:")) return `답변 범위 밖 질문: ${OOS_KIND_LABEL[kind.slice(4)] ?? kind.slice(4)}`;
   return FIXED_REPLY_LABEL[kind] ?? kind;
 }
 

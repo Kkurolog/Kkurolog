@@ -8,15 +8,18 @@
 // - 그와 별개로, backend 는 질문과 답변을 한 건씩 이름 없이 저장한다 (서비스 품질을 높이는 용도. 누가 물었는지,
 //   어느 대화였는지는 남지 않는다 → backend/app/asklog). 여기서 대화를 지워도 그 기록은 지워지지 않는다.
 // - '새 채팅'은 지금 대화를 기록에 남겨 두고 빈 화면으로 간다. 사이드바의 '최근 대화'에서 다시 열 수 있다.
+// - 지금 보는 대화 id 는 이 탭의 sessionStorage 에 적어 두고, 새로고침하면 그 대화를 다시 연다 (새 채팅·지우기면 지운다).
+// - 대화 제목은 중립 제목("12월 2일 대화")으로 시작해 첫 진짜 질문으로 정한다. 위기·감정 대화는 중립 제목 그대로 (withReplyTitle).
 // - backend 에는 지금 질문과 '바로 앞 질문과 그 답 하나'만 보낸다 (이어지는 질문을 이해하는 용도. 이 값은 따로 저장하지 않는다).
 "use client";
 
 import { createContext, createElement, useContext, useEffect, useRef, useState } from "react";
 import { askQuestion, recommendMentors, sendFeedback } from "./api";
-import type { AskContext, FeedbackRating, FeedbackReason } from "./api";
+import type { AskContext, FeedbackRating, FeedbackReason, Intent } from "./api";
 import type { AssistantMessage, ChatMessage, Conversation } from "./types";
 
 const STORAGE_KEY = "kkurolog-chats-v1"; // 대화 기록을 저장하는 브라우저 저장소 이름 (형식이 바뀌면 v2 로)
+const CURRENT_KEY = "kkurolog-current-chat"; // 지금 보는 대화 id (sessionStorage: 이 탭에서만, 새로고침 뒤 다시 열려고)
 const MAX_CONVERSATIONS = 30; // 이보다 많으면 오래된 대화부터 지운다
 
 // 브라우저 저장소는 막혀 있거나(시크릿 모드 등) 내용이 망가져 있을 수 있어서, 실패해도 화면이 멈추지 않게 감싼다.
@@ -25,9 +28,41 @@ function loadConversations(): Conversation[] | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as Conversation[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const list = parsed as Conversation[];
+    const fixed = list.map(neutralizeOldSensitiveTitle);
+    // 예전 위기 대화의 제목을 바꿨으면 바로 저장해서, 학생 글이 저장소에 제목으로 남지 않게 한다
+    if (fixed.some((c, i) => c !== list[i])) saveConversations(fixed);
+    return fixed;
   } catch {
     return null;
+  }
+}
+
+// 이 기능 전에 저장된 대화: 첫 질문이 그대로 제목이다. 위기 안내(crisisNotice)나 민감한 답이 들어 있으면 중립 제목으로 바꾼다.
+// (예전 대화에는 감정 단계가 저장돼 있지 않아서, 감정 안내 T1~T3 만 있었던 대화는 구분할 수 없다)
+function neutralizeOldSensitiveTitle(conversation: Conversation): Conversation {
+  if (conversation.titleNeutral || !Array.isArray(conversation.messages)) return conversation;
+  const sensitive = conversation.messages.some((m) => m.role === "assistant" && (m.crisisNotice || m.sensitive));
+  if (!sensitive) return conversation;
+  return { ...conversation, title: neutralTitle(conversationStart(conversation)), titleNeutral: true, titlePending: false };
+}
+
+// 지금 보는 대화 id 읽기·쓰기 (null 이면 지운다). 저장소를 못 쓰면 조용히 넘어간다 (새로고침하면 새 채팅 화면)
+function readCurrentId(): string | null {
+  try {
+    return sessionStorage.getItem(CURRENT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberCurrentId(id: string | null) {
+  try {
+    if (id) sessionStorage.setItem(CURRENT_KEY, id);
+    else sessionStorage.removeItem(CURRENT_KEY);
+  } catch {
+    // 막혀 있으면 기억하지 않는다
   }
 }
 
@@ -39,10 +74,74 @@ function saveConversations(conversations: Conversation[]) {
   }
 }
 
-// 대화 제목: 첫 질문을 30자까지 자른다
-function titleFrom(question: string) {
-  const text = question.replace(/\s+/g, " ").trim();
-  return text.length > 30 ? `${text.slice(0, 30)}…` : text;
+// ---- 대화 제목 (사이드바 '최근 대화'에 보이는 글. 같은 기기를 쓰는 사람도 열지 않고 볼 수 있다) ----
+// 1. 새 대화는 중립 제목("12월 2일 대화")으로 만든다. 학생 글은 답이 오기 전에 제목으로 저장하지 않는다
+//    (위기 표현이 답을 기다리는 동안 목록·저장소에 들어가지 않게)
+// 2. 인사·잡담·막연한 말(greeting·smalltalk·unclear)이 아닌 첫 답이 오면 그 질문 글로 정한다 (titleFrom)
+// 3. 민감한 답(sensitive: 위기·감정 안내, 들어주기)이 한 번이라도 오면 중립 제목으로 고정한다. 그 뒤로는 바꾸지 않는다
+// 계획: docs/proposals/chat-title-plan.md
+const TITLE_MAX_CHARS = 30;
+const TITLE_WAIT_INTENTS: ReadonlySet<Intent> = new Set<Intent>(["greeting", "smalltalk", "unclear"]);
+
+// 질문 글로 만든 제목: 30자까지 자른다. 글자 단위(Array.from)로 잘라 이모지가 반쪽으로 깨지지 않게 한다
+export function titleFrom(question: string) {
+  const chars = Array.from(question.replace(/\s+/g, " ").trim());
+  return chars.length > TITLE_MAX_CHARS ? `${chars.slice(0, TITLE_MAX_CHARS).join("")}…` : chars.join("");
+}
+
+// 중립 제목: 대화를 만든 날짜 ("12월 2일 대화"). 이 브라우저의 시간대로 센다
+export function neutralTitle(time: number) {
+  const date = new Date(time);
+  return `${date.getMonth() + 1}월 ${date.getDate()}일 대화`;
+}
+
+// 대화를 만든 시각. 예전 대화에는 createdAt 이 없어서 첫 메시지 id 앞부분(만든 시각, newId)을 읽고, 그것도 없으면 updatedAt
+export function conversationStart(conversation: Conversation) {
+  if (conversation.createdAt) return conversation.createdAt;
+  const first = Number(conversation.messages[0]?.id.split("-")[0]);
+  return Number.isFinite(first) && first > 0 ? first : conversation.updatedAt;
+}
+
+// 답 하나가 온 뒤의 대화 제목 (위 2·3번 규칙)
+export function withReplyTitle(conversation: Conversation, reply: AssistantMessage): Conversation {
+  if (conversation.titleNeutral) return conversation; // 이미 중립 제목으로 고정
+  if (reply.sensitive) {
+    return { ...conversation, title: neutralTitle(conversationStart(conversation)), titleNeutral: true, titlePending: false };
+  }
+  if (!conversation.titlePending || reply.isError) return conversation; // 이미 정했거나, 답을 받지 못했다
+  if (reply.intent && TITLE_WAIT_INTENTS.has(reply.intent)) return conversation; // 인사·잡담이면 다음 질문을 기다린다
+  return { ...conversation, title: titleFrom(reply.question), titlePending: false };
+}
+
+// ---- 답을 받지 못한 질문 ----
+// 답을 기다리는 중에 새로고침하거나 탭을 닫으면 요청이 끊겨, 대화에는 질문만 남는다.
+// 그 대화를 다시 열면 질문 아래에 오류 안내(isError, 화면은 ChatMessageView 의 기존 오류 모양)를 끼워 보여 준다.
+// - 저장소에는 넣지 않는다. 다른 탭이 아직 답을 기다리는 중일 수 있어서다 (답이 오면 저장소가 바뀌고 안내가 사라진다)
+// - 바로 뒤가 답이 아닌 질문(다시 보낸 질문이 이어짐)과, 마지막 질문인데 이 탭에서 기다리는 중이 아닌 것에 붙인다
+// - isError 라서 다음 질문의 '바로 앞 답'으로 보내지 않는다 (ask 의 previousAnswer)
+export const NO_REPLY_MESSAGE = "답을 받지 못했어요. 같은 질문을 다시 보내 주세요.";
+
+export function withMissingReplies(messages: ChatMessage[], waiting: boolean): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  messages.forEach((message, i) => {
+    out.push(message);
+    if (message.role !== "user") return;
+    const next = messages[i + 1];
+    const missing = next ? next.role === "user" : !waiting;
+    if (missing) {
+      out.push({
+        id: `${message.id}-no-reply`,
+        role: "assistant",
+        content: NO_REPLY_MESSAGE,
+        question: message.content,
+        sources: [],
+        hasEnoughEvidence: true,
+        mentors: [],
+        isError: true,
+      });
+    }
+  });
+  return out;
 }
 
 // 메시지마다 붙이는 고유 ID (화면에서 목록을 그릴 때 key 로 쓴다)
@@ -87,6 +186,8 @@ async function buildReply(question: string, context: AskContext): Promise<Assist
       noMore: result.no_more ?? false,
       safetyNotice: result.safety_notice ?? false,
       crisisNotice: result.crisis_notice ?? false,
+      sensitive: result.sensitive ?? false,
+      intent: result.intent ?? null,
       moreHint: result.more_hint ?? false,
       preface: result.preface ?? null,
       temporaryError: result.temporary_error ?? false,
@@ -113,9 +214,16 @@ async function buildReply(question: string, context: AskContext): Promise<Assist
 
 function useChatState() {
   const [conversations, setConversations] = useState<Conversation[]>([]); // 최근 대화가 앞쪽
-  const [currentId, setCurrentId] = useState<string | null>(null); // 지금 보고 있는 대화 (null 이면 새 채팅 화면)
+  const [currentId, setCurrentIdState] = useState<string | null>(null); // 지금 보고 있는 대화 (null 이면 새 채팅 화면)
+  // 보고 있는 대화를 바꿀 때마다 이 탭의 sessionStorage 에도 적는다 (새로고침 뒤 같은 대화를 다시 열려고).
+  // 새 채팅·로고·지운 대화(null)면 지운다. 탭을 닫으면 sessionStorage 는 사라진다
+  function setCurrentId(id: string | null) {
+    setCurrentIdState(id);
+    rememberCurrentId(id);
+  }
   const [pendingIds, setPendingIds] = useState<string[]>([]); // 답변을 기다리는 대화들
   const memory = useRef<Conversation[]>([]); // 저장소를 못 쓸 때를 대비해 화면이 들고 있는 목록
+  const leaving = useRef(false); // 페이지를 떠나는 중인지 (새로고침 등). 뒤로 가기로 돌아오면 다시 false
 
   // 대화 목록 바꾸기: 항상 '저장소의 최신 목록'을 읽어서 고친 뒤 저장한다.
   // (탭을 여러 개 열어 둬도, 한 탭이 들고 있던 옛 목록으로 덮어써서 지운 대화가 되살아나지 않게)
@@ -131,6 +239,10 @@ function useChatState() {
     const timer = setTimeout(() => {
       memory.current = loadConversations() ?? [];
       setConversations(memory.current);
+      // 새로고침 전에 보던 대화가 아직 목록에 있으면 다시 연다. 없으면(지워졌거나 30개를 넘어 밀려남) 새 채팅 화면
+      const remembered = readCurrentId();
+      if (remembered && memory.current.some((c) => c.id === remembered)) setCurrentIdState(remembered);
+      else if (remembered) rememberCurrentId(null);
     }, 0);
     // 다른 탭에서 대화를 보내거나 지우면 이 탭의 목록도 맞춘다
     function handleStorage(e: StorageEvent) {
@@ -139,22 +251,37 @@ function useChatState() {
       setConversations(memory.current);
     }
     window.addEventListener("storage", handleStorage);
+    // 페이지를 떠나는 중(새로고침·다른 주소)이면 표시한다. 그때 끊긴 요청은 '실패 답'으로 저장하지 않는다 (ask)
+    function handleLeave() {
+      leaving.current = true;
+    }
+    function handleShow() {
+      leaving.current = false; // 뒤로 가기 캐시에서 돌아온 경우
+    }
+    window.addEventListener("beforeunload", handleLeave);
+    window.addEventListener("pagehide", handleLeave);
+    window.addEventListener("pageshow", handleShow);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("beforeunload", handleLeave);
+      window.removeEventListener("pagehide", handleLeave);
+      window.removeEventListener("pageshow", handleShow);
     };
   }, []);
 
   const current = conversations.find((c) => c.id === currentId) ?? null;
-  const messages = current?.messages ?? [];
   const loading = currentId !== null && pendingIds.includes(currentId);
+  // 답을 받지 못한 질문 아래에는 안내를 끼워 보여 준다 (저장하지 않는다. withMissingReplies)
+  const messages = withMissingReplies(current?.messages ?? [], loading);
 
-  // 대화 하나에 메시지를 붙이고, 그 대화를 목록 맨 앞으로 올린다
+  // 대화 하나에 메시지를 붙이고, 그 대화를 목록 맨 앞으로 올린다. 답이면 제목도 정한다 (withReplyTitle)
   function append(conversationId: string, message: ChatMessage) {
     mutate((list) => {
       const target = list.find((c) => c.id === conversationId);
       if (!target) return list; // 기다리는 사이 지워진 대화면 버린다 (되살리지 않는다)
-      const updated = { ...target, messages: [...target.messages, message], updatedAt: Date.now() };
+      const appended = { ...target, messages: [...target.messages, message], updatedAt: Date.now() };
+      const updated = message.role === "assistant" ? withReplyTitle(appended, message) : appended;
       return [updated, ...list.filter((c) => c.id !== conversationId)];
     });
   }
@@ -179,10 +306,14 @@ function useChatState() {
     const crisisNoticeShown = messages.some((m) => m.role === "assistant" && m.crisisNotice);
     const userMessage: ChatMessage = { id: newId(), role: "user", content: question };
     if (conversationId === null) {
+      // 제목은 중립 제목으로 시작한다. 질문 글은 답을 받은 뒤에야 제목이 될 수 있다 (withReplyTitle)
+      const now = Date.now();
       const created: Conversation = {
         id: newId(),
-        title: titleFrom(question),
-        updatedAt: Date.now(),
+        title: neutralTitle(now),
+        titlePending: true,
+        createdAt: now,
+        updatedAt: now,
         messages: [userMessage],
       };
       conversationId = created.id;
@@ -204,6 +335,9 @@ function useChatState() {
       moreHintShown,
       previousSourceIds,
     });
+    // 새로고침으로 요청이 끊겨 실패한 것이면 저장하지 않는다. 질문만 남고, 다시 열면 "답을 받지 못했어요" 안내가 보인다
+    // (저장하면 "backend 서버가 켜져 있는지 확인해 주세요"라는 오류 문구가 대화에 남는다)
+    if (reply.isError && leaving.current) return;
     append(id, reply);
     setPendingIds((prev) => prev.filter((p) => p !== id));
   }

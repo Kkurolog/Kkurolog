@@ -169,7 +169,7 @@ def test_row_has_no_ip_client_id_or_request_extras(store):
 def test_crisis_regex_is_saved_as_sensitive_without_copying_the_fixed_text(store):
     data = ask("요즘 너무 죽고 싶어").json()
     row = store.rows[0]
-    assert data["answer_type"] == "safety" and data["log_id"] == row["id"]
+    assert data["answer_type"] == "safety" and data["log_id"] == row["id"] and data["sensitive"] is True
     assert row["route"] == "crisis_regex" and row["sensitive"] is True and row["emotional_state"] == "T0"
     assert row["fixed_reply"] == "safety" and row["answer"] is None  # 고정 문구는 종류만 남긴다
     assert row["question"] == "요즘 너무 죽고 싶어"  # 민감한 질문도 그대로 저장한다
@@ -178,6 +178,15 @@ def test_crisis_regex_is_saved_as_sensitive_without_copying_the_fixed_text(store
 def test_crisis_shown_again_is_recorded_as_short_notice(store):
     ask("요즘 너무 죽고 싶어", crisis_notice_shown=True)
     assert store.rows[0]["fixed_reply"] == "safety_short"
+
+
+def test_short_reply_right_after_crisis_is_saved_as_sensitive(store):
+    """위기 안내 바로 뒤의 짧은 말(A2)은 민감 기록. 고정 문구라 답변 글은 저장하지 않는다."""
+    data = ask("고마워", previous_answer=answer_service.SAFETY_MESSAGE).json()
+    row = store.rows[0]
+    assert data["answer"] == answer_service.CRISIS_FOLLOWUP_MESSAGE and data["answer_type"] == "off_topic"
+    assert (row["route"], row["fixed_reply"], row["sensitive"]) == ("crisis_followup", "crisis_followup", True)
+    assert row["emotional_state"] == "T0" and row["answer"] is None
 
 
 def test_demo_fast_greeting_and_keywords_are_saved(store):
@@ -273,24 +282,29 @@ def test_retrieval_record_never_contains_text_or_real_names(store, monkeypatch):
 )
 def test_fixed_replies_record_their_kind_and_sensitivity(store, monkeypatch, intent, route, fixed, sensitive):
     use_pipeline(monkeypatch, intent)
-    assert ask("테스트용 문장").status_code == 200
+    res = ask("테스트용 문장")
+    assert res.status_code == 200
     row = store.rows[0]
     assert (row["route"], row["fixed_reply"], row["sensitive"]) == (route, fixed, sensitive)
+    # 응답의 sensitive 도 같은 판정이다 (프론트가 대화 제목을 중립 제목으로 고정하는 데 쓴다)
+    assert res.json()["sensitive"] is sensitive
     assert row["answer"] is None and row["retrieval"] is None
 
 
 def test_emotional_career_question_t4_is_answered_and_not_sensitive(store, monkeypatch):
     """T4(감정 낱말이 붙은 진로 고민)는 선배 이야기로 답한다 → '답하지 못한 질문'을 볼 때 빠지면 안 된다."""
     use_pipeline(monkeypatch, IntentResult(intent="career_question", emotional_state="T4", feeling="막막"))
-    ask("창업 대학 때문에 막막해")
+    data = ask("창업 대학 때문에 막막해").json()
     row = store.rows[0]
     assert row["answer_type"] == "answer" and row["emotional_state"] == "T4" and row["sensitive"] is False
+    assert data["sensitive"] is False  # T4 는 질문 글이 대화 제목이 된다
 
 
 def test_listen_button_is_sensitive(store, monkeypatch):
     use_pipeline(monkeypatch, IntentResult(intent="smalltalk"))
-    ask("조금 더 이야기할래요")
+    data = ask("조금 더 이야기할래요").json()
     assert (store.rows[0]["route"], store.rows[0]["fixed_reply"], store.rows[0]["sensitive"]) == ("listen_button", "listen", True)
+    assert data["sensitive"] is True
 
 
 def test_follow_up_records_the_rewritten_question(store, monkeypatch):

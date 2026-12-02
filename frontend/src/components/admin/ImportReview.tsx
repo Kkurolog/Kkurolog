@@ -24,6 +24,7 @@ import {
   type ImportStatus,
   type PersonOption,
   type PersonRole,
+  type PrepReport,
 } from "@/lib/adminApi";
 import { alumniRefs, importProblems, joinList, MAX_TOPICS, personName, splitList } from "@/lib/importChecks";
 import { FIELD_TAGS, PATH_TAGS, TOPIC_TAGS } from "@/lib/tags";
@@ -389,6 +390,7 @@ export default function ImportReview({ id }: { id: string }) {
                 </Field>
               </div>
               {draft.note && <p className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-[12px] text-body">AI 메모: {draft.note}</p>}
+              {draft.prep && <PrepNotice prep={draft.prep} />}
             </Section>
 
             {/* 개인정보 */}
@@ -520,6 +522,47 @@ function Shell({ filename, status, actions, children }: { filename: string; stat
         {children}
       </div>
     </main>
+  );
+}
+
+const PREP_FORMAT: Record<PrepReport["format"], string> = {
+  speaker_time: "받아쓰기 대본 (말한 사람 + 시간)",
+  participant_time: "받아쓰기 대본 (참석자 번호 + 시간)",
+  time_only: "받아쓰기 대본 (시간만, 말한 사람 표시 없음)",
+  plain: "일반 글 (기사형 인터뷰·에세이·문단만 있는 대본)",
+};
+const PREP_HEADER: Record<string, string> = { date: "인터뷰 날짜", nickname: "별명", speakers: "화자", visibility: "공개 등급", mask_request: "가려 달라는 요청", memo: "메모" };
+
+// 올릴 때 자동으로 정리한 내용 (AI 가 아니라 규칙으로 한 일). 원문에서 무엇이 바뀌었는지 사람이 알 수 있게 보여 준다.
+function PrepNotice({ prep }: { prep: PrepReport }) {
+  const header = Object.entries(prep.header);
+  const hidden = prep.corrections_total - prep.corrections.length;
+  return (
+    <div className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-[12px] leading-relaxed text-body">
+      <p className="font-bold">올릴 때 자동으로 정리한 내용</p>
+      <ul className="mt-1 list-disc pl-4">
+        <li>알아본 형식: {PREP_FORMAT[prep.format]}</li>
+        {prep.format !== "plain" && <li>시간 표시를 지우고, 말한 사람이 바뀔 때마다 빈 줄로 나눴어요 (말 차례 {prep.turns}개).</li>}
+        {prep.format === "time_only" && <li>말한 사람 표시가 없는 대본이에요. 누가 말했는지는 AI가 내용으로 짐작했으니 조각마다 꼭 확인해 주세요.</li>}
+        {prep.dropped_backchannels > 0 && <li>&quot;네&quot;, &quot;음&quot; 같은 맞장구만 있는 말 {prep.dropped_backchannels}개를 뺐어요. 왼쪽 원문에도 보이지 않아요.</li>}
+        {prep.removed_footer_lines > 0 && <li>맨 끝의 내보내기 꼬리 줄 {prep.removed_footer_lines}개를 뺐어요.</li>}
+        {header.length > 0 && <li>머리말에서 읽은 값: {header.map(([key, value]) => `${PREP_HEADER[key] ?? key} ${value}`).join(" · ")}</li>}
+      </ul>
+      {prep.corrections_total > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer font-bold">받아쓰기 교정 {prep.corrections_total}곳 (눌러서 확인)</summary>
+          <p className="mt-1 text-muted">단어장에 있는 말을 자동으로 바꿨어요. 잘못 바꾼 곳이 있으면 그 줄의 조각 내용을 직접 고쳐 주세요.</p>
+          <ul className="mt-1 list-disc pl-4">
+            {prep.corrections.map((c, i) => (
+              <li key={i}>
+                {c.line}번째 줄: {c.before} → {c.after}
+              </li>
+            ))}
+            {hidden > 0 && <li>그 밖에 {hidden}곳</li>}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 
