@@ -148,6 +148,17 @@ def test_masked_name_does_not_come_back_in_a_carried_label():
     assert out[0] == "○○: 맞지 않았어요" and not any("홍길동" in line for line in out)
 
 
+def test_masks_also_apply_inside_rewritten_text():
+    """원문을 붙여 넣고 고친 글에 가린 글자가 남아 있으면, 그 범위 줄의 가리기가 고친 글에도 적용된다."""
+    lines = ["감자: 별빛상사에서 일했어요", "그때 별빛상사 분위기가 안 좋았어요", "진행: 그렇군요"]
+    out, stats = apply(lines, [
+        finding(id="m", kind="pii", start=1, end=2, text="별빛상사", action="mask", replacement="한 회사"),
+        finding(id="r", kind="requested", start=2, end=2, action="rewrite", replacement="그때 별빛상사 일은 힘들었어요"),
+    ])
+    assert out == ["감자: 한 회사에서 일했어요", "그때 한 회사 일은 힘들었어요", "진행: 그렇군요"]
+    assert stats.masked == 2 and stats.rewritten == 1
+
+
 def test_rule_findings_survive_the_limit():
     """AI 가 MAX_FINDINGS 만큼 찾아도 규칙으로 찾은 전화번호·메일은 빠지지 않는다."""
     from app.ingest.scan import MAX_FINDINGS

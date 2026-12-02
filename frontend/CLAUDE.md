@@ -18,7 +18,7 @@ frontend/src/
 │  │  ├─ inquiries/       # 문의 목록(숫자 카드·필터·표·쪽 번호) + 줄을 누르면 문의 상세 창(모달). [id]/ 는 예전 전체 화면 주소 → ?open= 으로 보냄. '확인 필요' 필터 = 자동 전달 못 한 멘토 답장(ReviewTable)
 │  │  ├─ review/          # 예전 확인 필요 목록 주소 → "/admin/inquiries?status=review" 로 보냄
 │  │  ├─ mentors/         # 멘토 목록 + 추가·수정 창 (화면에서 삭제는 하지 않음)
-│  │  ├─ imports/         # 인터뷰 넣기: txt 올리기 + 파일 목록, [id]/ 는 파일별 검토 화면 (원문 | 글 정보·개인정보·사람·조각)
+│  │  ├─ imports/         # 인터뷰 넣기: txt 올리기 + 파일 목록, [id]/ 는 파일별 화면: 원문 확인(cleaning, 원문 | 찾은 곳 처리) 또는 검토(원문 | 글 정보·개인정보·사람·조각)
 │  │  ├─ questions/       # 학생 질문 (보기 전용): 기간(7일·30일·전체) → 요약 숫자 타일 8개 → 탭(답하지 못한 질문·전체·싫어요) + 답변 종류 + '민감 기록 보기' → 표 → 줄을 누르면 상세 창. 민감 기록은 목록에서 글이 가려져 있다
 │  │  └─ settings/        # 메일 설정 (탭 6개). 메일 문구를 바꿔 저장하면 "이대로 저장할까요?" 미리보기 창(MailPreview)이 먼저 뜬다
 │  └─ globals.css         # 전체 공통 스타일 + 디자인 토큰(색·글꼴, @theme) + paper-lines(노트 줄 바탕) + envelope-grid(멘토 봉투 그리드)
@@ -37,7 +37,7 @@ frontend/src/
 │  ├─ ContactModal.tsx    # 멘토에게 메일 쓰기 창 (작성 → 전송 중 → 완료, 닫기 확인)
 │  ├─ ConfirmDialog.tsx   # 확인 창 ("새 채팅을 시작할까요?", "작성을 그만둘까요?")
 │  ├─ icons.tsx           # 선 아이콘 모음 (이모지 대신 사용)
-│  └─ admin/              # 관리자 화면 조각: AdminShell(틀·사이드바), AdminLogin, InquiryDetailModal(문의 상세 창, 메일 쓰기 창과 같은 톤), QuestionDetailModal(학생 질문 상세 창: 답변·평가·전달된 글·시간·토큰), ReviewTable(확인 필요 표), MentorFormModal, MailPreview(메일 설정 저장 전 미리보기: backend/app/mail/templates.py 와 같은 메일 모양), ImportReview(인터뷰 검토), ui(표·pill·쪽 번호)
+│  └─ admin/              # 관리자 화면 조각: AdminShell(틀·사이드바), AdminLogin, InquiryDetailModal(문의 상세 창, 메일 쓰기 창과 같은 톤), QuestionDetailModal(학생 질문 상세 창: 답변·평가·전달된 글·시간·토큰), ReviewTable(확인 필요 표), MentorFormModal, MailPreview(메일 설정 저장 전 미리보기: backend/app/mail/templates.py 와 같은 메일 모양), ImportReview(인터뷰 검토), ImportScanReview(인터뷰 원문 확인: 상태 cleaning 일 때 검토 화면 대신. 찾은 곳마다 빼기·가리기·고쳐 쓰기·그대로), importUi(인터뷰 화면 공용: 상태 pill·화면 틀·Section·Field·버튼 모양), ui(표·pill·쪽 번호)
 └─ lib/
    ├─ api.ts              # backend 호출 함수 + 응답 타입 (backend/app/schemas.py와 맞춤)
    ├─ adminApi.ts         # 관리자 API 호출 + 타입 (backend/app/admin/models.py와 맞춤). token 은 sessionStorage, 401 이면 로그아웃
