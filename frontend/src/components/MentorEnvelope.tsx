@@ -4,6 +4,8 @@
 //   경력 → 졸업 연도 → '메일 보내기' 버튼이 나타난다.
 // 봉투 색(파랑·노랑)은 globals.css 의 .envelope-grid 가 순서에 따라 정해 준다 (--env-front / --env-flap / --env-back).
 // 연락이 불가능한 멘토(available=false)는 버튼이 흐리게 보이고 누를 수 없다.
+// - 마우스로 봉투를 클릭했다가 커서를 봉투 밖으로 옮기면 봉투가 닫힌다 (클릭으로 남은 선택을 푼다).
+//   키보드 Tab·손가락 탭으로 연 봉투는 그대로 열어 둔다.
 // - 편지지의 태그 2개는 멘토마다 자유롭게 적은 '경험 태그'(tags)의 앞 2개다. 보여주고 싶은 단어를 앞에 적는다.
 //   (카테고리 필은 정해진 보기인 '진로 경로'(career_paths)로 거른다: mentors/page.tsx)
 import type { Mentor } from "@/lib/api";
@@ -19,12 +21,21 @@ const MOVE = "transition-transform duration-[250ms] ease-out motion-reduce:trans
 export default function MentorEnvelope({ mentor, onContact }: Props) {
   const tags = mentor.tags.slice(0, 2).map((tag) => `#${tag}`);
 
+  // 마우스 커서가 봉투 밖으로 나가면, 클릭으로 생긴 선택(포커스)을 풀어 봉투를 닫는다.
+  // (키보드 Tab·손가락 탭으로 연 봉투는 그대로 열어 둔다)
+  function handlePointerLeave(e: React.PointerEvent<HTMLElement>) {
+    if (e.pointerType !== "mouse") return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur();
+  }
+
   return (
     // tabIndex: 키보드(Tab)와 휴대폰(탭)으로도 봉투를 열 수 있게 한다. 열린 뒤 Tab 을 한 번 더 누르면 버튼으로 간다.
     // 편지지가 봉투 밖으로 올라오므로 overflow 를 숨기지 않는다.
     <article
       tabIndex={0}
       aria-label={`${mentor.name} 멘토`}
+      onPointerLeave={handlePointerLeave}
       className="group relative h-[274px] w-[250px] rounded-lg outline-offset-4 outline-brand focus-visible:outline-2"
     >
       {/* 봉투 전체: 왼쪽 위를 기준으로 왼쪽 7px·아래 7px 이동 + 반시계 3° */}
