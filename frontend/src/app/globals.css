@@ -202,6 +202,12 @@ html[data-first-visit] [data-intro-hide] {
   visibility: hidden;
 }
 
+/* 온보딩 투어(components/OnboardingTour.tsx)가 떠 있는 동안: 투어 밖의 반복 움직임(animate-*)을 멈춘다.
+   투어의 흐림 막이 아래 화면이 움직일 때마다 화면 전체를 다시 흐리게 그려 버벅이지 않게 */
+html[data-tour-open] [class*="animate-"]:not(#kkurolog-tour *) {
+  animation-play-state: paused;
+}
+
 /* 노트 줄무늬 바탕 (메인·채팅 화면). 64px 간격의 연한 블루 줄 */
 @utility paper-lines {
   /* 64px 마다 1px 줄 (각 칸의 63~64px 자리). Figma '꾸로록 답변창 (줄 간격 수정안)'.
