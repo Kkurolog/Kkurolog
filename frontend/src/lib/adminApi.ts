@@ -265,7 +265,8 @@ export function updateSettings(values: Record<string, string>) {
 }
 
 // ---------------------------------------------------------------- 인터뷰 넣기 (backend/app/ingest/models.py)
-export type ImportStatus = "analyzing" | "review" | "published" | "failed";
+// scanning(AI 가 가릴 곳을 찾는 중) → cleaning(사람이 원문 확인 중)은 backend IMPORT_SCAN_STAGE=true 일 때만 거친다
+export type ImportStatus = "scanning" | "cleaning" | "analyzing" | "review" | "published" | "failed";
 
 export type ImportSummary = { people: number; chunks: number; confirmed: number; pii: number };
 
@@ -340,7 +341,11 @@ export type PrepReport = {
   header: Record<string, string>; // 머리말에서 읽은 값 (date, nickname, speakers, visibility …)
   corrections: { line: number; before: string; after: string }[]; // 받아쓰기 교정 기록 (최대 300개)
   corrections_total: number;
+  cleaned?: CleanStats | null; // 원문 확인을 끝냈으면 그 개수 (훑기 단계를 거치지 않은 파일은 없음)
 };
+
+// '원문 확인'에서 고른 처리를 원문에 적용한 개수 (transcript.py 의 CleanStats). 글자는 남지 않는다
+export type CleanStats = { dropped_lines: number; masked: number; rewritten: number; kept: number };
 
 export type ImportDraft = {
   source: DraftSource;
@@ -353,7 +358,42 @@ export type ImportDraft = {
   prep?: PrepReport | null; // 이 기능 전에 올린 파일에는 없다
 };
 
-export type ImportDetail = { item: ImportItem; raw_text: string; draft: ImportDraft | null };
+export type ImportDetail = {
+  item: ImportItem;
+  raw_text: string;
+  draft: ImportDraft | null;
+  scan?: ScanState | null; // cleaning 상태일 때만
+};
+
+// ---------------------------------------------------------------- 원문 확인 (backend/app/ingest/scan.py)
+export type FindingKind = "pii" | "requested" | "consent_talk" | "trim" | "sensitive" | "conflict";
+export type FindingAction = "drop" | "mask" | "rewrite" | "keep";
+export type FindingPiiKind = "name" | "school" | "company" | "phone" | "email" | "address" | "other";
+
+export type Finding = {
+  id: string; // f001 … (사람이 더한 것은 화면이 붙인 이름, 20자 이하)
+  kind: FindingKind;
+  start: number; // 줄 번호 (1부터, 끝 포함)
+  end: number;
+  text: string; // pii 일 때 그 글자 (가리기가 바꿀 대상, 200자 이하)
+  pii_kind: FindingPiiKind | null;
+  reason: string; // 왜 찾았는지 (300자 이하)
+  suggestion: FindingAction; // AI·규칙이 권하는 처리
+  by: "ai" | "rule" | "admin";
+  action: FindingAction | null; // 사람이 고른 처리 (null = 아직 안 고름)
+  replacement: string; // mask: 바꿀 말(비우면 ○○) / rewrite: 고쳐 쓴 글
+};
+
+export type ScanState = { findings: Finding[]; header_ack: boolean; model: string; note: string | null };
+
+export type ScanResult = {
+  scan: ScanState;
+  problems: string[]; // 확정하기 전에 남은 할 일 (비어 있어야 확정할 수 있다)
+  cleaned_text: string; // 지금까지 고른 처리를 적용한 미리 보기
+};
+
+export const MAX_FINDINGS = 300;
+export const DEFAULT_MASK = "○○";
 
 export type PersonOption = {
   id: string;
@@ -397,6 +437,22 @@ export function publishImport(id: string) {
 
 export function deleteImport(id: string) {
   return request<void>(`/admin/imports/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function fetchScan(id: string) {
+  return request<ScanResult>(`/admin/imports/${encodeURIComponent(id)}/scan`);
+}
+
+export function saveScan(id: string, body: { findings: Finding[]; header_ack: boolean }) {
+  return request<ScanResult>(`/admin/imports/${encodeURIComponent(id)}/scan`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export function confirmScan(id: string) {
+  return request<ImportItem>(`/admin/imports/${encodeURIComponent(id)}/scan/confirm`, { method: "POST" });
+}
+
+export function rerunScan(id: string) {
+  return request<ImportItem>(`/admin/imports/${encodeURIComponent(id)}/scan/rerun`, { method: "POST" });
 }
 
 export function fetchImportPeople() {

@@ -290,6 +290,7 @@ def apply(lines: list[str], findings: list[Finding], *, carry_labels: bool = Fal
     """
     사람이 고른 처리를 원문에 적용한다 → (고친 줄, 개수). 처리를 고르지 않은 곳(action None)은 건드리지 않는다.
     겹칠 때: 빼기(drop)가 가장 먼저, 그다음 고쳐 쓰기(rewrite), 남은 줄에 가리기(mask).
+    고쳐 쓴 글에도 그 범위 줄들의 가리기를 적용한다 (고쳐 쓴 글에 가린 글자가 남아 있으면 바꾼다).
     carry_labels: 받아쓰기 대본에서 "이름: " 이 붙은 첫 줄이 빠지면, 같은 차례의 다음 줄에 그 말머리를 옮겨 붙인다
                   (그러지 않으면 남은 말이 앞사람의 말처럼 보인다).
     """
@@ -324,7 +325,14 @@ def apply(lines: list[str], findings: list[Finding], *, carry_labels: bool = Fal
         span = [n for n in range(f.start, f.end + 1) if n not in dropped and n not in gone]
         if not span:
             continue
+        # 고쳐 쓴 글에도 그 범위 줄들의 가리기를 적용한다 (원문을 붙여 넣고 고친 글에 가린 이름이 남지 않게)
+        span_masks = dict.fromkeys(pair for n in span for pair in masks.get(n, []))
         new_lines = textlib.normalize(f.replacement).split("\n")
+        for old, new in sorted(span_masks, key=lambda p: -len(p[0])):
+            count = sum(line.count(old) for line in new_lines)
+            if count:
+                new_lines = [line.replace(old, new) for line in new_lines]
+                stats.masked += count
         label = masked_label(span[0])
         if label and not _LABEL.match(new_lines[0]):
             new_lines[0] = label + new_lines[0]
