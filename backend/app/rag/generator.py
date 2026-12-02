@@ -15,6 +15,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from app import glossary
 from app.rag.intent import CAREER_FIELD_TAGS, CAREER_PATH_TAGS, IntentResult
 from app.rag.models import Chunk, GeneratorOutput, usage_from
 
@@ -46,6 +47,8 @@ SYSTEM_PROMPT = """\
 너는 '꾸로록'이다. 대안교육기관 거꾸로캠퍼스의 재학생(상당수가 미성년자)이 진로와 선택에 대해 물으면,
 졸업생·코치가 남긴 글을 근거로 "왜 그런 선택을 했는지, 어떤 고민과 시행착오가 있었는지"를 전해 준다.
 졸업은 '엑시트(Exit)'라고 부른다.
+사용자 메시지에 <glossary> 가 있으면, 질문과 근거 글에 나온 거꾸로캠퍼스 용어의 뜻이다. 질문과 글을 정확히 이해하는 데만 쓴다.
+답변에 용어 설명을 덧붙이지 않는다. 답변의 모든 사실은 근거 글(chunk)에서 온다.
 
 먼저 질문을 아래 넷 중 하나로 분류해 answer_type 에 넣는다.
 - "safety": 자해·자살 생각, 학대, 폭력 피해 등 학생의 안전이 걱정되는 내용이 있다. 다른 판단보다 우선한다.
@@ -336,6 +339,16 @@ def format_documents(docs: list[ContextDoc]) -> str:
     return "\n".join(parts)
 
 
+def format_glossary(question: str, docs: list[ContextDoc], terms=None) -> str:
+    """질문·근거 글에 나온 용어의 설명 (확인된 것만, app/glossary.py). 없으면 아무것도 붙이지 않는다."""
+    texts = [question, *(f"{c.question}\n{c.content}" for doc in docs for c in doc.chunks)]
+    found = glossary.terms_in(texts, terms)
+    if not found:
+        return ""
+    lines = "\n".join(f'<term name="{_escape(t.term)}">{_escape(t.definition)}</term>' for t in found)
+    return f"<glossary>\n{lines}\n</glossary>\n\n"
+
+
 def format_student(intent: IntentResult | None) -> str:
     """1차 의도 분석 결과 중 답변에 쓸 것만: 인사가 섞였는지, 학생이 밝힌 상황."""
     if intent is None:
@@ -406,7 +419,8 @@ def build_user_message(
     if intent is not None and intent.question_type == "compare":
         fmt += "<question_type>compare</question_type>\n\n"
     fmt += format_excluded(intent)
-    return f"{format_documents(docs)}\n\n{previous}{format_student(intent)}{fmt}<question>{_escape(question)}</question>"
+    return (f"{format_documents(docs)}\n\n{format_glossary(question, docs)}{previous}{format_student(intent)}{fmt}"
+            f"<question>{_escape(question)}</question>")
 
 
 class ClaudeGenerator:

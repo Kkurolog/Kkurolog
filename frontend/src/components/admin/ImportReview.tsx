@@ -1,13 +1,15 @@
 // 인터뷰 넣기: 파일 하나 검토 화면 (/admin/imports/[id])
+// 상태가 cleaning(원문 확인 필요)이면 이 화면 대신 원문 확인 화면(ImportScanReview)을 보여 준다.
 // 왼쪽: 원문 (줄 번호, 개인정보 의심 줄은 노란색, 고른 조각의 줄은 하늘색)
 // 오른쪽: 남은 할 일 → 글 정보 → 개인정보 확인 → 사람 → 조각
 // AI 가 만든 값은 초안이다. 'AI 추천' 표시가 붙은 태그도 관리자가 확인해야 공개할 수 있다.
 // 저장 버튼으로 초안을 저장하고, 공개 버튼은 저장한 뒤 backend 에서 한 번 더 검사하고 sources·people·chunks 에 넣는다.
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../ConfirmDialog";
+import ImportScanReview from "./ImportScanReview";
+import { areaCls, Field, inputCls, ProblemsBox, saveBtn, mainBtn, Section, Shell, smallBtn } from "./importUi";
 import { ErrorNotice } from "./ui";
 import {
   AdminApiError,
@@ -21,45 +23,19 @@ import {
   type DraftPerson,
   type ImportDetail,
   type ImportDraft,
-  type ImportStatus,
   type PersonOption,
   type PersonRole,
+  type PrepReport,
 } from "@/lib/adminApi";
 import { alumniRefs, importProblems, joinList, MAX_TOPICS, personName, splitList } from "@/lib/importChecks";
 import { FIELD_TAGS, PATH_TAGS, TOPIC_TAGS } from "@/lib/tags";
 
 const POLL_MS = 4000;
 
-const STATUS_LABEL: Record<ImportStatus, string> = {
-  analyzing: "분석 중",
-  review: "검토 필요",
-  published: "공개됨",
-  failed: "분석 실패",
-};
-
-export function ImportStatusPill({ status }: { status: ImportStatus }) {
-  const style = {
-    analyzing: "border-line bg-sky text-body",
-    review: "border-brand bg-surface text-brand",
-    published: "border-brand bg-brand text-white",
-    failed: "border-danger/50 bg-surface text-danger",
-  }[status];
-  return (
-    <span className={`inline-flex h-6 items-center gap-1 rounded-full border px-3 text-[12px] font-bold whitespace-nowrap ${style}`}>
-      {status === "analyzing" && <span className="size-1.5 rounded-full bg-brand motion-safe:animate-dot" aria-hidden="true" />}
-      {STATUS_LABEL[status]}
-    </span>
-  );
-}
+export { ImportStatusPill } from "./importUi"; // 목록 화면이 여기서 가져다 쓴다
 
 const ROLE_LABEL: Record<PersonRole, string> = { alumni: "졸업생", interviewer: "인터뷰어", other: "그 밖의 사람" };
 const PII_KIND: Record<string, string> = { name: "이름", school: "학교", phone: "전화번호", email: "메일", address: "주소", other: "기타" };
-
-const inputCls =
-  "h-10 w-full min-w-0 rounded-xl border border-line bg-surface px-3 text-[13px] text-ink placeholder:text-placeholder focus:border-brand focus:outline-none disabled:bg-canvas disabled:text-muted";
-const areaCls =
-  "w-full min-w-0 resize-y rounded-xl border border-line bg-surface px-3 py-2 text-[13px] leading-6 text-ink placeholder:text-placeholder focus:border-brand focus:outline-none disabled:bg-canvas disabled:text-muted";
-const smallBtn = "h-8 rounded-full border border-line bg-surface px-3 text-[12px] text-body hover:border-brand hover:text-brand disabled:opacity-50";
 
 export default function ImportReview({ id }: { id: string }) {
   const [detail, setDetail] = useState<ImportDetail | null>(null);
@@ -91,10 +67,10 @@ export default function ImportReview({ id }: { id: string }) {
       .catch(() => setPeople([]));
   }, [load]);
 
-  // 분석 중이면 몇 초마다 다시 확인
+  // 분석 중이거나 가릴 곳을 찾는 중이면 몇 초마다 다시 확인
   const status = detail?.item.status;
   useEffect(() => {
-    if (status !== "analyzing") return;
+    if (status !== "analyzing" && status !== "scanning") return;
     const timer = window.setInterval(load, POLL_MS);
     return () => window.clearInterval(timer);
   }, [status, load]);
@@ -249,6 +225,7 @@ export default function ImportReview({ id }: { id: string }) {
   }
 
   const { item } = detail;
+  if (item.status === "cleaning") return <ImportScanReview id={id} detail={detail} onChanged={load} />;
   const published = item.status === "published";
   const refs = draft ? alumniRefs(draft) : new Set<string>();
   const alumniChunks = draft?.chunks.filter((c) => refs.has(c.speaker)) ?? [];
@@ -270,7 +247,7 @@ export default function ImportReview({ id }: { id: string }) {
                 type="button"
                 onClick={save}
                 disabled={!dirty || busy !== null}
-                className="h-10 rounded-full border border-brand bg-surface px-5 text-[13px] font-bold text-brand hover:bg-sky disabled:border-line disabled:text-muted disabled:hover:bg-surface"
+                className={saveBtn}
               >
                 {busy === "save" ? "저장하는 중…" : dirty ? "저장" : "저장됨"}
               </button>
@@ -279,7 +256,7 @@ export default function ImportReview({ id }: { id: string }) {
                 onClick={() => setConfirm("publish")}
                 disabled={problems.length > 0 || busy !== null}
                 title={problems.length > 0 ? "남은 할 일을 먼저 끝내 주세요" : undefined}
-                className="h-10 rounded-full bg-brand px-6 text-[13px] font-bold text-white hover:bg-brand-dark disabled:bg-line disabled:text-muted"
+                className={mainBtn}
               >
                 {busy === "publish" ? "공개하는 중…" : "공개"}
               </button>
@@ -297,6 +274,11 @@ export default function ImportReview({ id }: { id: string }) {
       {item.status === "analyzing" && (
         <div className="rounded-2xl bg-sky px-5 py-6 text-[14px] text-ink">
           AI가 이 파일을 분석하고 있어요. 보통 1분 안팎 걸려요. 이 화면은 끝나면 저절로 바뀌어요.
+        </div>
+      )}
+      {item.status === "scanning" && (
+        <div className="rounded-2xl bg-sky px-5 py-6 text-[14px] text-ink">
+          AI가 가리거나 뺄 곳을 찾고 있어요. 보통 1분 안팎 걸려요. 끝나면 이 화면이 원문 확인 화면으로 바뀌어요.
         </div>
       )}
       {item.status === "failed" && <ErrorNotice message={item.error ?? "분석하지 못했어요. '다시 분석'을 눌러 주세요."} />}
@@ -335,21 +317,7 @@ export default function ImportReview({ id }: { id: string }) {
           {/* 오른쪽: 편집 */}
           <fieldset disabled={published || busy !== null} className="flex min-w-0 flex-col gap-8">
             {!published && (
-              <section aria-label="남은 할 일" className={`rounded-2xl px-5 py-4 ${problems.length ? "border border-line bg-surface" : "bg-sky"}`}>
-                {problems.length === 0 ? (
-                  <p className="text-[13px] font-bold text-brand">모두 확인했어요. 공개할 수 있어요.</p>
-                ) : (
-                  <>
-                    <p className="text-[13px] font-bold text-ink">공개 전에 남은 할 일 {problems.length}개</p>
-                    <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[12px] text-body">
-                      {problems.slice(0, 6).map((p) => (
-                        <li key={p}>{p}</li>
-                      ))}
-                      {problems.length > 6 && <li>… 외 {problems.length - 6}개</li>}
-                    </ul>
-                  </>
-                )}
-              </section>
+              <ProblemsBox problems={problems} doneText="모두 확인했어요. 공개할 수 있어요." todoTitle="공개 전에 남은 할 일" />
             )}
 
             {/* 글 정보 */}
@@ -389,6 +357,7 @@ export default function ImportReview({ id }: { id: string }) {
                 </Field>
               </div>
               {draft.note && <p className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-[12px] text-body">AI 메모: {draft.note}</p>}
+              {draft.prep && <PrepNotice prep={draft.prep} />}
             </Section>
 
             {/* 개인정보 */}
@@ -500,51 +469,53 @@ export default function ImportReview({ id }: { id: string }) {
   );
 }
 
-// ---------------------------------------------------------------- 화면 틀
-function Shell({ filename, status, actions, children }: { filename: string; status?: ImportStatus; actions?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <main className="w-full px-4 pt-8 pb-16 sm:px-8">
-      <div className="mx-auto w-full max-w-[1400px]">
-        <nav aria-label="위치" className="flex items-center gap-1.5 text-[13px] text-muted">
-          <Link href="/admin/imports" className="font-medium text-brand underline-offset-4 hover:underline">
-            인터뷰 넣기
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span className="truncate">{filename}</span>
-        </nav>
-        <div className="mt-3 mb-6 flex flex-wrap items-center gap-3">
-          <h1 className="min-w-0 truncate text-[22px] font-bold text-ink">{filename || "파일"}</h1>
-          {status && <ImportStatusPill status={status} />}
-          <div className="ml-auto flex items-center gap-2">{actions}</div>
-        </div>
-        {children}
-      </div>
-    </main>
-  );
-}
+const PREP_FORMAT: Record<PrepReport["format"], string> = {
+  speaker_time: "받아쓰기 대본 (말한 사람 + 시간)",
+  participant_time: "받아쓰기 대본 (참석자 번호 + 시간)",
+  time_only: "받아쓰기 대본 (시간만, 말한 사람 표시 없음)",
+  plain: "일반 글 (기사형 인터뷰·에세이·문단만 있는 대본)",
+};
+const PREP_HEADER: Record<string, string> = { date: "인터뷰 날짜", nickname: "별명", speakers: "화자", visibility: "공개 등급", mask_request: "가려 달라는 요청", memo: "메모" };
 
-function Section({ title, hint, action, children }: { title: string; hint?: string; action?: React.ReactNode; children: React.ReactNode }) {
+// 올릴 때 자동으로 정리한 내용 (AI 가 아니라 규칙으로 한 일). 원문에서 무엇이 바뀌었는지 사람이 알 수 있게 보여 준다.
+function PrepNotice({ prep }: { prep: PrepReport }) {
+  const header = Object.entries(prep.header);
+  const hidden = prep.corrections_total - prep.corrections.length;
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-[16px] font-bold text-ink">{title}</h2>
-          {hint && <p className="mt-0.5 text-[12px] text-muted">{hint}</p>}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Field({ label, hint, className = "", children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
-  return (
-    <label className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
-      <span className="text-[12px] font-bold text-body">{label}</span>
-      {children}
-      {hint && <span className="text-[11px] text-muted">{hint}</span>}
-    </label>
+    <div className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-[12px] leading-relaxed text-body">
+      <p className="font-bold">올릴 때 자동으로 정리한 내용</p>
+      <ul className="mt-1 list-disc pl-4">
+        <li>알아본 형식: {PREP_FORMAT[prep.format]}</li>
+        {prep.format !== "plain" && <li>시간 표시를 지우고, 말한 사람이 바뀔 때마다 빈 줄로 나눴어요 (말 차례 {prep.turns}개).</li>}
+        {prep.format === "time_only" && <li>말한 사람 표시가 없는 대본이에요. 누가 말했는지는 AI가 내용으로 짐작했으니 조각마다 꼭 확인해 주세요.</li>}
+        {prep.dropped_backchannels > 0 && <li>&quot;네&quot;, &quot;음&quot; 같은 맞장구만 있는 말 {prep.dropped_backchannels}개를 뺐어요. 왼쪽 원문에도 보이지 않아요.</li>}
+        {prep.removed_footer_lines > 0 && <li>맨 끝의 내보내기 꼬리 줄 {prep.removed_footer_lines}개를 뺐어요.</li>}
+        {header.length > 0 && <li>머리말에서 읽은 값: {header.map(([key, value]) => `${PREP_HEADER[key] ?? key} ${value}`).join(" · ")}</li>}
+        {prep.cleaned && (
+          <li>
+            원문 확인에서 처리한 내용: 뺀 줄 {prep.cleaned.dropped_lines}개 · 가린 곳 {prep.cleaned.masked}개 · 고쳐 쓴 곳 {prep.cleaned.rewritten}개 · 그대로 둔 곳{" "}
+            {prep.cleaned.kept}개
+          </li>
+        )}
+      </ul>
+      {prep.corrections_total > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer font-bold">받아쓰기 교정 {prep.corrections_total}곳 (눌러서 확인)</summary>
+          <p className="mt-1 text-muted">
+            단어장에 있는 말을 자동으로 바꿨어요. 잘못 바꾼 곳이 있으면 그 줄의 조각 내용을 직접 고쳐 주세요.
+            {prep.cleaned && " 원문 확인에서 줄을 빼거나 고쳐 써서, 아래 줄 번호는 지금 왼쪽 원문과 다를 수 있어요 (원문 확인 전 기준)."}
+          </p>
+          <ul className="mt-1 list-disc pl-4">
+            {prep.corrections.map((c, i) => (
+              <li key={i}>
+                {c.line}번째 줄: {c.before} → {c.after}
+              </li>
+            ))}
+            {hidden > 0 && <li>그 밖에 {hidden}곳</li>}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 
