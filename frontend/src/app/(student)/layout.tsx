@@ -6,6 +6,7 @@
 // FirstVisitIntro: 이 브라우저로 처음 온 사람에게 메인 화면에서 한 번만 보여주는 '빼꼼 꾸로록' 인트로
 import FirstVisitIntro from "@/components/FirstVisitIntro";
 import NavBar from "@/components/NavBar";
+import OnboardingTour from "@/components/OnboardingTour";
 import { ChatProvider } from "@/lib/useChat";
 
 export default function StudentLayout({ children }: { children: React.ReactNode }) {
@@ -16,6 +17,8 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
       </div>
       <FirstVisitIntro />
+      {/* 온보딩 투어: 여러 화면("/" ↔ "/mentors")을 오가도 사라지지 않게 공통 틀에 둔다 */}
+      <OnboardingTour />
     </ChatProvider>
   );
 }

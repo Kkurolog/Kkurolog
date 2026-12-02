@@ -1,0 +1,72 @@
+// 온보딩 투어의 단계 표와 저장 키. 화면은 components/OnboardingTour.tsx 가 그린다.
+// 계획: docs/proposals/onboarding-tour-plan.md (기준 시연: docs/proposals/tour-live-demo.js)
+//
+// 단계마다 비출 곳은 화면 코드의 data-tour 속성으로 찾는다 (선택자·문구를 화면 코드에 흩어 두지 않는다).
+// 같은 이름이 두 개 있으면(PC 레일·휴대폰 막대) 화면에 보이는 것만 쓴다.
+
+export const TOUR_DONE_KEY = "kkurolog-tour-done"; // 건너뛰기·시작하기를 누르면 TOUR_VERSION 을 남긴다 (localStorage)
+export const TOUR_VERSION = "v1"; // 투어 내용이 크게 바뀌면 v2 로 올려 다시 보여 준다
+export const TOUR_SESSION_KEY = "kkurolog-tour-session"; // 투어 중인 단계 (sessionStorage: 같은 탭 새로고침만 이어 한다)
+export const TOUR_START_EVENT = "kkurolog:tour-start"; // 다시 보기 (가이드 안 "투어 다시 보기"가 보낸다)
+export const TOUR_DONE_EVENT = "kkurolog:tour-done"; // 투어가 끝났다 (가이드 말풍선이 이걸 기다린다)
+
+export type TourPlace = "below" | "right" | "above" | "left";
+
+// 비출 곳 하나. 여러 개를 union 으로 묶으면 그 둘레를 감싼 사각형 하나가 된다
+export type TourTarget = {
+  tour: string; // data-tour 이름
+  firstRow?: boolean; // 그 안의 <li> 중 첫 줄만 (봉투 그리드)
+};
+
+export type TourHole = {
+  targets: TourTarget[]; // 여러 개면 하나의 사각형으로 감싼다
+  shape: "rect" | "circle";
+  pad: number; // 둘레 여백 (px)
+  radius?: number; // 사각형 모서리 둥글기 (px)
+};
+
+export type TourStep = {
+  page: "/" | "/mentors";
+  holes: (mobile: boolean) => TourHole[];
+  place: (mobile: boolean) => TourPlace; // 첫 구멍을 기준으로 말풍선을 둘 쪽 (안 들어가면 다른 쪽)
+  title: string;
+  body: (mobile: boolean) => string;
+};
+
+export const TOUR_WELCOME = {
+  title: "꾸로록에 온 걸 환영해요!",
+  body: "꾸로록의 주요 기능을 하나씩 안내해 드릴게요. 함께 살펴볼까요?",
+};
+
+export const TOUR_STEPS: TourStep[] = [
+  {
+    page: "/",
+    holes: () => [
+      { targets: [{ tour: "ask-form" }], shape: "rect", pad: 6, radius: 40 },
+      { targets: [{ tour: "kkuro-dome" }], shape: "circle", pad: 2 },
+    ],
+    place: () => "below",
+    title: "고민을 편하게 적어 보세요",
+    body: () =>
+      "진로, 진학, 선배들의 선택까지 무엇이든 괜찮아요. 선배 이야기로 답할 때는 어느 선배의 글인지 출처가 함께 붙어요. 노란 꾸로록을 누르면 질문을 추천해 드려요.",
+  },
+  {
+    page: "/",
+    holes: (mobile) => [
+      mobile
+        ? { targets: [{ tour: "mobile-menu" }, { tour: "mobile-new-chat" }], shape: "rect", pad: 6, radius: 14 }
+        : {
+            targets: [{ tour: "rail-new-chat" }, { tour: "rail-mentors" }, { tour: "rail-history" }],
+            shape: "rect",
+            pad: 6,
+            radius: 14,
+          },
+    ],
+    place: (mobile) => (mobile ? "below" : "right"),
+    title: "대화는 이렇게 관리해요",
+    body: (mobile) =>
+      mobile
+        ? "새 채팅 버튼으로 다시 시작하고, ☰ 메뉴에서 지난 대화와 멘토 리스트를 볼 수 있어요. 대화 목록은 이 기기의 브라우저에만 남아요."
+        : "새 채팅으로 주제를 바꿔 다시 시작할 수 있어요. 왼쪽을 펼치면 지난 대화가 보여요. 대화 목록은 지금 쓰는 이 기기의 브라우저에만 남고, 휴지통 버튼으로 지울 수 있어요.",
+  },
+];

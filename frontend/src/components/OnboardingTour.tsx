@@ -1,0 +1,336 @@
+// 온보딩 투어: 꾸로록의 주요 기능을 실제 화면 위에서 하나씩 비추며 안내한다.
+// 계획: docs/proposals/onboarding-tour-plan.md · 기준 시연: docs/proposals/tour-live-demo.js · 단계 표: lib/tour.ts
+//
+// 그리는 것 (모두 화면 맨 위, 처음 방문 인트로 z-[200] 보다 위)
+//  - 클릭 막이: 화면 전체를 덮는 투명한 막. 구멍 자리를 포함해 뒤 화면이 눌리지 않는다 (서랍·봉투·메일 창을 열지 않는다)
+//  - 흐림 막: 남색 반투명 + 흐림(blur 3px). 비출 곳만 SVG mask 로 구멍을 낸다 (흐림이 구멍 안쪽을 덮지 않는다)
+//  - 스포트라이트 테두리: 구멍 둘레의 노란(accent) 테두리
+//  - 말풍선: 진행 점 · "n / 5" · 제목 · 본문 · 건너뛰기 · 이전 · 다음(마지막은 "시작하기")
+// 키보드: → 다음, ← 이전, Esc 건너뛰기. Tab 은 말풍선 안에서만 돈다. '동작 줄이기'면 움직임 없이.
+// 지금은 개발용 ?tour=1 과 다시 보기 신호(kkurolog:tour-start)로만 뜬다 (처음 방문 조건은 다음 단계).
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  TOUR_DONE_EVENT,
+  TOUR_DONE_KEY,
+  TOUR_SESSION_KEY,
+  TOUR_START_EVENT,
+  TOUR_STEPS,
+  TOUR_VERSION,
+  TOUR_WELCOME,
+  type TourHole,
+  type TourPlace,
+} from "@/lib/tour";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+
+type Spot = { shape: "rect" | "circle"; x: number; y: number; w: number; h: number; r: number };
+type Pos = { left: number; top: number };
+
+const WELCOME = -1; // 시작 화면
+const GAP = 16; // 말풍선과 구멍 사이
+const EDGE = 16; // 화면 가장자리 여백
+
+// 화면에 보이는 data-tour 요소 (같은 이름이 둘이면 크기가 있는 것만)
+function visibleTargets(tour: string): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(`[data-tour="${tour}"]`)].filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+}
+
+// 구멍 하나의 자리. 비출 요소가 없으면 null (있는 구멍만 그린다)
+function measure(hole: TourHole): Spot | null {
+  const rects: DOMRect[] = [];
+  for (const target of hole.targets) {
+    for (const el of visibleTargets(target.tour)) {
+      if (target.firstRow) {
+        const items = [...el.querySelectorAll<HTMLElement>(":scope > li")].map((li) => li.getBoundingClientRect());
+        const top = items.length ? Math.min(...items.map((r) => r.top)) : 0;
+        rects.push(...items.filter((r) => r.width > 0 && Math.abs(r.top - top) < 4));
+      } else {
+        rects.push(el.getBoundingClientRect());
+      }
+    }
+  }
+  if (!rects.length) return null;
+  const left = Math.min(...rects.map((r) => r.left));
+  const top = Math.min(...rects.map((r) => r.top));
+  const right = Math.max(...rects.map((r) => r.right));
+  const bottom = Math.max(...rects.map((r) => r.bottom));
+  const p = hole.pad;
+  if (hole.shape === "circle") {
+    const size = right - left + p * 2;
+    return { shape: "circle", x: left - p, y: top - p, w: size, h: size, r: size / 2 };
+  }
+  const w = right - left + p * 2;
+  const h = bottom - top + p * 2;
+  return { shape: "rect", x: left - p, y: top - p, w, h, r: Math.min(hole.radius ?? 14, w / 2, h / 2) };
+}
+
+// 흐림 막에 구멍을 내는 mask (화면 전체 사각형 + 구멍들, evenodd)
+function maskStyle(spots: Spot[]): React.CSSProperties {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  let d = `M0 0H${W}V${H}H0Z`;
+  for (const s of spots) {
+    if (s.shape === "circle") {
+      const cx = s.x + s.r;
+      const cy = s.y + s.r;
+      d += ` M${cx - s.r} ${cy}A${s.r} ${s.r} 0 1 0 ${cx + s.r} ${cy}A${s.r} ${s.r} 0 1 0 ${cx - s.r} ${cy}Z`;
+    } else {
+      const { x, y, w, h, r } = s;
+      d += ` M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+    }
+  }
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'><path fill-rule='evenodd' d='${d}'/></svg>`;
+  const url = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0 / 100% 100% no-repeat`;
+  return { mask: url, WebkitMask: url };
+}
+
+// 말풍선 자리: 정한 쪽 → 아래 → 오른쪽 → 위 → 왼쪽 중 화면 안에 들어가는 곳. 그래도 넘치면 가장자리 안으로 민다
+function placeTip(a: Spot | null, place: TourPlace, tw: number, th: number): Pos {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  if (!a) return { left: (W - tw) / 2, top: (H - th) / 2 };
+  const tries: Record<TourPlace, [number, number]> = {
+    below: [a.x + a.w / 2 - tw / 2, a.y + a.h + GAP],
+    right: [a.x + a.w + GAP, a.y],
+    above: [a.x + a.w - tw, a.y - th - GAP],
+    left: [a.x - tw - GAP, a.y],
+  };
+  const fits = (p: TourPlace) => {
+    const [x, y] = tries[p];
+    return x >= 8 && y >= 8 && x + tw <= W - 8 && y + th <= H - 8;
+  };
+  const order: TourPlace[] = [place, "below", "right", "above", "left"];
+  const [x, y] = tries[order.find(fits) ?? place];
+  return {
+    left: Math.max(EDGE, Math.min(x, W - tw - EDGE)),
+    top: Math.max(EDGE, Math.min(y, H - th - EDGE)),
+  };
+}
+
+function saveDone() {
+  try {
+    localStorage.setItem(TOUR_DONE_KEY, TOUR_VERSION);
+    sessionStorage.removeItem(TOUR_SESSION_KEY);
+  } catch {
+    // 저장소를 못 쓰면 기억하지 않는다
+  }
+}
+
+export default function OnboardingTour() {
+  const mobile = useMediaQuery("(max-width: 639px)");
+  const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const [step, setStep] = useState<number | null>(null); // null: 닫힘, -1: 시작 화면, 0~: 단계
+  const [spots, setSpots] = useState<Spot[]>([]);
+  const [pos, setPos] = useState<Pos | null>(null); // null 이면 아직 자리를 못 잡음 (보이지 않게)
+  const [ready, setReady] = useState(false); // 이번 단계의 자리를 다 잡았는지 (잡는 동안은 흐리게)
+  const tipRef = useRef<HTMLDivElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+
+  const open = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); // 휴대폰 키보드를 내린다
+    setPos(null);
+    setReady(false);
+    setStep(WELCOME);
+  }, []);
+
+  const finish = useCallback(() => {
+    saveDone();
+    setStep(null);
+    window.dispatchEvent(new Event(TOUR_DONE_EVENT));
+  }, []);
+
+  const go = useCallback((next: number) => {
+    setReady(false); // 앞 단계 자리에서 흐리게 있다가 새 자리로 옮긴다
+    setStep(next);
+  }, []);
+
+  // 여는 길: 개발용 ?tour=1, 다시 보기 신호
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (new URLSearchParams(window.location.search).get("tour") === "1") open();
+    }, 0);
+    window.addEventListener(TOUR_START_EVENT, open);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(TOUR_START_EVENT, open);
+    };
+  }, [open]);
+
+  // 자리 잡기: 구멍과 말풍선 위치를 화면에서 잰다 (단계가 바뀌거나 화면 크기가 바뀔 때)
+  const layout = useCallback(() => {
+    if (step === null || !tipRef.current) return;
+    const s = step === WELCOME ? null : TOUR_STEPS[step];
+    const next = s ? s.holes(mobile).map(measure).filter((x): x is Spot => x !== null) : [];
+    const tip = tipRef.current.getBoundingClientRect();
+    setSpots(next);
+    setPos(placeTip(s ? (next[0] ?? null) : null, s ? s.place(mobile) : "below", tip.width, tip.height));
+    setReady(true);
+  }, [step, mobile]);
+
+  useEffect(() => {
+    if (step === null) return;
+    const frame = window.requestAnimationFrame(() => {
+      layout();
+      primaryRef.current?.focus({ preventScroll: true });
+    });
+    let pending = 0;
+    const onResize = () => {
+      window.cancelAnimationFrame(pending);
+      pending = window.requestAnimationFrame(layout);
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", onResize, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(pending);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onResize, true);
+    };
+  }, [step, layout]);
+
+  // 키보드: → 다음, ← 이전, Esc 건너뛰기. Tab 은 말풍선 안에서만
+  useEffect(() => {
+    if (step === null) return;
+    function onKey(e: KeyboardEvent) {
+      if (step === null) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        finish();
+      } else if (e.key === "ArrowRight" && step !== WELCOME) {
+        e.preventDefault();
+        if (step === TOUR_STEPS.length - 1) finish();
+        else go(step + 1);
+      } else if (e.key === "ArrowLeft" && step > 0) {
+        e.preventDefault();
+        go(step - 1);
+      } else if (e.key === "Tab" && tipRef.current) {
+        const items = [...tipRef.current.querySelectorAll<HTMLElement>("button")];
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        const inside = tipRef.current.contains(document.activeElement);
+        if (e.shiftKey && (document.activeElement === first || !inside)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [step, finish, go]);
+
+  if (step === null) return null;
+
+  const current = step === WELCOME ? null : TOUR_STEPS[step];
+  const total = TOUR_STEPS.length;
+  const last = step === total - 1;
+  const motion = reduceMotion ? "" : " transition-[left,top,opacity] duration-300 ease-out";
+  // 손가락으로 누르는 버튼은 휴대폰에서 44px (frontend/CLAUDE.md)
+  const btn = "inline-flex h-11 items-center rounded-full text-sm font-bold sm:h-10";
+
+  return (
+    <div id="kkurolog-tour" data-step={step} className="fixed inset-0 z-[300]">
+      {/* 클릭 막이: 투명. 뒤 화면(구멍 자리 포함)이 눌리지 않는다 */}
+      <div className="absolute inset-0" aria-hidden="true" onPointerDown={(e) => e.preventDefault()} />
+      {/* 흐림 막 + 구멍 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[rgba(11,37,89,0.38)] backdrop-blur-[3px]"
+        style={spots.length ? maskStyle(spots) : undefined}
+      />
+      {/* 스포트라이트 테두리 */}
+      {spots.map((s, i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className="pointer-events-none absolute shadow-[0_0_0_3px_var(--color-accent),0_0_0_6px_rgba(247,222,95,.35)]"
+          style={{ left: s.x, top: s.y, width: s.w, height: s.h, borderRadius: s.shape === "circle" ? "50%" : s.r }}
+        />
+      ))}
+
+      <div
+        ref={tipRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="kkurolog-tour-title"
+        aria-describedby="kkurolog-tour-body"
+        className={`absolute w-[340px] max-w-[calc(100vw-32px)] rounded-2xl border-2 border-brand bg-surface px-5 pt-[18px] pb-3.5 text-ink shadow-[0_6px_16px_rgba(11,37,89,.12)]${motion} ${current ? "" : "sm:w-[360px]"}`}
+        style={pos ? { left: pos.left, top: pos.top, opacity: ready ? 1 : 0.4 } : { left: 0, top: 0, opacity: 0 }}
+      >
+        {current ? (
+          <>
+            <div className="mb-1.5 flex items-center justify-between">
+              <div className="flex items-center gap-1" aria-hidden="true">
+                {TOUR_STEPS.map((_, i) => (
+                  <span
+                    key={i}
+                    className={`h-1.5 rounded-full ${i === step ? "w-4 bg-brand" : "w-1.5 bg-line"}${reduceMotion ? "" : " transition-[width] duration-300"}`}
+                  />
+                ))}
+              </div>
+              <span className="text-[12.5px] text-muted">
+                <span className="sr-only">{total}단계 중 </span>
+                {step + 1} / {total}
+              </span>
+            </div>
+            <h3 id="kkurolog-tour-title" className="mt-0.5 mb-1.5 font-display text-xl text-brand">
+              {current.title}
+            </h3>
+            <p id="kkurolog-tour-body" className="mb-2.5 text-[14.5px] leading-[1.65] break-keep text-body">
+              {current.body(mobile)}
+            </p>
+            <div className="flex items-center justify-between">
+              <button type="button" onClick={finish} className={`${btn} px-1 font-medium text-muted`}>
+                건너뛰기
+              </button>
+              <div className="flex items-center gap-1">
+                {step > 0 && (
+                  <button type="button" onClick={() => go(step - 1)} className={`${btn} px-2.5 text-brand`}>
+                    이전
+                  </button>
+                )}
+                <button
+                  ref={primaryRef}
+                  type="button"
+                  onClick={() => (last ? finish() : go(step + 1))}
+                  className={`${btn} bg-brand px-5 text-white hover:bg-brand-dark`}
+                >
+                  {last ? "시작하기" : "다음"}
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 id="kkurolog-tour-title" className="mt-1 mb-2 font-display text-[26px] text-brand">
+              {TOUR_WELCOME.title}
+            </h2>
+            <p id="kkurolog-tour-body" className="mb-4 text-[15px] leading-[1.65] break-keep text-body">
+              {TOUR_WELCOME.body}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button type="button" onClick={finish} className={`${btn} px-2 font-medium text-muted`}>
+                건너뛰기
+              </button>
+              <button
+                ref={primaryRef}
+                type="button"
+                onClick={() => go(0)}
+                className={`${btn} bg-brand px-5 text-white hover:bg-brand-dark`}
+              >
+                둘러보기
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
