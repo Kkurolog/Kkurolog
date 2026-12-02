@@ -7,11 +7,19 @@
 //  - 스포트라이트 테두리: 구멍 둘레의 노란(accent) 테두리
 //  - 말풍선: 진행 점 · "n / 5" · 제목 · 본문 · 건너뛰기 · 이전 · 다음(마지막은 "시작하기")
 // 키보드: → 다음, ← 이전, Esc 건너뛰기. Tab 은 말풍선 안에서만 돈다. '동작 줄이기'면 움직임 없이.
-// 지금은 개발용 ?tour=1 과 다시 보기 신호(kkurolog:tour-start)로만 뜬다 (처음 방문 조건은 다음 단계).
+// 화면 이동: 멘토 화면은 router.push("/mentors"), 첫 화면은 로고와 같이 goHome() + router.push("/") (페이지를 새로 부르지 않는다).
+// 이동 뒤에는 비출 요소가 나타날 때까지 기다린다. 멘토 목록은 최대 15초 ("선배 목록을 불러오고 있어요"), 없으면 3·4단계를 건너뛴다.
+// 이어 하기: 지금 단계를 sessionStorage(kkurolog-tour-session)에 두고, 같은 탭에서 새로고침하면 그 단계부터 다시 띄운다.
+// 지금은 개발용 ?tour=1 과 다시 보기 신호(kkurolog:tour-start)로만 새로 뜬다 (처음 방문 조건은 다음 단계).
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  MENTOR_LOADING_TEXT,
+  MENTOR_STEPS,
+  MENTOR_WAIT_MS,
+  SCREEN_WAIT_MS,
   TOUR_DONE_EVENT,
   TOUR_DONE_KEY,
   TOUR_SESSION_KEY,
@@ -22,6 +30,7 @@ import {
   type TourHole,
   type TourPlace,
 } from "@/lib/tour";
+import { useChat } from "@/lib/useChat";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
 type Spot = { shape: "rect" | "circle"; x: number; y: number; w: number; h: number; r: number };
@@ -111,6 +120,27 @@ function placeTip(a: Spot | null, place: TourPlace, tw: number, th: number): Pos
   };
 }
 
+// 같은 탭 새로고침 때 이어 할 단계
+function readSession(): number | null {
+  try {
+    const raw = sessionStorage.getItem(TOUR_SESSION_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { step?: unknown };
+    const n = typeof saved.step === "number" ? saved.step : NaN;
+    return n === WELCOME || (Number.isInteger(n) && n >= 0 && n < TOUR_STEPS.length) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(step: number) {
+  try {
+    sessionStorage.setItem(TOUR_SESSION_KEY, JSON.stringify({ step }));
+  } catch {
+    // 막혀 있으면 이어 하지 않는다
+  }
+}
+
 function saveDone() {
   try {
     localStorage.setItem(TOUR_DONE_KEY, TOUR_VERSION);
@@ -127,13 +157,23 @@ export default function OnboardingTour() {
   const [spots, setSpots] = useState<Spot[]>([]);
   const [pos, setPos] = useState<Pos | null>(null); // null 이면 아직 자리를 못 잡음 (보이지 않게)
   const [ready, setReady] = useState(false); // 이번 단계의 자리를 다 잡았는지 (잡는 동안은 흐리게)
+  const [waiting, setWaiting] = useState(false); // 멘토 목록을 기다리는 중 (말풍선에 안내 문구)
+  const [mentorsMissing, setMentorsMissing] = useState(false); // 멘토 목록을 못 불러와 3·4단계를 건너뛰었는지
   const tipRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
+  const router = useRouter();
+  const { goHome } = useChat();
+  // '이동·기다리기'가 다시 그릴 때마다 처음부터 시작하지 않게, 매번 새로 만들어지는 함수는 ref 로 본다
+  const nav = useRef({ router, goHome });
+  useEffect(() => {
+    nav.current = { router, goHome };
+  });
 
   const open = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); // 휴대폰 키보드를 내린다
     setPos(null);
     setReady(false);
+    setMentorsMissing(false);
     setStep(WELCOME);
   }, []);
 
@@ -143,15 +183,27 @@ export default function OnboardingTour() {
     window.dispatchEvent(new Event(TOUR_DONE_EVENT));
   }, []);
 
+  // 이전 단계 (멘토 단계를 건너뛰었으면 그 앞으로)
+  const prevOf = useCallback(
+    (from: number) => {
+      let prev = from - 1;
+      while (mentorsMissing && prev > 0 && MENTOR_STEPS.includes(prev)) prev -= 1;
+      return prev;
+    },
+    [mentorsMissing],
+  );
+
   const go = useCallback((next: number) => {
     setReady(false); // 앞 단계 자리에서 흐리게 있다가 새 자리로 옮긴다
     setStep(next);
   }, []);
 
-  // 여는 길: 개발용 ?tour=1, 다시 보기 신호
+  // 여는 길: 같은 탭 새로고침 이어 하기, 개발용 ?tour=1, 다시 보기 신호
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (new URLSearchParams(window.location.search).get("tour") === "1") open();
+      const resume = readSession();
+      if (resume !== null) setStep(resume);
+      else if (new URLSearchParams(window.location.search).get("tour") === "1") open();
     }, 0);
     window.addEventListener(TOUR_START_EVENT, open);
     return () => {
@@ -171,12 +223,81 @@ export default function OnboardingTour() {
     setReady(true);
   }, [step, mobile]);
 
+  // 단계가 바뀌면 지금 단계를 적어 둔다 (같은 탭 새로고침 때 이어 한다)
+  useEffect(() => {
+    if (step !== null) writeSession(step);
+  }, [step]);
+
+  // 이동·기다리기: 단계의 화면으로 옮기고, 비출 요소가 나타나면 자리를 잡는다
+  const layoutRef = useRef(layout);
+  useEffect(() => {
+    layoutRef.current = layout;
+  });
   useEffect(() => {
     if (step === null) return;
-    const frame = window.requestAnimationFrame(() => {
-      layout();
-      primaryRef.current?.focus({ preventScroll: true });
-    });
+    const s = step === WELCOME ? null : TOUR_STEPS[step];
+    if (s) {
+      const here = window.location.pathname;
+      if (s.page === "/mentors" && here !== "/mentors") nav.current.router.push("/mentors");
+      // 첫 화면은 대화 전 화면이어야 한다 (입력창 감싸개 ask-form 은 대화 전 화면에만 있다)
+      if (s.page === "/" && (here !== "/" || !document.querySelector('[data-tour="ask-form"]'))) {
+        nav.current.goHome();
+        nav.current.router.push("/");
+      }
+    }
+    const mentorStep = s?.page === "/mentors";
+    const limit = mentorStep ? MENTOR_WAIT_MS : SCREEN_WAIT_MS;
+    const first = s?.holes(window.innerWidth < 640)[0]?.targets[0]?.tour;
+    const started = Date.now();
+    let cancelled = false;
+    let timer = 0;
+    const settle = () =>
+      window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        layoutRef.current();
+        primaryRef.current?.focus({ preventScroll: true });
+      });
+    const tick = () => {
+      if (cancelled) return;
+      const onPage = !s || window.location.pathname === s.page;
+      if (onPage && (!first || visibleTargets(first).length > 0)) {
+        if (mentorStep) window.scrollTo(0, 0);
+        setWaiting(false);
+        settle();
+        return;
+      }
+      const waited = Date.now() - started;
+      if (waited > limit) {
+        setWaiting(false);
+        if (mentorStep) {
+          // 0명·실패·너무 느림: 멘토 단계를 건너뛰고 마지막(종이 귀퉁이) 단계로
+          setMentorsMissing(true);
+          setReady(false);
+          setStep(MENTOR_STEPS[MENTOR_STEPS.length - 1] + 1);
+        } else {
+          settle(); // 있는 구멍만 그린다
+        }
+        return;
+      }
+      if (mentorStep && waited > 300) {
+        // 기다리는 동안 말풍선 자리에 안내 문구 (구멍 없이 가운데)
+        setWaiting(true);
+        setSpots([]);
+        const tip = tipRef.current?.getBoundingClientRect();
+        if (tip) setPos(placeTip(null, "below", tip.width, tip.height));
+      }
+      timer = window.setTimeout(tick, 120);
+    };
+    timer = window.setTimeout(tick, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [step]);
+
+  // 화면 크기·스크롤이 바뀌면 다시 잰다
+  useEffect(() => {
+    if (step === null) return;
     let pending = 0;
     const onResize = () => {
       window.cancelAnimationFrame(pending);
@@ -185,7 +306,6 @@ export default function OnboardingTour() {
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onResize, true);
     return () => {
-      window.cancelAnimationFrame(frame);
       window.cancelAnimationFrame(pending);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onResize, true);
@@ -206,7 +326,7 @@ export default function OnboardingTour() {
         else go(step + 1);
       } else if (e.key === "ArrowLeft" && step > 0) {
         e.preventDefault();
-        go(step - 1);
+        go(prevOf(step));
       } else if (e.key === "Tab" && tipRef.current) {
         const items = [...tipRef.current.querySelectorAll<HTMLElement>("button")];
         if (!items.length) return;
@@ -224,7 +344,7 @@ export default function OnboardingTour() {
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [step, finish, go]);
+  }, [step, finish, go, prevOf]);
 
   if (step === null) return null;
 
@@ -262,9 +382,22 @@ export default function OnboardingTour() {
         aria-labelledby="kkurolog-tour-title"
         aria-describedby="kkurolog-tour-body"
         className={`absolute w-[340px] max-w-[calc(100vw-32px)] rounded-2xl border-2 border-brand bg-surface px-5 pt-[18px] pb-3.5 text-ink shadow-[0_6px_16px_rgba(11,37,89,.12)]${motion} ${current ? "" : "sm:w-[360px]"}`}
-        style={pos ? { left: pos.left, top: pos.top, opacity: ready ? 1 : 0.4 } : { left: 0, top: 0, opacity: 0 }}
+        style={pos ? { left: pos.left, top: pos.top, opacity: ready || waiting ? 1 : 0.4 } : { left: 0, top: 0, opacity: 0 }}
       >
-        {current ? (
+        {current && waiting ? (
+          <div className="flex items-center justify-between gap-3">
+            <p id="kkurolog-tour-title" role="status" className="text-[14.5px] text-body">
+              {MENTOR_LOADING_TEXT}
+              <span aria-hidden="true">…</span>
+            </p>
+            <span id="kkurolog-tour-body" className="sr-only">
+              {total}단계 중 {step + 1}단계
+            </span>
+            <button type="button" onClick={finish} className={`${btn} shrink-0 px-1 font-medium text-muted`}>
+              건너뛰기
+            </button>
+          </div>
+        ) : current ? (
           <>
             <div className="mb-1.5 flex items-center justify-between">
               <div className="flex items-center gap-1" aria-hidden="true">
@@ -292,7 +425,7 @@ export default function OnboardingTour() {
               </button>
               <div className="flex items-center gap-1">
                 {step > 0 && (
-                  <button type="button" onClick={() => go(step - 1)} className={`${btn} px-2.5 text-brand`}>
+                  <button type="button" onClick={() => go(prevOf(step))} className={`${btn} px-2.5 text-brand`}>
                     이전
                   </button>
                 )}

@@ -69,4 +69,39 @@ export const TOUR_STEPS: TourStep[] = [
         ? "새 채팅 버튼으로 다시 시작하고, ☰ 메뉴에서 지난 대화와 멘토 리스트를 볼 수 있어요. 대화 목록은 이 기기의 브라우저에만 남아요."
         : "새 채팅으로 주제를 바꿔 다시 시작할 수 있어요. 왼쪽을 펼치면 지난 대화가 보여요. 대화 목록은 지금 쓰는 이 기기의 브라우저에만 남고, 휴지통 버튼으로 지울 수 있어요.",
   },
+  {
+    page: "/mentors",
+    holes: () => [
+      {
+        targets: [{ tour: "mentor-filters" }, { tour: "envelope-grid", firstRow: true }],
+        shape: "rect",
+        pad: 10,
+        radius: 16,
+      },
+    ],
+    place: () => "below",
+    title: "선배를 직접 찾아볼 수도 있어요",
+    body: () => "봉투마다 선배가 거쳐 온 길과 경험 태그가 담겨 있어요. 위의 분야 버튼으로 골라 볼 수도 있어요.",
+  },
+  {
+    page: "/mentors",
+    holes: () => [{ targets: [{ tour: "first-envelope" }], shape: "rect", pad: 8, radius: 14 }],
+    place: (mobile) => (mobile ? "below" : "right"),
+    title: "궁금한 선배에게 메일을 보내요",
+    body: () =>
+      "봉투를 열면 메일 보내기 버튼이 있어요. 꾸로록이 선배에게 대신 전하고, 선배의 연락처는 공개되지 않아요. 답장은 적어 준 메일로 와요.",
+  },
+  {
+    page: "/",
+    holes: () => [{ targets: [{ tour: "guide-corner" }], shape: "rect", pad: 4, radius: 6 }],
+    place: () => "above",
+    title: "언제든 다시 볼 수 있어요",
+    body: () => "종이 귀퉁이를 넘기면 사용 가이드를 볼 수 있어요. 이 안내도 거기서 다시 볼 수 있어요.",
+  },
 ];
+
+// 멘토 화면 단계(3·4단계)의 번호. 멘토 목록을 15초 안에 못 불러오면(0명·실패 포함) 두 단계를 건너뛴다
+export const MENTOR_STEPS = TOUR_STEPS.flatMap((s, i) => (s.page === "/mentors" ? [i] : []));
+export const MENTOR_WAIT_MS = 15_000; // 멘토 목록을 기다리는 최대 시간 (Render 무료 서버가 깨어나는 시간 포함)
+export const SCREEN_WAIT_MS = 6_000; // 그 밖의 화면 요소를 기다리는 최대 시간
+export const MENTOR_LOADING_TEXT = "선배 목록을 불러오고 있어요";
