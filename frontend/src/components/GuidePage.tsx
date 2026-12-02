@@ -327,6 +327,7 @@ export default function GuidePage() {
             ref={cornerRef}
             type="button"
             aria-label="종이를 넘겨 꾸로록 사용 가이드 보기"
+            data-tour="guide-corner"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
