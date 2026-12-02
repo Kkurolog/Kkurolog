@@ -66,11 +66,14 @@ const FIRST_GLIDE_MS = 460; // 시작 화면 → 1단계 (꾸로록 → 입력�
 // 이만큼 더 기다렸다가 말풍선이 떠오른다 (비춘 곳을 먼저 보게)
 const NO_GLIDE_HOLD_MS = 240;
 // 화면이 바뀌는 넘김(사이드바를 열고 닫거나 다른 화면으로 감): 말풍선이 사라지는 동안 막을 잠깐 더 어둡게 하고(장막),
-// 말풍선이 다 사라진 뒤(SCREEN_DIM_MS) 장막 뒤에서 화면을 바꾼다. 새 자리를 잡으면 장막이 걷히며 스포트라이트가 보인다.
-// 예전에는 말풍선이 떠 있는 채로 사이드바가 툭 사라지고 화면이 밀리고 바뀌어 어색했다
+// 말풍선이 다 사라진 뒤(SCREEN_DIM_MS) 장막 뒤에서 화면을 바꾼다. 새 화면이 나타나면 장막이 걷히고 스포트라이트가 보인다.
+// 예전에는 말풍선이 떠 있는 채로 사이드바가 툭 사라지고 화면이 밀리고 바뀌어 어색했다.
+// 장막은 새 화면이 늦게 떠도 SCREEN_DIM_MAX_MS 넘게 두지 않는다 (새 자리를 다 잡을 때까지 두었더니, 화면 이동이 느릴 때
+// 짙은 남색 화면이 최대 1.2초 이어졌다)
 const SCREEN_DIM_MS = 150; // 장막이 내려오는 시간 = 화면을 바꾸기 전에 기다리는 시간 (말풍선 사라짐 TIP_OUT_MS 보다 길게)
 const SCREEN_LIFT_MS = 200; // 장막이 걷히는 시간
-const SCREEN_DIM_OPACITY = 0.43; // 기본 막(38%) 위에 더하는 장막. 합치면 약 65% 어둡다
+const SCREEN_DIM_MAX_MS = 200; // 화면을 바꾼 뒤 장막을 두는 최대 시간
+const SCREEN_DIM_OPACITY = 0.3; // 기본 막(38%) 위에 더하는 장막. 합치면 약 57% 어둡다
 const RING_SLOTS = 3; // 노란 테두리 자리 수 (한 단계의 구멍 수보다 많게. 옮겨 가는 도중에는 두 단계 구멍 수 중 큰 쪽만큼 쓴다)
 
 // 사이드바가 미끄러져 나오는 움직임이 끝난 순간 done 을 부른다 (움직임이 없으면 바로, 늦어도 SIDEBAR_SLIDE_MAX_MS).
@@ -436,6 +439,8 @@ export default function OnboardingTour() {
       prefetchMentors();
       nav.current.router.prefetch("/mentors");
     }
+    // 다음 단계가 첫 화면이면 첫 화면 코드도 미리 받아 둔다 (멘토 화면 → 첫 화면 이동이 느려 장막이 길어지지 않게)
+    if (TOUR_STEPS[step + 1]?.page === "/" && window.location.pathname !== "/") nav.current.router.prefetch("/");
     const switchScreen = () => {
       // 화면이 움직이는 넘김(사이드바를 열고 닫거나 다른 화면으로 감)이면 앞 단계의 구멍·테두리를 먼저 지운다.
       // 안 지우면 화면이 밀리는 동안 옛 자리(엉뚱한 곳)에 남아 있다가 새 자리로 툭 옮겨 가 버벅여 보였다.
@@ -456,10 +461,18 @@ export default function OnboardingTour() {
       }
       switched = true;
     };
-    // 장막을 내린 넘김이면 말풍선이 사라지고 장막이 다 내려온 뒤에 화면을 바꾼다
+    // 장막을 내린 넘김이면 말풍선이 사라지고 장막이 다 내려온 뒤에 화면을 바꾼다.
+    // 바꾼 뒤 새 화면이 늦게 떠도 장막은 SCREEN_DIM_MAX_MS 뒤에 걷는다
     let switched = false;
-    const switchTimer = dimRef.current === step ? window.setTimeout(switchScreen, SCREEN_DIM_MS) : 0;
-    if (!switchTimer) switchScreen();
+    let liftTimer = 0;
+    const dimmed = dimRef.current === step;
+    const switchTimer = dimmed
+      ? window.setTimeout(() => {
+          switchScreen();
+          liftTimer = window.setTimeout(() => setDimFor(null), SCREEN_DIM_MAX_MS);
+        }, SCREEN_DIM_MS)
+      : 0;
+    if (!dimmed) switchScreen();
     const mentorStep = s?.page === "/mentors";
     const limit = mentorStep ? MENTOR_WAIT_MS : SCREEN_WAIT_MS;
     const first = s?.holes(window.innerWidth < 640)[0]?.targets[0]?.tour;
@@ -484,6 +497,7 @@ export default function OnboardingTour() {
       if (switched && onPage && (!first || visibleTargets(first).length > 0) && shownRef.current === step) {
         if (mentorStep) window.scrollTo(0, 0);
         setWaiting(false);
+        if (dimmed) setDimFor(null); // 새 화면이 떴다: 장막을 걷는다 (자리를 잡는 동안 같이 걷힌다)
         if (s?.sidebar) afterSidebarSlide(() => settle()); // 사이드바가 다 나온 순간 잰다
         else settle();
         return;
@@ -515,6 +529,7 @@ export default function OnboardingTour() {
       cancelled = true;
       window.clearTimeout(timer);
       window.clearTimeout(switchTimer);
+      window.clearTimeout(liftTimer);
     };
   }, [step]);
 
