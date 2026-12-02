@@ -203,7 +203,7 @@ html[data-first-visit] [data-intro-hide] {
 }
 
 /* 온보딩 투어(components/OnboardingTour.tsx)가 떠 있는 동안: 투어 밖의 반복 움직임(animate-*)을 멈춘다.
-   투어의 흐림 막이 아래 화면이 움직일 때마다 화면 전체를 다시 흐리게 그려 버벅이지 않게 */
+   막에 흐림이 있던 때 버벅임을 줄이려고 넣었고, 흐림을 뺀 지금은 투어 중 화면이 차분하도록 그대로 둔다 */
 html[data-tour-open] [class*="animate-"]:not(#kkurolog-tour *) {
   animation-play-state: paused;
 }
