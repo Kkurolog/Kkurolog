@@ -294,7 +294,8 @@ def apply(lines: list[str], findings: list[Finding], *, carry_labels: bool = Fal
     """
     사람이 고른 처리를 원문에 적용한다 → (고친 줄, 개수). 처리를 고르지 않은 곳(action None)은 건드리지 않는다.
     겹칠 때: 빼기(drop)가 가장 먼저, 그다음 고쳐 쓰기(rewrite), 남은 줄에 가리기(mask).
-    고쳐 쓴 글에도 그 범위 줄들의 가리기를 적용한다 (고쳐 쓴 글에 가린 글자가 남아 있으면 바꾼다).
+    개인정보 가리기는 그 글자를 원문 전체(머리말 포함)에서 가린다. 같은 글자를 '그대로'로 고른 줄만 빼고.
+    고쳐 쓴 글에도 가리기를 적용한다 (고쳐 쓴 글에 가린 글자가 남아 있으면 바꾼다).
     carry_labels: 받아쓰기 대본에서 "이름: " 이 붙은 첫 줄이 빠지면, 같은 차례의 다음 줄에 그 말머리를 옮겨 붙인다
                   (그러지 않으면 남은 말이 앞사람의 말처럼 보인다).
     """
@@ -307,11 +308,25 @@ def apply(lines: list[str], findings: list[Finding], *, carry_labels: bool = Fal
         if f.action == "drop":
             dropped.update(range(f.start, f.end + 1))
 
+    # 가리기: 개인정보(pii)를 가리기로 고르면 그 글자는 **원문 전체**에서 가린다 (AI가 한 줄만 찾았어도 다른 줄에 남지 않게).
+    # 예외: 같은 글자의 개인정보를 어떤 줄에서 '그대로'로 고르면 그 줄만 가리지 않는다.
+    # 개인정보가 아닌 찾은 곳(가려 달라고 한 내용 등)의 가리기는 그 범위 줄에서만 한다.
     masks: dict[int, list[tuple[str, str]]] = {}
+    everywhere: dict[str, str] = {}  # 글자 → 바꿀 말
+    kept_pii = {(n, f.text) for f in valid if f.kind == "pii" and f.action == "keep" and f.text for n in range(f.start, f.end + 1)}
     for f in valid:
-        if f.action == "mask" and f.text:
+        if f.action != "mask" or not f.text:
+            continue
+        new = f.replacement.strip() or DEFAULT_MASK
+        if f.kind == "pii":
+            everywhere.setdefault(f.text, new)
+        else:
             for n in range(f.start, f.end + 1):
-                masks.setdefault(n, []).append((f.text, f.replacement.strip() or DEFAULT_MASK))
+                masks.setdefault(n, []).append((f.text, new))
+    for n in range(1, total + 1):
+        for text, new in everywhere.items():
+            if (n, text) not in kept_pii:
+                masks.setdefault(n, []).append((text, new))
 
     def masked_label(n: int) -> str:
         """n번째 줄의 말머리("이름: "). 그 줄에 가리기가 있으면 말머리에도 적용한다 (옮겨 붙인 말머리로 가린 이름이 되살아나지 않게)."""

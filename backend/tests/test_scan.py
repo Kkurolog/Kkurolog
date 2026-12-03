@@ -159,6 +159,24 @@ def test_masks_also_apply_inside_rewritten_text():
     assert stats.masked == 2 and stats.rewritten == 1
 
 
+def test_masking_a_name_masks_it_everywhere_except_kept_lines():
+    """개인정보를 가리기로 고르면 AI가 한 줄만 찾았어도 원문 전체에서 가린다. '그대로'로 고른 줄만 뺀다."""
+    lines = ["감자: 별빛상사에 다녔어요", "별빛상사 일은 힘들었어요", "진행: 별빛상사요?", "감자: 별빛상사 앞 카페요"]
+    found = finding(id="m", kind="pii", start=1, end=1, text="별빛상사", action="mask", replacement="한 회사")
+    out, stats = apply(lines, [found])
+    assert out == ["감자: 한 회사에 다녔어요", "한 회사 일은 힘들었어요", "진행: 한 회사요?", "감자: 한 회사 앞 카페요"]
+    assert stats.masked == 4
+    keep = finding(id="k", kind="pii", start=4, end=4, text="별빛상사", action="keep")
+    out, _ = apply(lines, [found, keep])
+    assert out[3] == "감자: 별빛상사 앞 카페요" and out[1] == "한 회사 일은 힘들었어요"
+
+
+def test_non_pii_mask_stays_in_its_range():
+    lines = ["가 나", "가 나"]
+    out, _ = apply(lines, [finding(id="r", kind="requested", start=1, end=1, text="나", action="mask")])
+    assert out == ["가 ○○", "가 나"]
+
+
 def test_rule_findings_survive_the_limit():
     """AI 가 MAX_FINDINGS 만큼 찾아도 규칙으로 찾은 전화번호·메일은 빠지지 않는다."""
     from app.ingest.scan import MAX_FINDINGS

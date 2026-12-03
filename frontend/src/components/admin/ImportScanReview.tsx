@@ -153,13 +153,6 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
     return [...groups.entries()];
   }, [findings]);
   const piiCount = findings.filter((f) => f.kind === "pii").length;
-  // 가리기로 고른 글자인데 찾은 곳에 들어 있지 않은 줄에도 나오는 것 (그대로 두면 확정한 글에 남는다)
-  const leftovers = piiGroups.flatMap(([, group]): [string, number][] => {
-    const text = group[0].text;
-    if (!text || !group.some((f) => f.action === "mask")) return [];
-    const count = otherLinesWith(text, group).length;
-    return count ? [[text, count]] : [];
-  });
   const waiting = findings.filter((f) => f.action === null).length;
   const problems = result?.problems ?? [];
 
@@ -421,20 +414,6 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
               todoTitle="확정 전에 남은 할 일"
               note={dirty ? `고친 내용을 저장하면 남은 할 일을 다시 계산해요. (아직 고르지 않은 곳 ${waiting}개)` : undefined}
             />
-
-            {leftovers.length > 0 && (
-              <section aria-label="가린 글자가 남은 곳" className="-mt-4 rounded-2xl border-2 border-accent bg-surface px-5 py-4 text-[13px] text-ink">
-                <p className="font-bold">가리기로 고른 글자가 원문의 다른 줄에 아직 남아 있어요.</p>
-                <ul className="mt-1 list-disc pl-5 text-body">
-                  {leftovers.map(([text, count]) => (
-                    <li key={text}>
-                      <span className="rounded bg-butter px-1 text-ink">{text}</span> {count}곳
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-1 text-[12px] text-muted">아래 개인정보 묶음에서 &apos;그 줄도 찾은 곳으로 더하기&apos;를 눌러 같이 처리해 주세요. 그대로 두면 확정한 글에 남아요.</p>
-              </section>
-            )}
 
             {/* 가려 달라고 한 내용 */}
             <section className="flex flex-col gap-3 rounded-2xl border-2 border-brand bg-surface p-4 sm:p-5">
@@ -747,12 +726,18 @@ function PiiGroup({
         )}
       </div>
       {more > 0 && (
-        <p className="flex flex-wrap items-center gap-2 text-[12px] text-body">
-          원문의 다른 줄에도 이 글자가 {more}번 더 나와요.
-          <button type="button" onClick={onAddMore} className={smallBtn}>
-            그 줄도 찾은 곳으로 더하기
-          </button>
-        </p>
+        <div className="text-[12px] text-body">
+          <p>
+            원문의 다른 줄에도 이 글자가 {more}번 더 나와요.{" "}
+            {actions.has("mask") ? <b>가리기를 골라서 그 줄도 같이 가려져요.</b> : "가리기를 고르면 그 줄도 같이 가려져요."}
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-muted">
+            어떤 줄만 그대로 두려면 그 줄을 찾은 곳으로 더한 뒤 &apos;그대로&apos;를 고르세요.
+            <button type="button" onClick={onAddMore} className={smallBtn}>
+              그 줄도 찾은 곳으로 더하기
+            </button>
+          </p>
+        </div>
       )}
       <details>
         <summary className="cursor-pointer text-[12px] text-muted">한 곳씩 보기</summary>
