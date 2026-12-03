@@ -55,6 +55,9 @@ from app.ingest.models import (
 )
 from app.ingest.scan import ScanError, Scanner, ScanState
 from app.ingest.store import ImportNotConfigured
+from app.ingest import mentor_draft as mentorlib
+from app.ingest.mentor_draft import DraftUsage, MentorDraftError, MentorDraftResult, MentorHints
+from app.ingest.usage import price_of
 from app.ingest.transcript import PrepReport
 from app.mail.store import StoreError
 from app.rag.config import RagSettings
@@ -75,6 +78,15 @@ def get_analyzer() -> Analyzer:
     settings = RagSettings.from_env()
     try:
         return ClaudeAnalyzer(settings.import_model, timeout=settings.import_timeout_seconds)
+    except ImportError:
+        raise ImportNotConfigured("requirements-rag.txt 패키지(anthropic)가 설치되지 않았어요") from None
+
+
+def get_mentor_writer() -> mentorlib.ClaudeMentorWriter:
+    if not os.getenv("ANTHROPIC_API_KEY", "").strip():
+        raise ImportNotConfigured("빠진 환경변수: ANTHROPIC_API_KEY")
+    try:
+        return mentorlib.ClaudeMentorWriter(RagSettings.from_env().mentor_draft_model)
     except ImportError:
         raise ImportNotConfigured("requirements-rag.txt 패키지(anthropic)가 설치되지 않았어요") from None
 
@@ -374,6 +386,50 @@ def people() -> list[PersonOption]:
                          exit_year=r.get("exit_year"), source_count=len(r.get("source_ids") or []),
                          chunk_count=counts.get(r["id"], 0))
             for r in rows]
+
+
+def _person_and_chunks(person_id: str) -> tuple[object, dict, list[dict]]:
+    store = _store()
+    try:
+        person = next((p for p in store.list_people() if p["id"] == person_id), None)
+        if person is None:
+            raise HTTPException(status_code=404, detail="인물을 찾지 못했어요.")
+        return store, person, store.person_chunks(person_id)
+    except StoreError as err:
+        raise _store_error(err) from None
+
+
+@router.get("/people/{person_id}/mentor-hints", response_model=MentorHints)
+def mentor_hints(person_id: str) -> MentorHints:
+    """멘토 추가 창: 인물을 골랐을 때 미리 채울 태그·주제와, 학생 화면에 보일 근황 (AI 없음, 무료)."""
+    store, person, chunks = _person_and_chunks(person_id)
+    return mentorlib.build_hints(person, chunks, store.person_statuses(person_id))
+
+
+@router.post("/people/{person_id}/mentor-draft", response_model=MentorDraftResult)
+def mentor_draft(person_id: str) -> MentorDraftResult:
+    """멘토 추가 창의 'AI로 초안 만들기': 그 인물의 조각을 읽고 경험 요약·주제 초안을 쓴다 (유료, 누를 때마다 1번).
+    아무것도 저장하지 않는다. 관리자가 창에서 확인하고 저장해야 쓰인다."""
+    _, person, chunks = _person_and_chunks(person_id)
+    if not chunks:
+        raise HTTPException(status_code=409, detail="이 인물은 공개된 인터뷰 조각이 없어 초안을 만들 수 없어요.")
+    try:
+        writer = get_mentor_writer()
+    except ImportNotConfigured as err:
+        raise _not_configured(err) from None
+    usage = None
+    try:
+        draft = writer.draft(person, chunks)
+    except MentorDraftError as err:
+        raise HTTPException(status_code=502, detail=str(err)) from None
+    finally:
+        used = writer.last_usage
+        if used is not None:
+            price = price_of(used.model)
+            cost = None if price is None else round((used.input_tokens * price[0] + used.output_tokens * price[1]) / 1_000_000, 4)
+            usage = DraftUsage(model=used.model, input_tokens=used.input_tokens, output_tokens=used.output_tokens, cost_usd=cost)
+            logger.info("멘토 초안: %s 조각 %s개, %s 입력 %s · 출력 %s 토큰", person_id, len(chunks), used.model, used.input_tokens, used.output_tokens)
+    return MentorDraftResult(summary=draft.summary, topics=draft.topics, warnings=mentorlib.name_warnings(draft, person), usage=usage)
 
 
 @router.get("/{import_id}", response_model=ImportDetail)

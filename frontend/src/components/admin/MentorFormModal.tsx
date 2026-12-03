@@ -7,12 +7,29 @@
 // - 참여 동의가 꺼진 채로 추가하면 '학생 화면에 보이지 않아요. 그대로 추가할까요?'를 먼저 묻는다.
 // - 맨 위 '인터뷰 인물 연결': 아직 멘토가 아닌 인물을 조각이 많은 순으로 먼저 보여 준다. 추가할 때 인물을 고르면
 //   멘토 ID·별명·엑시트 연도·진로 경로·경로 요약을 그 인물 정보로 미리 채운다 (고칠 수 있다. 사람이 고친 칸은 덮어쓰지 않는다).
+//   주요 경험 태그·답변 가능 주제도 그 인물의 태그와 조각 주제에서 가져와 채운다 (AI 없음).
 //   메일 주소·참여 동의는 인터뷰 정보에 없으므로 늘 직접 넣는다. 다른 멘토에 이미 연결된 인물은 고를 수 없다.
+// - 근황은 멘토에 따로 저장하지 않는다. 연결한 인물의 가장 최근 인터뷰 근황이 학생 화면 소개 줄에 보인다 → 칸 아래에 미리 보여 준다.
+// - 경험 요약 아래 'AI로 초안 만들기': 연결한 인물의 인터뷰를 읽고 요약·주제를 제안한다 (유료, 누를 때마다 1번).
+//   제안은 상자에 보여 주기만 하고, '넣기'를 눌러야 칸에 들어간다.
 // - 화면에서 멘토 삭제는 하지 않는다. 쉬게 하려면 연락 가능·참여 동의를 끈다.
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { AdminApiError, createMentor, fetchImportPeople, updateMentor, type AdminMentor, type MentorUpdate, type PersonOption } from "@/lib/adminApi";
+import {
+  AdminApiError,
+  createMentor,
+  createMentorDraft,
+  fetchImportPeople,
+  fetchMentorHints,
+  updateMentor,
+  type AdminMentor,
+  type MentorDraftResult,
+  type MentorHints,
+  type MentorUpdate,
+  type PersonOption,
+} from "@/lib/adminApi";
+import { formatUsd } from "./importUi";
 import ConfirmDialog from "../ConfirmDialog";
 import { CloseIcon } from "../icons";
 
@@ -146,6 +163,53 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
       })
       .catch(() => setPeople(null));
   }, [mode, initialPersonId]);
+  // 연결한 인물에서 가져온 값: 태그·주제 후보 + 학생 화면에 보일 근황 (AI 없음)
+  const [hints, setHints] = useState<{ personId: string; data: MentorHints } | null>(null);
+  const hintFill = useRef<{ tags: string; topics: string } | null>(null); // 지금 자동으로 채워 둔 태그·주제
+  useEffect(() => {
+    const personId = form.personId;
+    if (!personId) return;
+    let alive = true;
+    fetchMentorHints(personId)
+      .then((data) => {
+        if (!alive) return;
+        setHints({ personId, data });
+        if (mode !== "new") return; // 수정할 때는 근황만 보여 주고 칸은 건드리지 않는다
+        const next = { tags: data.tags.join(", "), topics: data.topics.join(", ") };
+        const prev = hintFill.current;
+        hintFill.current = next;
+        setForm((f) => ({
+          ...f,
+          tags: !f.tags.trim() || f.tags === prev?.tags ? next.tags : f.tags,
+          topics: !f.topics.trim() || f.topics === prev?.topics ? next.topics : f.topics,
+        }));
+      })
+      .catch(() => {}); // 못 읽으면 채우지 않을 뿐이다
+    return () => {
+      alive = false;
+    };
+  }, [form.personId, mode]);
+  const personHints = hints && hints.personId === form.personId ? hints.data : null;
+
+  // AI 초안 (유료). 인물을 바꾸면 예전 인물의 초안은 보여 주지 않는다
+  const [draft, setDraft] = useState<{ personId: string; result: MentorDraftResult } | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const shownDraft = draft && draft.personId === form.personId ? draft.result : null;
+  async function makeDraft() {
+    const personId = form.personId;
+    if (!personId || drafting) return;
+    setDrafting(true);
+    setDraftError(null);
+    try {
+      setDraft({ personId, result: await createMentorDraft(personId) });
+    } catch (err) {
+      setDraftError(err instanceof AdminApiError ? err.message : "초안을 만들지 못했어요. 잠시 후 다시 눌러 주세요.");
+    } finally {
+      setDrafting(false);
+    }
+  }
+
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const firstRef = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -315,7 +379,7 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
               !editing && filled && pickedPerson
                 ? `인물 정보로 채운 칸: 멘토 ID, 별명, 진로 경로, 경로 요약${pickedPerson.exit_year != null ? ", 엑시트 연도" : ""}. 고쳐도 돼요.${
                     pickedPerson.exit_year == null ? " 이 인물은 엑시트 연도가 적혀 있지 않아 직접 넣어야 해요." : ""
-                  } 메일 주소와 참여 동의는 직접 넣어 주세요.`
+                  } 주요 경험 태그와 답변 가능 주제도 인터뷰에서 가져와요. 메일 주소와 참여 동의는 직접 넣어 주세요.`
                 : "같은 사람의 인터뷰가 있으면 연결해 주세요. 학생 화면의 멘토 소개 줄에 그 인물의 가장 최근 인터뷰 근황이 보여요 (선배 카드와 같은 말). 인터뷰 공개에 동의했어도 멘토 참여 동의는 따로 받아야 해요."
             }
           >
@@ -349,6 +413,23 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
                 maxLength={64}
                 className={input(false)}
               />
+            )}
+            {form.personId && personHints && (
+              <p className="rounded-xl bg-sky px-3 py-2 text-[12px] leading-5 text-ink">
+                {personHints.status_short ? (
+                  <>
+                    학생 화면의 멘토 소개 줄(근황):{" "}
+                    <b>
+                      {personHints.status_short}
+                      {personHints.status_year ? ` (${personHints.status_year}년 인터뷰)` : ""}
+                    </b>
+                    <br />
+                    근황은 멘토에 따로 적지 않아요. 이 인물의 가장 최근 인터뷰 근황이 자동으로 보여요 (바꾸려면 인터뷰 넣기에서).
+                  </>
+                ) : (
+                  "이 인물은 인터뷰 근황이 없어요. 학생 화면의 멘토 소개 줄에는 아래 경로 요약이 보여요."
+                )}
+              </p>
             )}
           </Field>
 
@@ -456,6 +537,65 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
               className="w-full resize-y rounded-2xl border border-line bg-surface px-4 py-3 text-[14px] leading-6 text-ink placeholder:text-placeholder focus:border-brand focus:outline-none"
             />
           </Field>
+
+          <div className="-mt-2 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void makeDraft()}
+                disabled={!form.personId || drafting}
+                className="h-9 shrink-0 rounded-full border border-brand bg-surface px-4 text-[13px] font-bold text-brand hover:bg-brand hover:text-white disabled:cursor-not-allowed disabled:border-line disabled:bg-surface disabled:text-muted"
+              >
+                {drafting ? "초안 쓰는 중…" : shownDraft ? "AI로 다시 만들기" : "AI로 초안 만들기"}
+              </button>
+              <span className="min-w-0 flex-1 text-[12px] text-muted">
+                {form.personId
+                  ? "연결한 인물의 인터뷰를 읽고 경험 요약과 주제를 제안해요. 누를 때마다 AI를 한 번 불러요 (1센트 미만)."
+                  : "인터뷰 인물을 연결하면 쓸 수 있어요."}
+              </span>
+            </div>
+            {draftError && (
+              <p role="alert" className="px-2 text-[12px] text-danger">
+                {draftError}
+              </p>
+            )}
+            {shownDraft && (
+              <div className="flex flex-col gap-2 rounded-2xl border border-line bg-sky px-4 py-3 text-[13px] leading-6 text-ink">
+                {shownDraft.summary ? (
+                  <>
+                    <p>
+                      <b>AI 초안</b> (확인하고 고쳐서 쓰세요. 학생 화면에 그대로 보이는 글이에요)
+                    </p>
+                    <p className="rounded-xl bg-surface px-3 py-2">{shownDraft.summary}</p>
+                    {shownDraft.topics.length > 0 && <p>주제 제안: {shownDraft.topics.join(", ")}</p>}
+                    {shownDraft.warnings.map((w) => (
+                      <p key={w} role="alert" className="font-bold text-danger">
+                        {w}
+                      </p>
+                    ))}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => set("summary", shownDraft.summary)} className="h-8 rounded-full bg-brand px-3 text-[12px] font-bold text-white hover:bg-brand-dark">
+                        경험 요약에 넣기
+                      </button>
+                      {shownDraft.topics.length > 0 && (
+                        <button type="button" onClick={() => set("topics", shownDraft.topics.join(", "))} className="h-8 rounded-full bg-brand px-3 text-[12px] font-bold text-white hover:bg-brand-dark">
+                          답변 가능 주제에 넣기
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <p>인터뷰 내용이 적어 초안을 쓰지 못했어요. 직접 적어 주세요.</p>
+                )}
+                {shownDraft.usage && (
+                  <p className="text-[12px] text-muted">
+                    이번 호출: {shownDraft.usage.model} · 입력 {shownDraft.usage.input_tokens.toLocaleString()} · 출력 {shownDraft.usage.output_tokens.toLocaleString()} 토큰
+                    {shownDraft.usage.cost_usd !== null && ` · 약 ${formatUsd(shownDraft.usage.cost_usd)}`}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
           <Field id={`${uid}-tags`} label="주요 경험 태그" hint="쉼표(,)로 나눠 적어요.">
             <input id={`${uid}-tags`} value={form.tags} onChange={(e) => set("tags", e.target.value)} placeholder="예: 해외 대학, 갭이어" className={input(false)} />

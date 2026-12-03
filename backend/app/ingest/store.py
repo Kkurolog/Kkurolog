@@ -100,6 +100,20 @@ class SupabaseImportStore:
         rows = self._request("GET", "people", params={"select": "id,chunks(count)"}) or []
         return {r["id"]: int(((r.get("chunks") or [{}])[0]).get("count") or 0) for r in rows}
 
+    def person_chunks(self, person_id: str) -> list[dict]:
+        """한 인물의 공개된 조각 (글·순서대로). 멘토 추가 창의 미리 채우기·AI 초안에 쓴다."""
+        return self._request("GET", "chunks", params={
+            "select": "source_id,chunk_index,question,content,topics,topic_detail",
+            "person_id": f"eq.{person_id}", "order": "source_id,chunk_index"}) or []
+
+    def person_statuses(self, person_id: str) -> list[dict]:
+        """한 인물의 글마다 근황 + 글 날짜. interview_status 표가 없는 DB(0011 전)에서는 빈 목록."""
+        try:
+            return self._request("GET", "interview_status", params={
+                "select": "status_at_interview,sources(published_at)", "person_id": f"eq.{person_id}"}) or []
+        except StoreError:
+            return []
+
     # ---------------------------------------------------------------- 공개 (한 트랜잭션)
     def publish(self, import_id: str, source: dict, people: list[dict], chunks: list[dict]) -> dict:
         return self._request("POST", "rpc/publish_import", json={

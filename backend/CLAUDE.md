@@ -49,6 +49,7 @@ backend/
 │     ├─ usage.py        # AI·임베딩을 부를 때마다 토큰 수 기록(import_files.usage) + 가격표로 어림 비용(달러)
 │     ├─ draft.py        # AI 결과 → 초안, 공개 전 검사, 공개할 행(sources·people·chunks) 만들기
 │     ├─ analyzer.py     # Claude 로 초안 받기 (줄 번호만, 태그는 목록 안에서만)
+│     ├─ mentor_draft.py # 멘토 추가 창: 인물 정보로 태그·주제·근황 미리 채우기(AI 없음) + 경험 요약 AI 초안(단추를 누를 때만, Haiku)
 │     └─ store.py        # Supabase import_files·people 읽기·쓰기, publish_import 함수 부르기
 ├─ tests/                # pytest 테스트 (API마다 하나씩)
 ├─ pytest.ini            # pytest 설정

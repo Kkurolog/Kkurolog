@@ -59,6 +59,8 @@ class RagSettings:
     # txt 원문에서 말한 사람·조각·태그를 찾는다. 학생이 기다리는 게 아니라 뒤에서 돌므로 시간이 넉넉하다
     import_model: str = "claude-sonnet-5-5"
     import_timeout_seconds: float = 300.0
+    # 관리자 멘토 추가 창의 'AI로 초안 만들기' (app/ingest/mentor_draft.py). 누를 때마다 1번. 짧은 요약이라 작은 모델
+    mentor_draft_model: str = "claude-haiku-5-5"
 
     # ---- 대기 시간 상한 (초) ----
     # SDK 기본값은 10분이라, 학생이 답을 너무 오래 기다리지 않게 줄인다.

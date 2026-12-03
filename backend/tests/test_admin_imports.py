@@ -28,6 +28,8 @@ class FakeImportStore:
         self.people = [{"id": "p-momo", "nickname": "모모", "path_summary": "DB 요약", "career_paths": ["gap_year"],
                         "career_fields": [], "organizations": []}]
         self.chunk_counts: dict[str, int] = {}
+        self.person_chunk_rows: dict[str, list[dict]] = {}
+        self.status_rows: dict[str, list[dict]] = {}
         self.count_error: StoreError | None = None
         self.published: list[dict] = []
         self.publish_error: StoreError | None = None
@@ -59,6 +61,12 @@ class FakeImportStore:
 
     def list_people(self):
         return [dict(p) for p in self.people]
+
+    def person_chunks(self, person_id):
+        return [dict(c) for c in self.person_chunk_rows.get(person_id, [])]
+
+    def person_statuses(self, person_id):
+        return [dict(s) for s in self.status_rows.get(person_id, [])]
 
     def count_chunks_by_person(self):
         if self.count_error:
@@ -475,6 +483,100 @@ def test_people_list_survives_count_failure(env, headers):
     env["store"].count_error = StoreError("Supabase 오류 400 (GET people)", "PGRST200")
     res = client.get("/admin/imports/people", headers=headers)
     assert res.status_code == 200 and res.json()[0]["chunk_count"] == 0
+
+
+# ---------------------------------------------------------------- 멘토 추가 창: 미리 채우기·AI 초안
+MOMO_CHUNKS = [
+    {"question": "엑시트하고 뭐 했어요?", "content": "1년 동안 여행을 다녔어요.", "topics": ["choice_reason", "current_status"]},
+    {"question": "", "content": "돌아와서 디자인 공부를 시작했어요.", "topics": ["choice_reason", "advice"]},
+    {"question": "", "content": "불안했지만 괜찮았어요.", "topics": ["worry", "etc"]},
+]
+
+
+def test_mentor_hints_without_ai(env, headers):
+    """태그·주제·근황을 AI 없이 인물·조각 정보에서 뽑는다."""
+    store = env["store"]
+    store.people[0].update({"career_fields": ["design_art", "etc"], "path_detail": ["세계 여행", "아주 길어서 태그로 쓰기 어려운 상세 설명 문장"], "field_detail": ["일러스트"]})
+    store.person_chunk_rows["p-momo"] = MOMO_CHUNKS
+    store.status_rows["p-momo"] = [{"status_at_interview": "여행 · 진로 탐색", "sources": {"published_at": "2022-05-01"}},
+                                   {"status_at_interview": "디자인 전공 재학", "sources": {"published_at": "2026-11-20"}}]
+    res = client.get("/admin/imports/people/p-momo/mentor-hints", headers=headers)
+    assert res.status_code == 200
+    assert res.json() == {"tags": ["갭이어", "디자인·예술", "세계 여행", "일러스트"], "topics": ["선택 이유", "조언", "고민"],
+                          "status_short": "디자인 전공 재학", "status_year": 2026, "chunk_count": 3}
+    assert env["analyzer"].calls == 0
+    assert client.get("/admin/imports/people/p-none/mentor-hints", headers=headers).status_code == 404
+
+
+class FakeMentorWriter:
+    model = "claude-haiku-5-5"
+
+    def __init__(self, result):
+        self.result, self.calls, self.last_usage = result, 0, None
+
+    def draft(self, person, chunks):
+        from app.rag.models import Usage
+
+        self.calls += 1
+        self.last_usage = Usage(model=self.model, input_tokens=20_000, output_tokens=300)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def test_mentor_draft_returns_draft_usage_and_warnings(env, headers, monkeypatch):
+    from app.ingest.mentor_draft import MentorDraft
+
+    store = env["store"]
+    store.people[0]["organizations"] = ["달빛여행사"]
+    store.person_chunk_rows["p-momo"] = MOMO_CHUNKS
+    writer = FakeMentorWriter(MentorDraft(summary="엑시트 뒤 달빛여행사와 1년 여행을 했어요.", topics=["갭이어 보내는 법"]))
+    monkeypatch.setattr(imports_api, "get_mentor_writer", lambda: writer)
+    res = client.post("/admin/imports/people/p-momo/mentor-draft", headers=headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["summary"].startswith("엑시트 뒤") and body["topics"] == ["갭이어 보내는 법"]
+    assert body["usage"] == {"model": "claude-haiku-5-5", "input_tokens": 20_000, "output_tokens": 300, "cost_usd": 0.0022}
+    assert len(body["warnings"]) == 1 and "달빛여행사" in body["warnings"][0]
+    assert writer.calls == 1 and store.published == []  # 아무것도 저장하지 않는다
+
+
+def test_mentor_draft_errors(env, headers, monkeypatch):
+    from app.ingest.mentor_draft import MentorDraftError
+
+    writer = FakeMentorWriter(MentorDraftError("AI 서버에 연결하지 못했어요. 잠시 후 다시 눌러 주세요."))
+    monkeypatch.setattr(imports_api, "get_mentor_writer", lambda: writer)
+    assert client.post("/admin/imports/people/p-none/mentor-draft", headers=headers).status_code == 404
+    assert client.post("/admin/imports/people/p-momo/mentor-draft", headers=headers).status_code == 409  # 조각 없음 → AI 를 부르지 않는다
+    assert writer.calls == 0
+    env["store"].person_chunk_rows["p-momo"] = MOMO_CHUNKS
+    res = client.post("/admin/imports/people/p-momo/mentor-draft", headers=headers)
+    assert res.status_code == 502 and "다시 눌러" in res.json()["detail"]
+    assert client.post("/admin/imports/people/p-momo/mentor-draft").status_code == 401
+
+
+def test_mentor_writer_reads_structured_output():
+    """ClaudeMentorWriter: 가짜 Anthropic 응답에서 초안을 읽고, 길이·개수를 자른다. 진짜 API 는 부르지 않는다."""
+    import json as jsonlib
+    from types import SimpleNamespace
+
+    from app.ingest.mentor_draft import ClaudeMentorWriter
+
+    sent = {}
+
+    class Messages:
+        def create(self, **kwargs):
+            sent.update(kwargs)
+            text = jsonlib.dumps({"summary": " 여행을 다녀왔어요. ", "topics": ["가", "나", "가", "다", "라", "마", "바"]})
+            return SimpleNamespace(stop_reason="end_turn", model="claude-haiku-5-5", content=[SimpleNamespace(type="text", text=text)],
+                                   usage=SimpleNamespace(input_tokens=10, output_tokens=5))
+
+    writer = ClaudeMentorWriter("claude-haiku-5-5", client=SimpleNamespace(messages=Messages()))
+    draft = writer.draft({"path_summary": "거캠 엑시트 → <여행>"}, MOMO_CHUNKS)
+    assert draft.summary == "여행을 다녀왔어요." and draft.topics == ["가", "나", "다", "라", "마"]
+    assert sent["model"] == "claude-haiku-5-5" and "&lt;여행&gt;" in sent["messages"][0]["content"]
+    assert "Q: 엑시트하고 뭐 했어요?" in sent["messages"][0]["content"]
+    assert writer.last_usage.input_tokens == 10
 
 
 def test_delete(env, headers):
