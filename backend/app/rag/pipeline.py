@@ -46,6 +46,8 @@ from app.rag.conditions import (
     only_non_it_dev,
     parse_conditions,
 )
+from app.rag.about_facts import ASPECT_FACTS
+from app.rag.about_writer import AboutWriter
 from app.rag.config import RagSettings
 from app.rag.embedding import Embedder
 from app.rag.generator import ContextDoc, Generator, senior_labels
@@ -53,8 +55,10 @@ from app.rag.intent import (
     BUTTON_QUESTIONS,
     LISTEN_BUTTONS,
     LISTEN_MESSAGE,
+    FixedReply,
     IntentAnalyzer,
     IntentResult,
+    about_message_from,
     apply_conditions,
     emotional_reply_for,
     excluded_tags,
@@ -232,12 +236,31 @@ class RagPipeline:
         generator: Generator,
         settings: RagSettings,
         intent_analyzer: IntentAnalyzer | None = None,  # None 이면 의도 분석 없이 바로 검색으로 간다
+        about_writer: AboutWriter | None = None,  # None 이면 꾸로록 설명은 고정 문구 (기본)
     ) -> None:
         self.embedder = embedder
         self.store = store
         self.generator = generator
         self.settings = settings
         self.intent_analyzer = intent_analyzer
+        self.about_writer = about_writer
+
+    # ---- 꾸로록 설명 생성 답 (D안, app/rag/about_writer.py) ----
+    def write_about(
+        self, fixed: FixedReply, question: str, previous_answer: str | None, trace: AnswerTrace
+    ) -> FixedReply:
+        """사실표 안에서 고른 답으로 본문만 바꾼다. 예시 질문·안내 줄은 고정 문구와 같다."""
+        aspect = fixed.about_aspect
+        with timed(trace, "about"):
+            result = self.about_writer.write(aspect, question, previous_answer)
+        if result.usage is not None:
+            trace.usage["about"] = result.usage
+        # 질문 기록에는 생성인지 대체 답인지만 남긴다 (답 글·검사 결과는 남기지 않는다)
+        trace.fixed_reply = f"about_gen_fallback:{aspect}" if result.fallback else f"about_gen:{aspect}"
+        if result.fallback or any(result.dropped.values()):
+            logger.info("꾸로록 설명 생성: fallback=%s reason=%s dropped=%s", result.fallback, result.reason, result.dropped)
+        emphasis = fixed.emphasis if fixed.emphasis and fixed.emphasis in result.body else None
+        return fixed.model_copy(update={"text": about_message_from(aspect, result.body), "emphasis": emphasis})
 
     # ---- 1. 의도 분석 ----
     def analyze_intent(self, question: str, previous_question: str | None = None) -> IntentResult | None:
@@ -567,6 +590,8 @@ class RagPipeline:
                 trace.fixed_reply = f"about:{fixed.about_aspect}" if fixed.about_aspect else intent.intent
                 if intent.intent == "out_of_scope":
                     trace.fixed_reply = f"oos:{intent.oos_kind or 'other'}"  # 질문 기록에는 종류만 (예: oos:theory)
+                if fixed.about_aspect in ASPECT_FACTS and self.about_writer is not None:
+                    fixed = self.write_about(fixed, question, previous_answer if previous_question else None, trace)
                 return RagAnswer(
                     answer_type="off_topic",
                     answer=fixed.text,
@@ -692,14 +717,17 @@ def build_pipeline_from_env(settings: RagSettings | None = None, local_chunks_pa
     """
     from app.rag.embedding import OpenAIEmbedder
     from app.rag.generator import ClaudeGenerator
+    from app.rag.about_writer import ClaudeAboutWriter
     from app.rag.intent import ClaudeIntentAnalyzer
     from app.rag.store import InMemoryVectorStore, SupabaseVectorStore
 
     s = settings or RagSettings.from_env()
     store = InMemoryVectorStore.from_jsonl(local_chunks_path) if local_chunks_path else SupabaseVectorStore()
     analyzer = ClaudeIntentAnalyzer(s.intent_model, timeout=s.intent_timeout_seconds) if s.intent_enabled else None
+    writer = ClaudeAboutWriter(s.about_model, timeout=s.about_timeout_seconds) if s.about_generation else None
     return RagPipeline(
         intent_analyzer=analyzer,
+        about_writer=writer,
         embedder=OpenAIEmbedder(
             s.embedding_model, timeout=s.embedding_timeout_seconds, max_retries=s.embedding_max_retries
         ),

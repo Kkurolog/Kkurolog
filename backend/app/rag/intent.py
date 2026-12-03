@@ -447,9 +447,14 @@ ABOUT: dict[str, AboutEntry] = {
 
 def about_message(aspect: str | None) -> str:
     """고정 설명 + 다음에 물어볼 예시 2개 + '선배 글이 아니라 꾸로록의 말'이라는 표시."""
-    entry = ABOUT[aspect or "what"]
-    examples = "\n".join(f"“{q}”" for q in entry.follow_ups)
-    return "\n\n".join([entry.body, f"이런 것도 물어볼 수 있어요.\n{examples}", ABOUT_NOTICE])
+    aspect = aspect or "what"
+    return about_message_from(aspect, ABOUT[aspect].body)
+
+
+def about_message_from(aspect: str, body: str) -> str:
+    """본문만 바꿔 끼운 설명 (생성 답 about_writer.py 도 고정 문구와 같은 모양으로 보이게)."""
+    examples = "\n".join(f"“{q}”" for q in ABOUT[aspect].follow_ups)
+    return "\n\n".join([body, f"이런 것도 물어볼 수 있어요.\n{examples}", ABOUT_NOTICE])
 
 
 ABOUT_SERVICE_MESSAGE = about_message("what")
