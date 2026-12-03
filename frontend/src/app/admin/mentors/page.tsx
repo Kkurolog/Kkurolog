@@ -3,10 +3,13 @@
 // 줄마다 오른쪽 끝 연필 아이콘을 누르면 그 멘토의 수정 창이 바로 뜬다. '멘토 추가'는 오른쪽 아래.
 // '연락 가능'은 읽기 전용 체크 표시. 바꾸려면 연필(수정).
 // 화면에는 멘토 삭제 버튼을 두지 않는다 (쉬게 하려면 수정 창에서 연락 가능·참여 동의를 끈다).
+// 주소에 ?person=<인물 ID> 가 있으면(인터뷰 공개 화면의 '멘토로 추가하기') 그 인물이 골라진 추가 창을 바로 연다.
+// 그 인물에 이미 연결된 멘토가 있으면 그 멘토의 수정 창을 연다.
 // backend 는 멘토 전체를 한 번에 주므로, 쪽 나누기(10명씩)는 화면에서만 한다.
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import MentorFormModal from "@/components/admin/MentorFormModal";
 import { AdminPage, ErrorNotice, PageTitle, Pagination, tableWrap, td, th } from "@/components/admin/ui";
 import { PencilIcon } from "@/components/icons";
@@ -15,19 +18,48 @@ import { AdminApiError, fetchAdminMentors, PAGE_SIZE, type AdminMentor } from "@
 const pillButton =
   "h-11 shrink-0 rounded-full bg-brand px-6 text-[14px] font-bold text-white hover:bg-brand-dark disabled:bg-line disabled:text-muted";
 
+type Editing = { mode: "new"; personId?: string } | { mode: "edit"; initial: AdminMentor };
+
 export default function AdminMentorsPage() {
+  // useSearchParams 를 쓰는 화면은 Suspense 로 감싸야 한다 (Next.js 규칙)
+  return (
+    <Suspense fallback={null}>
+      <MentorsPage />
+    </Suspense>
+  );
+}
+
+function MentorsPage() {
+  const router = useRouter();
+  const personParam = useSearchParams().get("person") ?? "";
   const [mentors, setMentors] = useState<AdminMentor[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // 열린 창: 추가 / 수정(연필을 누른 멘토) / 닫힘(null)
-  const [editing, setEditing] = useState<{ mode: "new" } | { mode: "edit"; initial: AdminMentor } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     fetchAdminMentors()
-      .then(setMentors)
+      .then((list) => {
+        setMentors(list);
+        if (!personParam) return;
+        const linked = list.find((m) => m.person_id === personParam);
+        setEditing(linked ? { mode: "edit", initial: linked } : { mode: "new", personId: personParam });
+        router.replace("/admin/mentors"); // 새로 고침 때 창이 또 열리지 않게 주소에서 지운다
+      })
       .catch((err) => setError(err instanceof AdminApiError ? err.message : "멘토 목록을 불러오지 못했어요."));
+    // 처음 들어올 때 한 번만 본다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 다른 멘토에 이미 연결된 인물 {person_id: 멘토 이름} (지금 수정 중인 멘토 자신은 뺀다)
+  const editingId = editing?.mode === "edit" ? editing.initial.id : null;
+  const linkedPeople = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const m of mentors ?? []) if (m.person_id && m.id !== editingId) out[m.person_id] = m.name;
+    return out;
+  }, [mentors, editingId]);
 
   const close = useCallback(() => setEditing(null), []);
 
@@ -49,7 +81,7 @@ export default function AdminMentorsPage() {
   const shownPage = Math.min(page, lastPage);
   const shown = mentors?.slice((shownPage - 1) * PAGE_SIZE, shownPage * PAGE_SIZE);
 
-  function openEditor(target: { mode: "new" } | { mode: "edit"; initial: AdminMentor }) {
+  function openEditor(target: Editing) {
     setNotice(null);
     setEditing(target);
   }
@@ -167,6 +199,8 @@ export default function AdminMentorsPage() {
         <MentorFormModal
           mode={editing.mode}
           initial={editing.mode === "edit" ? editing.initial : null}
+          initialPersonId={editing.mode === "new" ? editing.personId : undefined}
+          linkedPeople={linkedPeople}
           onClose={close}
           onSaved={handleSaved}
         />

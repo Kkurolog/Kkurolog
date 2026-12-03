@@ -6,6 +6,7 @@
 // 저장 버튼으로 초안을 저장하고, 공개 버튼은 저장한 뒤 backend 에서 한 번 더 검사하고 sources·people·chunks 에 넣는다.
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../ConfirmDialog";
 import ImportScanReview from "./ImportScanReview";
@@ -257,6 +258,8 @@ export default function ImportReview({ id }: { id: string }) {
   const { item } = detail;
   if (item.status === "cleaning") return <ImportScanReview id={id} detail={detail} onChanged={load} />;
   const published = item.status === "published";
+  // 공개한 글의 졸업생 인물 → '멘토로 추가하기' 링크 (멘토 참여 동의는 인터뷰 공개 동의와 따로다)
+  const mentorCandidates = published ? (draft?.people ?? []).filter((p) => p.role === "alumni" && p.person_id) : [];
   const noRaw = !detail.raw_text.trim(); // 공개했다가 취소한 파일: 원문은 공개할 때 지워서 없다
   const refs = draft ? alumniRefs(draft) : new Set<string>();
   const alumniChunks = draft?.chunks.filter((c) => refs.has(c.speaker)) ?? [];
@@ -333,6 +336,21 @@ export default function ImportReview({ id }: { id: string }) {
       {published && (
         <div className="mb-6 rounded-2xl bg-sky px-5 py-4 text-[13px] leading-6 text-ink">
           {formatDateTime(item.published_at)}에 공개했어요 (글 번호 <b>{item.source_id}</b>). 올린 원문은 지웠고, 아래는 공개한 내용이에요. 고치거나 내리려면 위의 &apos;공개 취소&apos;를 누른 뒤 고쳐서 다시 공개해 주세요.
+          {mentorCandidates.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
+              <span>멘토 참여에도 동의한 분이면:</span>
+              {mentorCandidates.map((p) => (
+                <Link
+                  key={p.person_id}
+                  href={`/admin/mentors?person=${encodeURIComponent(p.person_id)}`}
+                  className="rounded-full border border-brand bg-surface px-3 py-1 text-[12px] font-bold text-brand hover:bg-brand hover:text-white"
+                >
+                  {p.nickname || p.person_id} 멘토로 추가하기
+                </Link>
+              ))}
+              <span className="text-[12px] text-muted">(이미 멘토면 그 멘토의 수정 창이 열려요)</span>
+            </div>
+          )}
         </div>
       )}
 

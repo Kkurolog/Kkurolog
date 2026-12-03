@@ -5,6 +5,9 @@
 //   참여 동의가 꺼져 있으면 연락 가능 스위치는 회색으로 잠기고(마우스를 올리면 안내), 참여 동의를 끄면 연락 가능도 같이 꺼진다.
 //   메일 주소 없이 연락 가능을 켜면 문구를 보여주고 저장 버튼을 끈다.
 // - 참여 동의가 꺼진 채로 추가하면 '학생 화면에 보이지 않아요. 그대로 추가할까요?'를 먼저 묻는다.
+// - 맨 위 '인터뷰 인물 연결': 아직 멘토가 아닌 인물을 조각이 많은 순으로 먼저 보여 준다. 추가할 때 인물을 고르면
+//   멘토 ID·별명·엑시트 연도·진로 경로·경로 요약을 그 인물 정보로 미리 채운다 (고칠 수 있다. 사람이 고친 칸은 덮어쓰지 않는다).
+//   메일 주소·참여 동의는 인터뷰 정보에 없으므로 늘 직접 넣는다. 다른 멘토에 이미 연결된 인물은 고를 수 없다.
 // - 화면에서 멘토 삭제는 하지 않는다. 쉬게 하려면 연락 가능·참여 동의를 끈다.
 "use client";
 
@@ -60,18 +63,70 @@ const splitList = (s: string) =>
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+// 인터뷰 인물의 태그(영어 code, docs/TAGS.md) → 멘토 진로 경로 선택지
+const PATH_FROM_CODE: Record<string, string> = {
+  domestic_university: "대학 진학",
+  alternative_university: "대학 진학",
+  overseas_university: "해외 대학",
+  employment: "취업",
+  internship: "취업",
+  startup: "창업",
+  freelance: "기타 경로",
+  gap_year: "기타 경로",
+  military_service: "기타 경로",
+  training_program: "기타 경로",
+  etc: "기타 경로",
+};
+const PATH_FROM_FIELD: Record<string, string> = { design_art: "디자인·예술", dev_it: "개발" };
+
+export function mentorPathsFromPerson(p: Pick<PersonOption, "career_paths" | "career_fields">): string[] {
+  const picked = new Set([...p.career_paths.map((c) => PATH_FROM_CODE[c]), ...p.career_fields.map((c) => PATH_FROM_FIELD[c])]);
+  return CAREER_PATHS.filter((x) => picked.has(x));
+}
+
+// 인물을 골랐을 때 미리 채울 값 (추가할 때만). 메일 주소·동의·경험 요약은 인터뷰 정보에 없어서 채우지 않는다
+type AutoFill = Pick<Form, "id" | "name" | "exitYear" | "careerPaths" | "pathSummary">;
+function autoFillFrom(p: PersonOption): AutoFill {
+  return {
+    id: `mt-${p.id.replace(/^p-/, "")}`.slice(0, 50),
+    name: p.nickname,
+    exitYear: p.exit_year != null ? String(p.exit_year) : "",
+    careerPaths: mentorPathsFromPerson(p),
+    pathSummary: (p.path_summary ?? "").slice(0, 300),
+  };
+}
+const sameValue = (a: string | string[], b: string | string[]) => (Array.isArray(a) && Array.isArray(b) ? sameList(a, b) : a === b);
+const isEmpty = (v: string | string[]) => (Array.isArray(v) ? v.length === 0 : !v.trim());
+
+// 비어 있거나 지난번에 자동으로 채운 그대로인 칸만 새 인물 값으로 바꾼다 (사람이 고친 칸은 그대로 둔다)
+function applyPerson(form: Form, next: AutoFill, prev: AutoFill | null): Form {
+  const out: Form = { ...form };
+  const keep = (key: keyof AutoFill) => !isEmpty(form[key]) && !(prev && sameValue(form[key], prev[key]));
+  if (!keep("id")) out.id = next.id;
+  if (!keep("name")) out.name = next.name;
+  if (!keep("exitYear")) out.exitYear = next.exitYear;
+  if (!keep("careerPaths")) out.careerPaths = next.careerPaths;
+  if (!keep("pathSummary")) out.pathSummary = next.pathSummary;
+  return out;
+}
+
 type Props = {
   mode: "new" | "edit";
   initial?: AdminMentor | null; // 수정: 연필을 누른 멘토
+  initialPersonId?: string; // 추가: 처음부터 골라 둘 인터뷰 인물 (인터뷰 공개 화면의 '멘토로 추가하기')
+  linkedPeople?: Record<string, string>; // 다른 멘토에 이미 연결된 인물 {person_id: 멘토 이름}
   onClose: () => void;
   onSaved: (m: AdminMentor) => void;
 };
 
-export default function MentorFormModal({ mode, initial = null, onClose, onSaved }: Props) {
+const NO_LINKS: Record<string, string> = {};
+
+export default function MentorFormModal({ mode, initial = null, initialPersonId = "", linkedPeople = NO_LINKS, onClose, onSaved }: Props) {
   const editing = mode === "edit";
   const mentor = initial; // 수정 중인 멘토 (추가면 null)
   const [askNoConsent, setAskNoConsent] = useState(false); // 참여 동의가 꺼진 채 추가할지 묻는 창
-  const [form, setForm] = useState<Form>(() => toForm(initial ?? undefined));
+  const [form, setForm] = useState<Form>(() => ({ ...toForm(initial ?? undefined), ...(mode === "new" && initialPersonId ? { personId: initialPersonId } : {}) }));
+  const [filled, setFilled] = useState<AutoFill | null>(null); // 지금 자동으로 채워 둔 값 (추가할 때만)
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null); // 저장 버튼 옆 오류 문구
   const [idError, setIdError] = useState<string | null>(null);
@@ -79,9 +134,18 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
   const [people, setPeople] = useState<PersonOption[] | null | undefined>(undefined);
   useEffect(() => {
     fetchImportPeople()
-      .then(setPeople)
+      .then((list) => {
+        setPeople(list);
+        // '멘토로 추가하기'로 들어왔으면 그 인물 정보로 미리 채운다
+        const picked = mode === "new" && initialPersonId ? list.find((o) => o.id === initialPersonId) : undefined;
+        if (picked) {
+          const next = autoFillFrom(picked);
+          setForm((f) => applyPerson(f, next, null));
+          setFilled(next);
+        }
+      })
       .catch(() => setPeople(null));
-  }, []);
+  }, [mode, initialPersonId]);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const firstRef = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -103,6 +167,25 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
     setMessage(null);
     if (key === "id") setIdError(null);
   }
+
+  // 인터뷰 인물을 고른다. 추가할 때는 그 인물 정보로 빈 칸(과 지난번에 자동으로 채운 칸)을 채운다
+  function pickPerson(personId: string) {
+    const picked = people?.find((o) => o.id === personId);
+    if (editing || !picked) {
+      set("personId", personId);
+      return;
+    }
+    const next = autoFillFrom(picked);
+    setForm((f) => ({ ...applyPerson(f, next, filled), personId }));
+    setFilled(next);
+    setMessage(null);
+    setIdError(null);
+  }
+  // 고를 수 있는 인물: 조각이 많은 순. 다른 멘토에 이미 연결된 인물은 아래에 따로 (고를 수 없다)
+  const sorted = [...(people ?? [])].sort((a, b) => (b.chunk_count ?? 0) - (a.chunk_count ?? 0) || a.nickname.localeCompare(b.nickname, "ko"));
+  const freePeople = sorted.filter((o) => !linkedPeople[o.id]);
+  const takenPeople = sorted.filter((o) => linkedPeople[o.id]);
+  const pickedPerson = people?.find((o) => o.id === form.personId);
 
   // 참여 동의를 끄면 연락 가능도 같이 끈다 (동의 없이는 연락을 받을 수 없다)
   function setConsent(on: boolean) {
@@ -225,6 +308,50 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
         </div>
 
         <div className="flex flex-col gap-5 overflow-y-auto px-6 py-5 sm:px-8">
+          <Field
+            id={`${uid}-person`}
+            label="인터뷰 인물 연결"
+            hint={
+              !editing && filled && pickedPerson
+                ? `인물 정보로 채운 칸: 멘토 ID, 별명, 진로 경로, 경로 요약${pickedPerson.exit_year != null ? ", 엑시트 연도" : ""}. 고쳐도 돼요.${
+                    pickedPerson.exit_year == null ? " 이 인물은 엑시트 연도가 적혀 있지 않아 직접 넣어야 해요." : ""
+                  } 메일 주소와 참여 동의는 직접 넣어 주세요.`
+                : "같은 사람의 인터뷰가 있으면 연결해 주세요. 학생 화면의 멘토 소개 줄에 그 인물의 가장 최근 인터뷰 근황이 보여요 (선배 카드와 같은 말). 인터뷰 공개에 동의했어도 멘토 참여 동의는 따로 받아야 해요."
+            }
+          >
+            {people ? (
+              <select id={`${uid}-person`} value={form.personId} onChange={(e) => pickPerson(e.target.value)} className={input(false)}>
+                <option value="">연결 안 함</option>
+                {form.personId && !people.some((o) => o.id === form.personId) && <option value={form.personId}>{form.personId}</option>}
+                <optgroup label="아직 멘토가 아닌 인물 (인터뷰 조각이 많은 순)">
+                  {freePeople.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.nickname} · 글 {o.source_count ?? 0}개 · 조각 {o.chunk_count ?? 0}개 ({o.id})
+                    </option>
+                  ))}
+                </optgroup>
+                {takenPeople.length > 0 && (
+                  <optgroup label="이미 다른 멘토에 연결된 인물">
+                    {takenPeople.map((o) => (
+                      <option key={o.id} value={o.id} disabled>
+                        {o.nickname} · 멘토 &apos;{linkedPeople[o.id]}&apos;에 연결됨
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            ) : (
+              <input
+                id={`${uid}-person`}
+                value={form.personId}
+                onChange={(e) => set("personId", e.target.value.trim())}
+                placeholder={people === undefined ? "인물 목록을 불러오는 중…" : "인물 ID (예: p-gamja). 비우면 연결 안 함"}
+                maxLength={64}
+                className={input(false)}
+              />
+            )}
+          </Field>
+
           <Field id={`${uid}-id`} label="멘토 ID" error={idError ?? fieldError("id")} hint={editing ? "ID 는 바꿀 수 없어요." : undefined}>
             <input
               ref={editing ? undefined : firstRef}
@@ -306,33 +433,6 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
               })}
             </div>
           </fieldset>
-
-          <Field
-            id={`${uid}-person`}
-            label="인터뷰 인물 연결 (근황)"
-            hint="같은 사람의 인터뷰가 있으면 연결해 주세요. 학생 화면의 멘토 소개 줄에 그 인물의 가장 최근 인터뷰 근황이 보여요 (선배 카드와 같은 말). 연결하지 않으면 아래 경로 요약이 보여요."
-          >
-            {people ? (
-              <select id={`${uid}-person`} value={form.personId} onChange={(e) => set("personId", e.target.value)} className={input(false)}>
-                <option value="">연결 안 함</option>
-                {form.personId && !people.some((o) => o.id === form.personId) && <option value={form.personId}>{form.personId}</option>}
-                {people.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nickname} ({o.id})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                id={`${uid}-person`}
-                value={form.personId}
-                onChange={(e) => set("personId", e.target.value.trim())}
-                placeholder={people === undefined ? "인물 목록을 불러오는 중…" : "인물 ID (예: p-gamja). 비우면 연결 안 함"}
-                maxLength={64}
-                className={input(false)}
-              />
-            )}
-          </Field>
 
           <Field id={`${uid}-path`} label="경로 요약 (추천·검색용 긴 설명)" hint="멘토 추천 점수와 검색에 쓰여요. 연결한 인물의 근황이 있으면 학생 화면에는 보이지 않아요.">
             <input
