@@ -308,7 +308,15 @@ class Mentor(BaseModel):
         ...,
         description="진로 경로 (대학 진학 / 해외 대학 / 취업 / 창업 / 디자인·예술 / 개발 / 기타 경로)",
     )
-    path_summary: str = Field(..., description="진로 경로 한 줄 요약")
+    path_summary: str = Field(..., description="진로 경로 한 줄 요약 (멘토 추천·검색에 쓴다. 근황이 없을 때만 화면에 보인다)")
+    status_short: str = Field(
+        default="",
+        description=(
+            "근황 한 줄 (예: 대학 졸업 준비). 인터뷰 인물과 연결된 멘토면 그 인물의 가장 최근 인터뷰 당시 근황이다 "
+            "(선배 카드의 근황과 같은 값). 연결이 없거나 근황이 없으면 빈 글자 → 화면이 path_summary 를 대신 보여 준다"
+        ),
+    )
+    status_year: int | None = Field(default=None, description="그 근황이 쓰인 인터뷰의 해 (예: 2024). 근황이 없으면 null")
     summary: str = Field(..., description="경험 요약 1~2줄")
     tags: list[str] = Field(default_factory=list, description="주요 경험 태그")
     topics: list[str] = Field(default_factory=list, description="답변 가능 주제")

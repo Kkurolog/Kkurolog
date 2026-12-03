@@ -70,6 +70,7 @@ export type AdminMentor = {
   consent: boolean; // 참여 동의 (false 면 학생 화면 어디에도 안 보임)
   available: boolean; // 지금 문의를 받는지
   email: string | null;
+  person_id?: string | null; // 연결된 인터뷰 인물 (people.id). 연결하면 학생 화면에 그 인물의 최근 인터뷰 근황이 보인다
 };
 
 export type MentorCreate = Omit<AdminMentor, "email"> & { email: string | null };

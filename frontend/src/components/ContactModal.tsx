@@ -12,6 +12,7 @@ import { sendContactRequest, type Mentor } from "@/lib/api";
 import ConfirmDialog from "./ConfirmDialog";
 import { MentorPhoto } from "./MentorCard";
 import { CloseIcon, PlaneIcon } from "./icons";
+import { mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -139,7 +140,7 @@ export default function ContactModal({ mentor, onClose }: Props) {
                 <h2 id="contact-title" className="shrink-0 text-lg font-bold text-ink sm:text-xl">
                   {mentor.name}
                 </h2>
-                <p className="truncate text-[15px] text-muted">{mentor.path_summary}</p>
+                <p className="truncate text-[15px] text-muted">{mentorStatusLine(mentor)}</p>
               </div>
               {closeButton}
             </div>

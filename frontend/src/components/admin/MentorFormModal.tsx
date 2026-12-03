@@ -9,7 +9,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { AdminApiError, createMentor, updateMentor, type AdminMentor, type MentorUpdate } from "@/lib/adminApi";
+import { AdminApiError, createMentor, fetchImportPeople, updateMentor, type AdminMentor, type MentorUpdate, type PersonOption } from "@/lib/adminApi";
 import ConfirmDialog from "../ConfirmDialog";
 import { CloseIcon } from "../icons";
 
@@ -27,6 +27,7 @@ type Form = {
   email: string;
   careerPaths: string[];
   pathSummary: string;
+  personId: string; // 연결할 인터뷰 인물 (people.id). 빈 값 = 연결 안 함
   summary: string;
   tags: string; // 쉼표로 구분
   topics: string; // 쉼표로 구분
@@ -42,6 +43,7 @@ function toForm(m?: AdminMentor): Form {
     email: m?.email ?? "",
     careerPaths: m?.career_paths ?? [],
     pathSummary: m?.path_summary ?? "",
+    personId: m?.person_id ?? "",
     summary: m?.summary ?? "",
     tags: (m?.tags ?? []).join(", "),
     topics: (m?.topics ?? []).join(", "),
@@ -73,6 +75,13 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null); // 저장 버튼 옆 오류 문구
   const [idError, setIdError] = useState<string | null>(null);
+  // 연결할 수 있는 인터뷰 인물 (실명 없음). 못 읽으면 null → ID 를 직접 적는 칸으로 바꾼다
+  const [people, setPeople] = useState<PersonOption[] | null | undefined>(undefined);
+  useEffect(() => {
+    fetchImportPeople()
+      .then(setPeople)
+      .catch(() => setPeople(null));
+  }, []);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const firstRef = useRef<HTMLInputElement>(null);
   const uid = useId();
@@ -125,6 +134,7 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
     if (email !== (mentor.email ?? "")) out.email = email || null; // 비우면 메일 주소를 지운다
     if (!sameList(form.careerPaths, mentor.career_paths)) out.career_paths = form.careerPaths;
     if (form.pathSummary.trim() !== mentor.path_summary) out.path_summary = form.pathSummary.trim();
+    if ((form.personId || null) !== (mentor.person_id ?? null)) out.person_id = form.personId || null;
     if (form.summary.trim() !== mentor.summary) out.summary = form.summary.trim();
     const tags = splitList(form.tags);
     if (!sameList(tags, mentor.tags)) out.tags = tags;
@@ -172,6 +182,7 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
             email: email || null,
             career_paths: form.careerPaths,
             path_summary: form.pathSummary.trim(),
+            person_id: form.personId || null,
             summary: form.summary.trim(),
             tags: splitList(form.tags),
             topics: splitList(form.topics),
@@ -296,7 +307,34 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
             </div>
           </fieldset>
 
-          <Field id={`${uid}-path`} label="경로 한 줄 요약">
+          <Field
+            id={`${uid}-person`}
+            label="인터뷰 인물 연결 (근황)"
+            hint="같은 사람의 인터뷰가 있으면 연결해 주세요. 학생 화면의 멘토 소개 줄에 그 인물의 가장 최근 인터뷰 근황이 보여요 (선배 카드와 같은 말). 연결하지 않으면 아래 경로 요약이 보여요."
+          >
+            {people ? (
+              <select id={`${uid}-person`} value={form.personId} onChange={(e) => set("personId", e.target.value)} className={input(false)}>
+                <option value="">연결 안 함</option>
+                {form.personId && !people.some((o) => o.id === form.personId) && <option value={form.personId}>{form.personId}</option>}
+                {people.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nickname} ({o.id})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id={`${uid}-person`}
+                value={form.personId}
+                onChange={(e) => set("personId", e.target.value.trim())}
+                placeholder={people === undefined ? "인물 목록을 불러오는 중…" : "인물 ID (예: p-gamja). 비우면 연결 안 함"}
+                maxLength={64}
+                className={input(false)}
+              />
+            )}
+          </Field>
+
+          <Field id={`${uid}-path`} label="경로 요약 (추천·검색용 긴 설명)" hint="멘토 추천 점수와 검색에 쓰여요. 연결한 인물의 근황이 있으면 학생 화면에는 보이지 않아요.">
             <input
               id={`${uid}-path`}
               value={form.pathSummary}

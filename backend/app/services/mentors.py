@@ -57,9 +57,26 @@ def _load_all_mentors() -> list[dict]:
         except (mail_store.StoreError, MailNotConfigured) as err:
             logger.error("멘토 목록 읽기 실패: %s", err)
             raise HTTPException(status_code=502, detail="멘토 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.") from None
-        return [m for m in (_from_db(row) for row in rows) if m is not None]
+        return _with_statuses([m for m in (_from_db(row) for row in rows) if m is not None])
     with DATA_FILE.open(encoding="utf-8") as f:
         return json.load(f)
+
+
+def _with_statuses(mentors: list[dict]) -> list[dict]:
+    """인터뷰 인물과 연결된 멘토에 근황을 붙인다: 그 인물의 가장 최근 인터뷰 당시 근황 (선배 카드의 근황과 같은 값).
+    읽지 못하면(표가 아직 없음 등) 근황 없이 간다 → 화면은 경로 요약을 보여 준다. 멘토 목록을 막지 않는다."""
+    person_ids = sorted({m["person_id"] for m in mentors if m.get("person_id")})
+    if not person_ids:
+        return mentors
+    try:
+        statuses = mail_store.get_store().latest_interview_statuses(person_ids)
+    except Exception as err:
+        logger.warning("멘토 근황을 읽지 못해 경로 요약으로 보여 줌: %s", type(err).__name__)
+        return mentors
+    for m in mentors:
+        status, year = statuses.get(m.get("person_id") or "", ("", None))
+        m["status_short"], m["status_year"] = status, year
+    return mentors
 
 
 # 학생 화면의 목록·추천용 저장 (Supabase 를 쓸 때만). 관리자 페이지 밖에서 DB 를 직접 고치면 최대 이 시간만큼 늦게 보인다

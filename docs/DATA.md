@@ -106,6 +106,10 @@ sources (글) 1 ──< chunks (조각) >── 1 people (인물)
 | 멘토 참여 동의 | 예/아니오 (아니오면 노출하지 않음) |
 | 연락 가능 여부 | 지금 연락을 받을 수 있는지 |
 
+- **학생 화면의 멘토 소개 한 줄** (멘토 찾아보기 편지봉투·채팅의 추천 카드·연락하기 창, `frontend/src/lib/mentor.ts`):
+  멘토가 인터뷰 인물과 연결되어 있으면(`mentors.person_id`) 그 인물의 **가장 최근 인터뷰 근황**(`interview_status`, 1장)을 "(OOOO년 인터뷰)"와 함께 보여 준다 = 답변의 선배 카드와 같은 말.
+  연결이 없거나 근황이 없으면 경로 요약(`path_summary`)을 보여 준다. 연결은 관리자 멘토 추가·수정 창의 '인터뷰 인물 연결'에서 한다.
+  `path_summary`는 멘토 추천 점수·검색에 계속 쓴다 (지우지 않는다). 멘토 표에 '짧은 경력' 같은 칸은 따로 두지 않는다.
 - 연락처(이메일)는 학생에게 직접 보여주지 않는다. 꾸로록이 첫 연락을 전달한다.
 - demo 데이터(`backend/app/data/mentors_demo.json`)의 필드 이름: `id`, `name`, `exit_year`, `career_paths`,
   `path_summary`(경로 한 줄 요약), `summary`(경험 요약), `tags`, `topics`, `consent`, `available`, `email`(내부 전용).

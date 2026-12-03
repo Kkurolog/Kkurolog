@@ -237,7 +237,9 @@ export type Mentor = {
   name: string; // 이름 또는 별명
   exit_year: number; // 엑시트(졸업) 연도
   career_paths: string[]; // 진로 경로 (대학 진학 / 해외 대학 / 취업 / 창업 / 디자인·예술 / 개발 / 기타 경로)
-  path_summary: string; // 진로 경로 한 줄 요약
+  path_summary: string; // 진로 경로 한 줄 요약 (근황이 없을 때만 화면에 보인다. 추천·검색용)
+  status_short?: string; // 근황 한 줄. 인터뷰 인물과 연결된 멘토면 그 인물의 가장 최근 인터뷰 당시 근황, 아니면 "" (lib/mentor.ts)
+  status_year?: number | null; // 그 근황이 쓰인 인터뷰의 해
   summary?: string; // 경험 요약 1~2줄. 학생 화면은 쓰지 않는다. 채팅 추천(/mentors/recommend)에는 오지 않는다 (backend RecommendedMentor)
   tags: string[]; // 경험 태그
   topics: string[]; // 답변 가능 주제
