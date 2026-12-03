@@ -5,7 +5,7 @@
 
 import { Field, inputCls } from "./importUi";
 import type { UploadMeta } from "@/lib/adminApi";
-import { MAX_META_NICKNAME, MAX_META_NOTE, metaProblems, VISIBILITY_OPTIONS } from "@/lib/importChecks";
+import { MAX_META_NICKNAME, MAX_META_NOTE, MAX_META_TITLE, metaProblems, VISIBILITY_OPTIONS } from "@/lib/importChecks";
 
 export type StagedFile = {
   key: string;
@@ -89,6 +89,23 @@ export default function UploadMetaForm({
           txt 머리말에서 읽지 못한 줄이 {file.unread}개 있어요 (칸 이름 오타 등). 아래 칸에 직접 넣어 주세요. 올리면 txt 머리말 대신 아래 값을 써요.
         </p>
       )}
+
+      <Field
+        label="제목 *"
+        hint={
+          (meta.title ?? "").trim() === file.filename.replace(/\.txt$/i, "")
+            ? "파일 이름을 그대로 넣어 뒀어요. 바꾸지 않으면 이 이름으로 올라가요. 실명이 들어 있으면 바꿔 주세요 (L3면 학생에게 보이는 제목이에요)."
+            : "이 제목으로 올라가요 (관리자 목록의 파일 이름도 이 이름이 돼요). 실명은 넣지 마세요."
+        }
+      >
+        <input
+          className={inputCls}
+          value={meta.title ?? ""}
+          maxLength={MAX_META_TITLE}
+          placeholder="예: 졸업생 인터뷰 (2026-11-24)"
+          onChange={(e) => onChange({ title: e.target.value })}
+        />
+      </Field>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1.5">

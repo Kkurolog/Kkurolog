@@ -25,7 +25,7 @@ import {
   type Paged,
   type UploadMeta,
 } from "@/lib/adminApi";
-import { metaFromHeader, metaProblems, readHeader, readTextFile } from "@/lib/importChecks";
+import { MAX_META_TITLE, metaFromHeader, metaProblems, readHeader, readTextFile } from "@/lib/importChecks";
 import UploadMetaForm, { type StagedFile } from "@/components/admin/UploadMetaForm";
 
 const POLL_MS = 4000;
@@ -88,7 +88,8 @@ export default function ImportsPage() {
           key: `${t.filename}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           filename: t.filename,
           text: t.text,
-          meta: { visibility: "L1", ...fromTxt },
+          // 제목 기본값: txt 머리말의 제목, 없으면 파일 이름에서 .txt 를 뺀 것 (안 바꾸면 그 이름으로 올라간다)
+          meta: { visibility: "L1", title: t.filename.replace(/\.txt$/i, "").slice(0, MAX_META_TITLE), ...fromTxt },
           prefilled: Object.keys(fromTxt).length > 0,
           unread: header?.unread ?? 0,
           speakers: header?.values.speakers ?? null,
@@ -128,6 +129,7 @@ export default function ImportsPage() {
           filename: f.filename,
           text: f.text,
           meta: {
+            title: (f.meta.title ?? "").trim(),
             date: f.meta.date_unknown ? null : f.meta.date ?? null,
             date_unknown: !!f.meta.date_unknown,
             nickname: (f.meta.nickname ?? "").trim(),

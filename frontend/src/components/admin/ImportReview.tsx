@@ -525,7 +525,7 @@ const PREP_FORMAT: Record<PrepReport["format"], string> = {
   time_only: "받아쓰기 대본 (시간만, 말한 사람 표시 없음)",
   plain: "일반 글 (기사형 인터뷰·에세이·문단만 있는 대본)",
 };
-const PREP_HEADER: Record<string, string> = { date: "인터뷰 날짜", nickname: "별명", speakers: "화자", visibility: "공개 등급", mask_request: "가려 달라는 요청", memo: "메모" };
+const PREP_HEADER: Record<string, string> = { title: "제목", date: "인터뷰 날짜", nickname: "별명", speakers: "화자", visibility: "공개 등급", mask_request: "가려 달라는 요청", memo: "메모" };
 
 // 올릴 때 자동으로 정리한 내용 (AI 가 아니라 규칙으로 한 일). 원문에서 무엇이 바뀌었는지 사람이 알 수 있게 보여 준다.
 function PrepNotice({ prep }: { prep: PrepReport }) {

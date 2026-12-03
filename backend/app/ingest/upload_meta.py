@@ -10,6 +10,8 @@
 - meta 가 없는 요청(옛 화면·스크립트)은 여기를 거치지 않는다 (지금과 똑같다).
 - 칸 이름은 transcript.HEADER_KEYS 의 이름(인터뷰날짜·별명·공개등급·가려달라는요청·메모·화자)을 그대로 쓴다.
 - 값에 실명·학교·회사 이름을 쓰지 말라고 화면이 안내한다 (머리말도 DB에 남는다).
+- 제목(title): 화면은 파일 이름(.txt 뺀 것)을 기본값으로 채운다. 비어 있지 않으면 머리말 '제목' 줄이 되고,
+  초안의 글 제목(AI 가 지은 제목 대신)과 관리자 목록의 파일 이름이 이 값이 된다 (admin/imports.py).
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from pydantic import BaseModel, ConfigDict
 from app.ingest import text as textlib
 from app.ingest.transcript import split_header
 
+MAX_TITLE = 100
 MAX_NICKNAME = 50
 MAX_NOTE = 200
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -36,6 +39,7 @@ class UploadMeta(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    title: str = ""  # 글 제목. 비우면 지금처럼 (AI 가 지은 제목, 없으면 파일 이름)
     date: str | None = None  # YYYY-MM-DD
     date_unknown: bool = False
     nickname: str = ""
@@ -63,7 +67,7 @@ def problem(meta: UploadMeta) -> str | None:
         return "공개 등급은 L1·L2·L3 중 하나여야 해요."
     if meta.mask_request not in MASK_VALUES:
         return "가려 달라는 요청을 있음·없음·모름 중에서 골라 주세요."
-    for label, value, limit in (("별명", meta.nickname, MAX_NICKNAME), ("가려 달라는 요청 메모", meta.mask_note, MAX_NOTE),
+    for label, value, limit in (("제목", meta.title, MAX_TITLE), ("별명", meta.nickname, MAX_NICKNAME), ("가려 달라는 요청 메모", meta.mask_note, MAX_NOTE),
                                 ("메모", meta.memo, MAX_NOTE)):
         if len(value.strip()) > limit:
             return f"{label}은 {limit}자까지 쓸 수 있어요."
@@ -84,7 +88,10 @@ def mask_value(meta: UploadMeta) -> str:
 
 def build_header(meta: UploadMeta, speakers: str = "") -> list[str]:
     """머리말 줄들 ('---' 포함). 빈 선택 칸(별명·메모·화자)은 줄을 만들지 않는다."""
-    out = ["---", f"인터뷰날짜: {DATE_UNKNOWN if meta.date_unknown else (meta.date or '').strip()}"]
+    out = ["---"]
+    if meta.title.strip():
+        out.append(f"제목: {meta.title.strip()}")
+    out.append(f"인터뷰날짜: {DATE_UNKNOWN if meta.date_unknown else (meta.date or '').strip()}")
     if meta.nickname.strip():
         out.append(f"별명: {meta.nickname.strip()}")
     if speakers.strip():
