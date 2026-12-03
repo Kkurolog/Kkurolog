@@ -3,6 +3,7 @@
     "거꾸로캠퍼스 용어 사전. 코드: app/glossary.py, 설명: docs/DATA.md 8장.",
     "term: 바른 말 / aliases: 같은 뜻으로 쓰는 다른 말 / stt: 받아쓰기가 틀리게 적는 말 (올릴 때 term 으로 자동 교정) / definition: 한두 문장 설명",
     "confirmed: 팀이나 학교가 설명을 확인했으면 true. true 이고 definition 이 있는 용어만 답변할 때 AI 에게 준다. false 는 초안이다.",
+    "search: (선택) 학생 질문에 이 용어나 다른 이름이 나오면 검색할 글에 덧붙일 말. 인터뷰 글에 실제로 적힌 이름을 넣는다. confirmed 가 true 인 용어만 쓴다. 답변 모델이 받는 질문은 바뀌지 않는다.",
     "stt 에는 다른 뜻으로도 쓰이는 말(예: 게임)을 넣지 않는다. 실명·연락처를 넣지 않는다."
   ],
   "terms": [
@@ -23,11 +24,11 @@
     {"term": "학생회", "aliases": [], "stt": [],
      "definition": "", "confirmed": false, "note": "설명 필요 (거캠 학생회가 하는 일. 인터뷰에 자주 나옴)"},
     {"term": "MTA", "aliases": ["몬드라곤 팀 아카데미", "Mondragon Team Academy", "몬드라곤"], "stt": ["MDA"],
-     "definition": "몬드라곤 팀 아카데미(Mondragon Team Academy). 스페인 몬드라곤 대학의 기업가정신 부문.", "confirmed": true, "note": "팀 확인: pcb1249, 2026-12-03 (조직). 정식 명칭은 몬드라곤 팀 아카데미"},
+     "definition": "몬드라곤 팀 아카데미(Mondragon Team Academy). 스페인 몬드라곤 대학의 기업가정신 부문.", "confirmed": true, "search": "MTA LEINN 몬드라곤 팀 아카데미", "note": "팀 확인: pcb1249, 2026-12-03 (조직).정식 명칭은 몬드라곤 팀 아카데미"},
     {"term": "LEINN", "aliases": ["레인"], "stt": [],
-     "definition": "Degree in Entrepreneurial Leadership and Innovation. MTA가 운영하는 4년제 학위 과정으로, 강의와 시험 없이 팀 회사를 실제로 운영하며 배운다.", "confirmed": true, "note": "팀 확인: pcb1249, 2026-12-03 (학위 과정). '레인'은 다른 말(브레인·트레인)의 일부이기도 하니 글자 맞추기에 주의"},
+     "definition": "Degree in Entrepreneurial Leadership and Innovation. MTA가 운영하는 4년제 학위 과정으로, 강의와 시험 없이 팀 회사를 실제로 운영하며 배운다.", "confirmed": true, "search": "MTA LEINN 몬드라곤 팀 아카데미", "note": "팀 확인: pcb1249, 2026-12-03 (학위 과정). '레인'은 다른 말(브레인·트레인)의 일부이기도 하니 글자 맞추기에 주의"},
     {"term": "MTA LEINN 서울", "aliases": ["몬드라곤 서울랩", "몬드라곤 레인 서울", "서울랩", "MTA 서울", "MTA Seoul", "LEINN Seoul"], "stt": [],
-     "definition": "MTA의 서울 랩. LEINN 과정을 서울에서 운영하는 곳.", "confirmed": true, "note": "팀 확인: pcb1249, 2026-12-03 (서울 거점)"},
+     "definition": "MTA의 서울 랩. LEINN 과정을 서울에서 운영하는 곳.", "confirmed": true, "search": "MTA LEINN 몬드라곤 팀 아카데미", "note": "팀 확인: pcb1249, 2026-12-03 (서울 거점)"},
     {"term": "태재대", "aliases": ["태재대학교"], "stt": ["테제대", "태제대"],
      "definition": "태재대학교. 졸업생이 진학한 국내 대학 가운데 하나.", "confirmed": false, "note": "초안"},
     {"term": "일학습병행", "aliases": ["일학습 병행"], "stt": [],

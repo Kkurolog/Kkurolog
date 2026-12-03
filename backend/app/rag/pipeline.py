@@ -26,6 +26,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
+from app import glossary
 from app.rag.cards import (
     MAX_MIXED_SUMMARY_PARAGRAPHS,
     apply_interview_tense,
@@ -286,7 +287,8 @@ class RagPipeline:
         """
         s = self.settings
         # "자기개발" → "자기계발": 맞춤법 실수 때문에 IT 개발 글이 걸리지 않게 (app/rag/conditions.py)
-        vector = self.embedder.embed([normalize_for_search(question)])[0]
+        # 사전으로 넓히기: "서울랩"·"레인"처럼 인터뷰 글과 다른 이름으로 물어도 MTA 글이 걸리게 (검색에만, app/glossary.py)
+        vector = self.embedder.embed([glossary.expand_for_search(normalize_for_search(question))])[0]
         # exclude_sources: 이미 보여 준 글 ("다른 선배 얘기도 들려줘"). 그 글을 빼도 남는 게 있게 더 넉넉히 찾는다
         exclude = exclude_sources or set()
         # 학생이 뺀 길·분야 ("대학 못 간", "취업 안 하고"). 의도 분석이 없으면 규칙으로만 찾는다

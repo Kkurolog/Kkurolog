@@ -61,3 +61,61 @@ def test_shipped_terms_file():
     assert len(names) == len(set(names))  # 같은 말이 두 용어에 걸리지 않는다
     assert all(t.definition for t in terms if t.confirmed)  # 확인했다고 표시한 용어에는 설명이 있다
     assert {t.term for t in glossary.load_terms() if t.usable} >= {"거캠", "엑시트"}
+
+
+# ---- 검색 넓히기 (expand_for_search) ----
+MTA_SEARCH = "MTA LEINN 몬드라곤 팀 아카데미"
+
+
+def test_expand_for_search_real_dictionary_mta_names():
+    """실제 사전: MTA 를 어떤 이름으로 물어도 같은 말이 한 번만 붙는다."""
+    for q in ["MTA 간 선배 있어요?", "mta 어때요", "몬드라곤 간 선배", "몬드라곤 팀 아카데미 다닌 선배", "Mondragon Team Academy",
+              "몬드라곤 서울랩 다닌 선배", "서울랩에서 뭐 해요?", "레인 과정 해 본 선배", "레인을 고른 이유", "LEINN 다닌 선배",
+              "MTA Seoul 다닌 선배", "MTA 서울 어때요", "LEINN Seoul", "몬드라곤 레인 서울"]:
+        assert glossary.expand_for_search(q) == f"{q} ({MTA_SEARCH})", q
+
+
+def test_expand_for_search_skips_parts_of_other_words():
+    """'레인'이 다른 말의 일부(브레인·트레인·드레인)이거나 MTA 가 영어 낱말의 일부면 넓히지 않는다."""
+    for q in ["브레인스토밍 잘하는 법", "트레인 타고 여행한 선배", "드레인 공사", "SMTA 자격증", "MTAX 프로그램", "대학 고민"]:
+        assert glossary.expand_for_search(q) == q, q
+
+
+def test_expand_for_search_needs_confirmed_and_search():
+    terms = parse_terms({"terms": [
+        {"term": "갑", "aliases": ["갑갑"], "confirmed": True, "search": "갑 넓힘"},
+        {"term": "을", "confirmed": False, "search": "을 넓힘"},  # 확인 안 됨 → 안 넓힘
+        {"term": "병", "confirmed": True},  # search 없음 → 안 넓힘
+        {"term": "정", "confirmed": True, "search": "갑 넓힘"},  # 같은 말은 한 번만
+    ]})
+    assert glossary.expand_for_search("갑 을 병 정", terms) == "갑 을 병 정 (갑 넓힘)"
+    assert glossary.expand_for_search("을 병", terms) == "을 병"
+    assert glossary.expand_for_search("x", []) == "x"
+
+
+def test_pipeline_expands_only_search_text():
+    """검색 임베딩에는 넓힌 글이, 답변 모델에는 학생 질문 그대로가 간다."""
+    from app.rag.config import RagSettings
+    from app.rag.models import GeneratorOutput
+    from app.rag.pipeline import RagPipeline
+    from app.rag.store import InMemoryVectorStore
+
+    class RecordingEmbedder:
+        def __init__(self):
+            self.texts = []
+
+        def embed(self, texts):
+            self.texts += texts
+            return [[1.0] for _ in texts]
+
+    class Gen:
+        questions = []
+
+        def generate(self, question, docs, intent=None):
+            self.questions.append(question)
+            return GeneratorOutput(answer_type="no_evidence")
+
+    emb, gen = RecordingEmbedder(), Gen()
+    RagPipeline(emb, InMemoryVectorStore([]), gen, RagSettings()).answer("서울랩 다닌 선배 있어요?")
+    assert emb.texts == [f"서울랩 다닌 선배 있어요? ({MTA_SEARCH})"]
+    assert all(MTA_SEARCH not in q for q in gen.questions)
