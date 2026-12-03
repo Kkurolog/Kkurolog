@@ -85,7 +85,7 @@ class SupabaseImportStore:
 
     # ---------------------------------------------------------------- people (실명 칸은 읽지 않는다)
     def list_people(self) -> list[dict]:
-        columns = "id,nickname,path_summary,career_paths,career_fields,organizations"
+        columns = "id,nickname,path_summary,career_paths,career_fields,organizations,path_detail,field_detail,as_of_date"
         try:
             return self._request("GET", "people", params={"select": f"{columns},path_label", "order": "nickname"}) or []
         except StoreError as err:

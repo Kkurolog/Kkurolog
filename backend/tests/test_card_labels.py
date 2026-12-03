@@ -71,23 +71,62 @@ def test_publish_is_blocked_until_both_are_valid():
     assert any("택한 길에 이름" in m for m in publish_problems(draft, set()))
 
 
-def test_existing_person_keeps_or_overwrites_path_label():
-    """'있는 인물에 연결': 비워 두면 기존 택한 길 그대로, 적으면 그 값으로 바꾼다. 근황은 이 글의 값이라 꼭 필요하다."""
-    existing = {"p-momo": {"id": "p-momo", "nickname": "모모", "path_label": "쉬어 가며 진로를 정한 길", "organizations": ["달빛여행사"]}}
+EXISTING = {"p-momo": {"id": "p-momo", "nickname": "모모", "path_label": "쉬어 가며 진로를 정한 길", "path_summary": "거캠 엑시트 → 1년 여행",
+                       "organizations": ["달빛여행사"], "career_paths": ["gap_year"], "career_fields": ["design_art"],
+                       "path_detail": [], "field_detail": ["일러스트"], "as_of_date": "2022-05-01"}}
+
+
+def _linked_draft(**momo_changes):
     draft = _ready_draft()
     momo = next(p for p in draft.people if p.ref == "S3")
-    momo.link, momo.person_id, momo.path_label = "existing", "p-momo", ""
-    assert publish_problems(draft, set(existing), existing) == []
-    _, people, _ = build_rows("up-x", draft, existing)
-    assert next(p for p in people if p["id"] == "p-momo") == {"id": "p-momo", "is_new": False, "path_label": "", "status_at_interview": "여행 · 진로 탐색"}
+    momo.link, momo.person_id = "existing", "p-momo"
+    for key, value in momo_changes.items():
+        setattr(momo, key, value)
+    return draft, momo
 
-    momo.path_label = "여행하며 방향을 찾는 길"  # 고치면 덮어쓴다
-    assert publish_problems(draft, set(existing), existing) == []
-    _, people, _ = build_rows("up-x", draft, existing)
+
+def test_linking_without_update_leaves_the_person_alone():
+    """'있는 인물에 연결' + 갱신 끔: 인물 정보는 그대로. 초안에 택한 길이 적혀 있어도 보내지 않는다. 근황은 이 글의 값."""
+    draft, _ = _linked_draft(path_label="여행하며 방향을 찾는 길")
+    assert publish_problems(draft, set(EXISTING), EXISTING) == []
+    _, people, chunks = build_rows("up-x", draft, EXISTING)
+    assert next(p for p in people if p["id"] == "p-momo") == {
+        "id": "p-momo", "is_new": False, "update": False, "path_label": "", "status_at_interview": "여행 · 진로 탐색"}
+    momo_chunk = next(c for c in chunks if c["person_id"] == "p-momo")
+    assert momo_chunk["career_paths"] == ["gap_year"] and "거캠 엑시트 → 1년 여행" in momo_chunk["embed_text"]  # DB 값 그대로
+
+    # 택한 길이 아직 없는 인물이면 그것만 채운다 (비어 있으면 공개할 수 없다)
+    no_label = {"p-momo": {**EXISTING["p-momo"], "path_label": None}}
+    _, people, _ = build_rows("up-x", draft, no_label)
     assert next(p for p in people if p["id"] == "p-momo")["path_label"] == "여행하며 방향을 찾는 길"
-
-    momo.path_label = ""
-    no_label = {"p-momo": {**existing["p-momo"], "path_label": None}}  # 기존 값이 없으면 적어야 한다
+    draft, momo = _linked_draft(path_label="")
     assert any("택한 길을 적어" in m for m in publish_problems(draft, set(no_label), no_label))
     momo.status_at_interview = "달빛여행사 인턴"  # 기존 인물의 기관 이름도 막는다
-    assert any("근황에 이름" in m for m in publish_problems(draft, set(existing), existing))
+    assert any("근황에 이름" in m for m in publish_problems(draft, set(EXISTING), EXISTING))
+
+
+def test_linking_with_update_refreshes_the_person():
+    """갱신 켬: 택한 길·경로 한 줄은 이 초안의 값으로, 태그·상세·기관은 기존 값에 합친다. 별명·실명은 보내지 않는다."""
+    draft, momo = _linked_draft(update_person=True, path_label="여행 뒤 디자인을 고른 길", path_summary="거캠 엑시트 → 1년 여행 → 디자인 학교",
+                                career_paths=["gap_year", "domestic_university"], career_fields=["design_art"], field_detail=["시각 디자인"],
+                                organizations=["별빛디자인학교"], real_name="실명")
+    assert publish_problems(draft, set(EXISTING), EXISTING) == []
+    source, people, chunks = build_rows("up-x", draft, EXISTING)
+    row = next(p for p in people if p["id"] == "p-momo")
+    assert row == {"id": "p-momo", "is_new": False, "update": True, "path_label": "여행 뒤 디자인을 고른 길",
+                   "path_summary": "거캠 엑시트 → 1년 여행 → 디자인 학교", "career_paths": ["gap_year", "domestic_university"], "path_detail": [],
+                   "career_fields": ["design_art"], "field_detail": ["시각 디자인"], "organizations": ["별빛디자인학교"],
+                   "as_of_date": source["published_at"], "status_at_interview": "여행 · 진로 탐색"}
+    assert "nickname" not in row and "real_name" not in row
+    # 새 조각은 합친 태그·새 경로 한 줄·합친 기관으로 만든다
+    momo_chunk = next(c for c in chunks if c["person_id"] == "p-momo")
+    assert momo_chunk["career_paths"] == ["gap_year", "domestic_university"] and momo_chunk["career_fields"] == ["design_art"]
+    assert "거캠 엑시트 → 1년 여행 → 디자인 학교" in momo_chunk["embed_text"] and "달빛여행사, 별빛디자인학교" in momo_chunk["embed_text"]
+
+
+def test_update_needs_valid_values():
+    draft, _ = _linked_draft(update_person=True, path_label="", path_summary="")
+    problems = publish_problems(draft, set(EXISTING), EXISTING)
+    assert any("택한 길을 적어" in m for m in problems) and any("진로 경로 한 줄" in m for m in problems)
+    draft, _ = _linked_draft(update_person=True, path_summary="거캠 엑시트 → 여행", path_label="달빛여행사에 들어간 길")
+    assert any("택한 길에 이름" in m for m in publish_problems(draft, set(EXISTING), EXISTING))  # 기존 인물의 기관 이름

@@ -324,7 +324,9 @@ export type DraftPerson = {
   nickname: string;
   real_name: string;
   path_summary: string;
-  path_label: string; // 택한 길 (선배 카드 제목, 8~16자 명사구). '있는 인물에 연결'이면 비워 두면 기존 값 그대로
+  path_label: string; // 택한 길 (선배 카드 제목, 8~16자 명사구)
+  // '있는 인물에 연결'일 때: 이 인터뷰 내용으로 인물 정보를 갱신한다 (택한 길·경로 한 줄은 바꾸고, 태그·상세·기관은 합친다. 별명·실명은 그대로)
+  update_person?: boolean;
   status_at_interview: string; // 인터뷰 당시 근황 (선배 카드, 15자 이내). 이 글에서 이 사람의 값
   career_paths: string[];
   path_detail: string[];
@@ -428,6 +430,9 @@ export type PersonOption = {
   career_paths: string[];
   career_fields: string[];
   path_label?: string | null; // 이미 정해진 택한 길
+  as_of_date?: string | null; // 인물 정보 기준일 (YYYY-MM-DD). 새 글이 이보다 최신이면 갱신을 권한다
+  path_detail?: string[];
+  field_detail?: string[];
   organizations?: string[]; // 근황·택한 길에 넣으면 안 되는 이름 검사용 (화면에 보여 주지 않는다)
 };
 

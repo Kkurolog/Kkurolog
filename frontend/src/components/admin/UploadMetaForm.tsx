@@ -175,7 +175,7 @@ export default function UploadMetaForm({
               className={inputCls}
               value={meta.mask_note ?? ""}
               maxLength={MAX_META_NOTE}
-              placeholder="예: 학교 이름, 몬드라곤 평가 부분"
+              placeholder="예: 학교 이름, 다니던 곳을 평가한 부분"
               onChange={(e) => onChange({ mask_note: e.target.value })}
             />
           </Field>

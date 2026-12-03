@@ -360,7 +360,9 @@ def people() -> list[PersonOption]:
     try:
         return [PersonOption(id=r["id"], nickname=r.get("nickname") or "", path_summary=r.get("path_summary"),
                              career_paths=r.get("career_paths") or [], career_fields=r.get("career_fields") or [],
-                             path_label=r.get("path_label"), organizations=r.get("organizations") or [])
+                             path_label=r.get("path_label"), organizations=r.get("organizations") or [],
+                             as_of_date=str(r["as_of_date"])[:10] if r.get("as_of_date") else None,
+                             path_detail=r.get("path_detail") or [], field_detail=r.get("field_detail") or [])
                 for r in store.list_people()]
     except StoreError as err:
         raise _store_error(err) from None

@@ -410,7 +410,7 @@ def test_publish_success(env, headers):
 
     published = env["store"].published[0]
     assert published["source"]["site"] == "관리자 업로드"
-    assert {"id": "p-momo", "is_new": False, "path_label": "쉬어 가며 진로를 정한 길", "status_at_interview": "여행 · 진로 탐색"} in published["people"]
+    assert {"id": "p-momo", "is_new": False, "update": False, "path_label": "쉬어 가며 진로를 정한 길", "status_at_interview": "여행 · 진로 탐색"} in published["people"]
     chunk = published["chunks"][0]
     assert chunk["embedding"] == "[0.1,0.2,0.3]" and chunk["embedding_model"] == "fake-embedding"
     assert len(env["embedder"].texts) == 3
@@ -450,7 +450,8 @@ def test_people_list_has_no_real_name(env, headers):
     res = client.get("/admin/imports/people", headers=headers)
     assert res.status_code == 200
     assert res.json() == [{"id": "p-momo", "nickname": "모모", "path_summary": "DB 요약",
-                           "career_paths": ["gap_year"], "career_fields": [], "path_label": None, "organizations": []}]
+                           "career_paths": ["gap_year"], "career_fields": [], "path_label": None, "organizations": [],
+                           "as_of_date": None, "path_detail": [], "field_detail": []}]
 
 
 def test_delete(env, headers):
