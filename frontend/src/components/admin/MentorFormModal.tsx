@@ -9,6 +9,7 @@
 //   멘토 ID·별명·엑시트 연도·진로 경로·경로 요약을 그 인물 정보로 미리 채운다 (고칠 수 있다. 사람이 고친 칸은 덮어쓰지 않는다).
 //   주요 경험 태그·답변 가능 주제도 그 인물의 태그와 조각 주제에서 가져와 채운다 (AI 없음).
 //   메일 주소·참여 동의는 인터뷰 정보에 없으므로 늘 직접 넣는다. 다른 멘토에 이미 연결된 인물은 고를 수 없다.
+//   값을 못 읽으면 칸 아래에 알리고 '다시 불러오기'를 준다. 칸의 값이 인터뷰 값과 다르면 '태그·주제를 인터뷰 값으로 채우기' 단추가 보인다 (수정 창에서도).
 // - 근황은 멘토에 따로 저장하지 않는다. 연결한 인물의 가장 최근 인터뷰 근황이 학생 화면 소개 줄에 보인다 → 칸 아래에 미리 보여 준다.
 // - 경험 요약 아래 'AI로 초안 만들기': 연결한 인물의 인터뷰를 읽고 요약·주제를 제안한다 (유료, 누를 때마다 1번).
 //   제안은 상자에 보여 주기만 하고, '넣기'를 눌러야 칸에 들어간다.
@@ -166,6 +167,8 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
   // 연결한 인물에서 가져온 값: 태그·주제 후보 + 학생 화면에 보일 근황 (AI 없음)
   const [hints, setHints] = useState<{ personId: string; data: MentorHints } | null>(null);
   const hintFill = useRef<{ tags: string; topics: string } | null>(null); // 지금 자동으로 채워 둔 태그·주제
+  const [hintFailed, setHintFailed] = useState<string | null>(null); // 값을 못 읽은 인물 ID
+  const [hintTry, setHintTry] = useState(0); // '다시 불러오기'를 누른 횟수
   useEffect(() => {
     const personId = form.personId;
     if (!personId) return;
@@ -174,6 +177,7 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
       .then((data) => {
         if (!alive) return;
         setHints({ personId, data });
+        setHintFailed(null);
         if (mode !== "new") return; // 수정할 때는 근황만 보여 주고 칸은 건드리지 않는다
         const next = { tags: data.tags.join(", "), topics: data.topics.join(", ") };
         const prev = hintFill.current;
@@ -184,12 +188,23 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
           topics: !f.topics.trim() || f.topics === prev?.topics ? next.topics : f.topics,
         }));
       })
-      .catch(() => {}); // 못 읽으면 채우지 않을 뿐이다
+      .catch(() => {
+        if (alive) setHintFailed(personId); // 못 읽으면 채우지 않고, 칸 아래에 알려 준다
+      });
     return () => {
       alive = false;
     };
-  }, [form.personId, mode]);
+  }, [form.personId, mode, hintTry]);
   const personHints = hints && hints.personId === form.personId ? hints.data : null;
+  // 인터뷰에서 가져온 태그·주제 (칸의 값과 다르면 '다시 채우기' 단추를 보여 준다. 누르면 덮어쓴다)
+  const hintTags = personHints?.tags.join(", ") ?? "";
+  const hintTopics = personHints?.topics.join(", ") ?? "";
+  const canRefill = Boolean(personHints) && (hintTags !== form.tags || hintTopics !== form.topics) && Boolean(hintTags || hintTopics);
+  function refillFromHints() {
+    hintFill.current = { tags: hintTags, topics: hintTopics };
+    setForm((f) => ({ ...f, tags: hintTags || f.tags, topics: hintTopics || f.topics }));
+    setMessage(null);
+  }
 
   // AI 초안 (유료). 인물을 바꾸면 예전 인물의 초안은 보여 주지 않는다
   const [draft, setDraft] = useState<{ personId: string; result: MentorDraftResult } | null>(null);
@@ -414,6 +429,14 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
                 className={input(false)}
               />
             )}
+            {form.personId && hintFailed === form.personId && !personHints && (
+              <p role="alert" className="rounded-xl bg-butter px-3 py-2 text-[12px] leading-5 text-ink">
+                이 인물의 태그·주제·근황을 불러오지 못했어요.{" "}
+                <button type="button" onClick={() => setHintTry((n) => n + 1)} className="font-bold text-brand underline">
+                  다시 불러오기
+                </button>
+              </p>
+            )}
             {form.personId && personHints && (
               <p className="rounded-xl bg-sky px-3 py-2 text-[12px] leading-5 text-ink">
                 {personHints.status_short ? (
@@ -596,6 +619,15 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
               </div>
             )}
           </div>
+
+          {canRefill && (
+            <div className="-mb-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+              <button type="button" onClick={refillFromHints} className="h-8 rounded-full border border-brand bg-surface px-3 text-[12px] font-bold text-brand hover:bg-brand hover:text-white">
+                태그·주제를 인터뷰 값으로 채우기
+              </button>
+              <span>연결한 인물의 태그와 조각 주제로 아래 두 칸을 바꿔요 (AI 없음, 무료).</span>
+            </div>
+          )}
 
           <Field id={`${uid}-tags`} label="주요 경험 태그" hint="쉼표(,)로 나눠 적어요.">
             <input id={`${uid}-tags`} value={form.tags} onChange={(e) => set("tags", e.target.value)} placeholder="예: 해외 대학, 갭이어" className={input(false)} />
