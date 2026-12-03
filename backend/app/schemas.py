@@ -308,6 +308,10 @@ class Mentor(BaseModel):
         ...,
         description="진로 경로 (대학 진학 / 해외 대학 / 취업 / 창업 / 디자인·예술 / 개발 / 기타 경로)",
     )
+    career_short: str = Field(
+        default="",
+        description="짧은 경력 (단어형, 예: 시각디자인 전공 · 스타트업 PM). 학생 화면의 멘토 소개 한 줄. 비면 화면이 path_summary 를 대신 보여준다",
+    )
     path_summary: str = Field(..., description="진로 경로 한 줄 요약")
     summary: str = Field(..., description="경험 요약 1~2줄")
     tags: list[str] = Field(default_factory=list, description="주요 경험 태그")

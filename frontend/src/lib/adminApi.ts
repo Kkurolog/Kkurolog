@@ -63,6 +63,7 @@ export type AdminMentor = {
   name: string;
   exit_year: number | null;
   career_paths: string[];
+  career_short: string; // 짧은 경력 (멘토 찾아보기 편지지). 비면 화면은 path_summary 를 보여준다
   path_summary: string;
   summary: string;
   tags: string[];

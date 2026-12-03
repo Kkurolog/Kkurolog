@@ -36,13 +36,14 @@ DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "mentors_demo.json
 
 
 # Supabase mentors 테이블의 칸 → 이 파일이 쓰는 이름 (JSON 과 같음)
-_DB_FIELDS = ("id", "name", "exit_year", "career_paths", "path_summary", "summary", "tags", "topics",
+_DB_FIELDS = ("id", "name", "exit_year", "career_paths", "career_short", "path_summary", "summary", "tags", "topics",
               "consent", "available", "email", "person_id")
 
 
 def _from_db(row: dict) -> dict | None:
     """DB 한 줄을 JSON 과 같은 모양으로. 화면에 꼭 필요한 값(엑시트 연도)이 비어 있으면 건너뛴다."""
     mentor = {field: row.get(field) for field in _DB_FIELDS}
+    mentor["career_short"] = mentor["career_short"] or ""  # 0007 마이그레이션 전이거나 비어 있으면 빈 글자
     if mentor["exit_year"] is None:
         logger.warning("mentors 테이블의 %s 에 exit_year 가 없어 목록에서 뺌", mentor["id"])
         return None

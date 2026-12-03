@@ -1,6 +1,6 @@
 """멘토 프로필을 Supabase mentors 테이블에 넣는다 (메일 자동화 B-4).
 
-원본: backend/app/data/mentors_demo.json (이름, 엑시트 연도, 진로, 요약, 태그, 주제, 참여 동의)
+원본: backend/app/data/mentors_demo.json (이름, 엑시트 연도, 진로, 짧은 경력, 요약, 태그, 주제, 참여 동의)
 
 - 처음 넣는 멘토: 프로필만 넣고 **메일 주소는 비우고, 연락 가능(available)은 false**로 넣는다.
   실제 메일 주소와 연락 가능은 Supabase 대시보드 Table Editor 에서 직접 채운다. (메일 주소가 파일·git 에 남지 않게)
@@ -32,13 +32,13 @@ from run_sql import connect
 
 MENTORS_JSON = Path(__file__).resolve().parent.parent / "backend" / "app" / "data" / "mentors_demo.json"
 
-PROFILE_FIELDS = ("name", "exit_year", "career_paths", "path_summary", "summary", "tags", "topics", "consent")
+PROFILE_FIELDS = ("name", "exit_year", "career_paths", "career_short", "path_summary", "summary", "tags", "topics", "consent")
 
 INSERT_COLUMNS = """
-insert into public.mentors (id, name, exit_year, career_paths, path_summary, summary, tags, topics, consent,
-                            available, email)
-values (%(id)s, %(name)s, %(exit_year)s, %(career_paths)s, %(path_summary)s, %(summary)s, %(tags)s, %(topics)s,
-        %(consent)s, false, null)
+insert into public.mentors (id, name, exit_year, career_paths, career_short, path_summary, summary, tags, topics,
+                            consent, available, email)
+values (%(id)s, %(name)s, %(exit_year)s, %(career_paths)s, %(career_short)s, %(path_summary)s, %(summary)s, %(tags)s,
+        %(topics)s, %(consent)s, false, null)
 """
 
 # 기본: 없는 멘토만 넣고, 있는 멘토는 그대로 (돌려받는 줄이 없으면 이미 있던 멘토)
@@ -51,6 +51,7 @@ UPSERT_SQL = INSERT_COLUMNS + """on conflict (id) do update set
   name = excluded.name,
   exit_year = excluded.exit_year,
   career_paths = excluded.career_paths,
+  career_short = excluded.career_short,
   path_summary = excluded.path_summary,
   summary = excluded.summary,
   tags = excluded.tags,
@@ -71,7 +72,7 @@ def load_profiles() -> list[dict]:
             value = m.get(field)
             if field in ("career_paths", "tags", "topics"):
                 value = list(value or [])
-            elif field in ("path_summary", "summary"):
+            elif field in ("career_short", "path_summary", "summary"):
                 value = value or ""
             elif field == "consent":
                 value = bool(value)

@@ -26,6 +26,7 @@ type Form = {
   exitYear: string;
   email: string;
   careerPaths: string[];
+  careerShort: string;
   pathSummary: string;
   summary: string;
   tags: string; // 쉼표로 구분
@@ -41,6 +42,7 @@ function toForm(m?: AdminMentor): Form {
     exitYear: m?.exit_year != null ? String(m.exit_year) : "",
     email: m?.email ?? "",
     careerPaths: m?.career_paths ?? [],
+    careerShort: m?.career_short ?? "",
     pathSummary: m?.path_summary ?? "",
     summary: m?.summary ?? "",
     tags: (m?.tags ?? []).join(", "),
@@ -124,6 +126,7 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
     if (exitYear !== mentor.exit_year) out.exit_year = exitYear;
     if (email !== (mentor.email ?? "")) out.email = email || null; // 비우면 메일 주소를 지운다
     if (!sameList(form.careerPaths, mentor.career_paths)) out.career_paths = form.careerPaths;
+    if (form.careerShort.trim() !== (mentor.career_short ?? "")) out.career_short = form.careerShort.trim();
     if (form.pathSummary.trim() !== mentor.path_summary) out.path_summary = form.pathSummary.trim();
     if (form.summary.trim() !== mentor.summary) out.summary = form.summary.trim();
     const tags = splitList(form.tags);
@@ -171,6 +174,7 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
             exit_year: year ? Number(year) : null,
             email: email || null,
             career_paths: form.careerPaths,
+            career_short: form.careerShort.trim(),
             path_summary: form.pathSummary.trim(),
             summary: form.summary.trim(),
             tags: splitList(form.tags),
@@ -296,7 +300,22 @@ export default function MentorFormModal({ mode, initial = null, onClose, onSaved
             </div>
           </fieldset>
 
-          <Field id={`${uid}-path`} label="경로 한 줄 요약">
+          <Field
+            id={`${uid}-short`}
+            label="짧은 경력 (학생에게 보이는 한 줄)"
+            hint="단어형으로 짧게, 학교·회사 이름 없이. 예: 시각디자인 전공 · 스타트업 PM. 멘토 찾아보기·추천 카드·연락하기 창에 보여요. 비우면 아래 긴 설명이 대신 보여요."
+          >
+            <input
+              id={`${uid}-short`}
+              value={form.careerShort}
+              onChange={(e) => set("careerShort", e.target.value)}
+              placeholder="예: 시각디자인 전공 · 스타트업 PM"
+              maxLength={40}
+              className={input(false)}
+            />
+          </Field>
+
+          <Field id={`${uid}-path`} label="경로 요약 (추천·검색용 긴 설명)" hint="멘토 추천 점수와 검색에 쓰여요. 짧은 경력이 있으면 학생 화면에는 보이지 않아요. 예: 거캠 엑시트 → 디자인 학교 → 스타트업">
             <input
               id={`${uid}-path`}
               value={form.pathSummary}

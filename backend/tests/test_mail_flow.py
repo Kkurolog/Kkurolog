@@ -151,6 +151,8 @@ def test_mentors_come_from_store_without_email(env):
     ids = [m["id"] for m in res.json()]
     assert ids == ["mt-01", "mt-02"]  # mt-03 은 exit_year 없어서 빠짐, mt-10 은 동의 안 함
     assert "@" not in res.text and "consent" not in res.text
+    # DB 에 career_short 칸이 없거나(0007 마이그레이션 전) 비어 있어도 빈 글자로 나간다
+    assert [m["career_short"] for m in res.json()] == ["", ""]
 
 
 def test_mentors_store_down_is_502(env):

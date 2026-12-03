@@ -99,6 +99,7 @@ class AdminMentor(BaseModel):
     name: str
     exit_year: int | None
     career_paths: list[str]
+    career_short: str = ""          # 짧은 경력 (멘토 찾아보기 편지지). 0007 마이그레이션 전이면 빈 글자
     path_summary: str
     summary: str
     tags: list[str]
@@ -115,6 +116,7 @@ class MentorCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=50)
     exit_year: int | None = Field(default=None, ge=1990, le=2100)
     career_paths: list[str] = Field(default_factory=list, max_length=20)
+    career_short: str = Field(default="", max_length=40)
     path_summary: str = Field(default="", max_length=300)
     summary: str = Field(default="", max_length=1000)
     tags: list[str] = Field(default_factory=list, max_length=30)
@@ -137,6 +139,7 @@ class MentorUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=50)
     exit_year: int | None = Field(default=None, ge=1990, le=2100)
     career_paths: list[str] | None = Field(default=None, max_length=20)
+    career_short: str | None = Field(default=None, max_length=40)
     path_summary: str | None = Field(default=None, max_length=300)
     summary: str | None = Field(default=None, max_length=1000)
     tags: list[str] | None = Field(default=None, max_length=30)

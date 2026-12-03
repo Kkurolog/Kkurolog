@@ -33,3 +33,9 @@ def test_mentors_have_stable_avatar():
     again = {m["id"]: m["avatar_id"] for m in client.get("/mentors").json()}
     assert first == again  # 같은 멘토는 매번 같은 그림
     assert set(first.values()) <= {f"avatar-{n}" for n in range(1, 8)}
+
+
+def test_mentors_have_career_short():
+    mentors = {m["id"]: m for m in client.get("/mentors").json()}
+    assert mentors["mt-01"]["career_short"] == "교육 스타트업 창업"
+    assert mentors["mt-06"]["career_short"] == ""  # 아직 안 채운 멘토는 빈 글자 (화면은 path_summary 를 보여준다)
