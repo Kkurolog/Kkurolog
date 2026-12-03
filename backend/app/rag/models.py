@@ -89,6 +89,9 @@ class Chunk(BaseModel):
     url: str | None = Field(None, description="원문 주소 (sources.url)")
     published_at: str | None = Field(None, description="글 게시일 (sources.published_at, 예: 2023-05-10)")
     nickname: str = Field("", description="별명 (people.nickname). L3 가 아니면 학생에게 보여주지 않는다")
+    # 선배 카드에 그대로 보이는 말. 데이터에 정해 둔 값 (supabase/migrations/0011). 없으면 답변 모델이 쓴 값을 쓴다
+    path_label: str | None = Field(None, description="택한 길 (people.path_label, 예: 검정고시로 대학에 간 길)")
+    status_at_interview: str | None = Field(None, description="인터뷰 당시 근황 (interview_status, 이 글에서 이 사람)")
     embedding: list[float] | None = Field(None, description="임베딩 벡터. 로컬 검색(InMemoryVectorStore)에서만 쓴다")
 
     @property

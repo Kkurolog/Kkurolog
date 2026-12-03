@@ -28,7 +28,17 @@ import {
   type PersonRole,
   type PrepReport,
 } from "@/lib/adminApi";
-import { alumniRefs, importProblems, joinList, MAX_TOPICS, personName, splitList } from "@/lib/importChecks";
+import {
+  alumniRefs,
+  importProblems,
+  joinList,
+  MAX_TOPICS,
+  PATH_LABEL_MAX_CHARS,
+  personCardProblems,
+  personName,
+  splitList,
+  STATUS_MAX_CHARS,
+} from "@/lib/importChecks";
 import { FIELD_TAGS, PATH_TAGS, TOPIC_TAGS } from "@/lib/tags";
 
 const POLL_MS = 4000;
@@ -85,7 +95,7 @@ export default function ImportReview({ id }: { id: string }) {
   }, [dirty]);
 
   const existingIds = useMemo(() => new Set((people ?? []).map((p) => p.id)), [people]);
-  const problems = useMemo(() => (draft ? importProblems(draft, existingIds) : []), [draft, existingIds]);
+  const problems = useMemo(() => (draft ? importProblems(draft, existingIds, people ?? []) : []), [draft, existingIds, people]);
   const lines = useMemo(() => (detail?.raw_text ? detail.raw_text.split("\n") : []), [detail]);
   const piiLines = useMemo(() => new Set(draft?.pii.map((f) => f.line) ?? []), [draft]);
   const activeRange = draft?.chunks.find((c) => c.key === activeChunk)?.lines;
@@ -436,7 +446,7 @@ export default function ImportReview({ id }: { id: string }) {
             <Section title={`말한 사람 ${draft.people.length}명`} hint="졸업생의 말만 조각이 돼요. 인터뷰어·그 밖의 사람의 말은 공개되지 않아요.">
               <div className="flex flex-col gap-4">
                 {draft.people.map((p) => (
-                  <PersonCard key={p.ref} person={p} options={people ?? []} existingIds={existingIds} onChange={(patch) => updatePerson(p.ref, patch)} />
+                  <PersonCard key={p.ref} draft={draft} person={p} options={people ?? []} existingIds={existingIds} onChange={(patch) => updatePerson(p.ref, patch)} />
                 ))}
               </div>
             </Section>
@@ -643,13 +653,58 @@ function ConfirmToggle({ confirmed, onChange }: { confirmed: boolean; onChange: 
 }
 
 // ---------------------------------------------------------------- 사람 카드
+// 선배 카드에 그대로 보이는 두 말 (근황·택한 길). 규칙을 어기면 칸 아래에 바로 보여 준다 (lib/importChecks.ts)
+function CardTextFields({ draft, person: p, linked, edit }: { draft: ImportDraft; person: DraftPerson; linked?: PersonOption; edit: (patch: Partial<DraftPerson>) => void }) {
+  const problems = personCardProblems(draft, p, linked);
+  const existingLabel = p.link === "existing" ? (linked?.path_label ?? "").trim() : "";
+  const warn = (list: string[]) => (list.length ? "border-danger" : "");
+  return (
+    <div className="rounded-xl border border-line bg-canvas px-3 py-3">
+      <p className="text-[12px] font-bold text-ink">선배 카드에 보이는 말</p>
+      <p className="mt-0.5 text-[12px] text-muted">학생에게 선배 카드로 보이는 말이에요. 학교·회사 이름은 빼 주세요.</p>
+      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <Field
+          label={`택한 길 (8~${PATH_LABEL_MAX_CHARS}자, 예: 검정고시로 대학에 간 길)`}
+          hint={
+            problems.pathLabel[0] ??
+            (existingLabel
+              ? (p.path_label ?? "").trim()
+                ? `적은 값으로 바꿔요. 이 인물의 다른 글 카드도 함께 바뀌어요 (지금 값: ${existingLabel})`
+                : `비워 두면 지금 값을 그대로 써요: ${existingLabel}`
+              : `${(p.path_label ?? "").trim().length}자`)
+          }
+        >
+          <input
+            className={`${inputCls} ${warn(problems.pathLabel)}`}
+            value={p.path_label ?? ""}
+            maxLength={40}
+            placeholder={existingLabel || "예: 인턴 거쳐 마케터가 된 길"}
+            onChange={(e) => edit({ path_label: e.target.value })}
+          />
+        </Field>
+        <Field label={`인터뷰 당시 근황 (${STATUS_MAX_CHARS}자 이내, 예: 대학 졸업 준비)`} hint={problems.status[0] ?? `${(p.status_at_interview ?? "").trim().length}자 · 이 글을 쓴 때 기준`}>
+          <input
+            className={`${inputCls} ${warn(problems.status)}`}
+            value={p.status_at_interview ?? ""}
+            maxLength={40}
+            placeholder="예: 대학 재학 · 개발 인턴"
+            onChange={(e) => edit({ status_at_interview: e.target.value })}
+          />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
 function PersonCard({
+  draft,
   person: p,
   options,
   existingIds,
   onChange,
 }: {
   person: DraftPerson;
+  draft: ImportDraft;
   options: PersonOption[];
   existingIds: Set<string>;
   onChange: (patch: Partial<DraftPerson>) => void;
@@ -708,6 +763,8 @@ function PersonCard({
               하세요.
             </p>
           )}
+
+          <CardTextFields draft={draft} person={p} linked={linked} edit={edit} />
 
           {p.link === "existing" ? (
             <Field label="연결할 인물" hint={linked ? `${linked.path_summary ?? ""} · 별명·진로 태그는 DB 값을 그대로 써요` : undefined}>
