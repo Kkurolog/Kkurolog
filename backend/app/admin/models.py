@@ -99,7 +99,6 @@ class AdminMentor(BaseModel):
     name: str
     exit_year: int | None
     career_paths: list[str]
-    career_short: str = ""          # 짧은 경력 (멘토 찾아보기 편지지). 0007 마이그레이션 전이면 빈 글자
     path_summary: str
     summary: str
     tags: list[str]
@@ -107,6 +106,7 @@ class AdminMentor(BaseModel):
     consent: bool                   # 멘토 참여 동의 (false 면 어디에도 안 보임)
     available: bool                 # 지금 문의를 받는지
     email: str | None
+    person_id: str | None = None    # 연결된 인터뷰 인물 (people.id). 없으면 null
 
 
 class MentorCreate(BaseModel):
@@ -116,7 +116,6 @@ class MentorCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=50)
     exit_year: int | None = Field(default=None, ge=1990, le=2100)
     career_paths: list[str] = Field(default_factory=list, max_length=20)
-    career_short: str = Field(default="", max_length=40)
     path_summary: str = Field(default="", max_length=300)
     summary: str = Field(default="", max_length=1000)
     tags: list[str] = Field(default_factory=list, max_length=30)
@@ -124,6 +123,13 @@ class MentorCreate(BaseModel):
     consent: bool = False
     available: bool = False
     email: str | None = Field(default=None, max_length=254, pattern=EMAIL_PATTERN)
+    # 인터뷰 속 인물(people.id)과 같은 사람이면 연결한다 → 학생 화면의 멘토 소개 줄에 그 인물의 가장 최근 인터뷰 근황이 보인다
+    person_id: str | None = Field(default=None, max_length=64, pattern=r"^p-[a-z0-9][a-z0-9-]{0,60}$")
+
+    @field_validator("person_id", mode="before")
+    @classmethod
+    def _blank_person_is_none(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("email", mode="before")
     @classmethod
@@ -132,14 +138,13 @@ class MentorCreate(BaseModel):
 
 
 class MentorUpdate(BaseModel):
-    """보낸 칸만 바꾼다. id 는 바꿀 수 없다. email 에 빈 글자나 null 을 보내면 메일 주소를 지운다."""
+    """보낸 칸만 바꾼다. id 는 바꿀 수 없다. email·person_id 에 빈 글자나 null 을 보내면 그 값을 지운다."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str | None = Field(default=None, min_length=1, max_length=50)
     exit_year: int | None = Field(default=None, ge=1990, le=2100)
     career_paths: list[str] | None = Field(default=None, max_length=20)
-    career_short: str | None = Field(default=None, max_length=40)
     path_summary: str | None = Field(default=None, max_length=300)
     summary: str | None = Field(default=None, max_length=1000)
     tags: list[str] | None = Field(default=None, max_length=30)
@@ -147,6 +152,13 @@ class MentorUpdate(BaseModel):
     consent: bool | None = None
     available: bool | None = None
     email: str | None = Field(default=None, max_length=254, pattern=EMAIL_PATTERN)
+    # 인터뷰 속 인물(people.id)과 같은 사람이면 연결한다 → 학생 화면의 멘토 소개 줄에 그 인물의 가장 최근 인터뷰 근황이 보인다
+    person_id: str | None = Field(default=None, max_length=64, pattern=r"^p-[a-z0-9][a-z0-9-]{0,60}$")
+
+    @field_validator("person_id", mode="before")
+    @classmethod
+    def _blank_person_is_none(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("email", mode="before")
     @classmethod

@@ -151,8 +151,6 @@ def test_mentors_come_from_store_without_email(env):
     ids = [m["id"] for m in res.json()]
     assert ids == ["mt-01", "mt-02"]  # mt-03 은 exit_year 없어서 빠짐, mt-10 은 동의 안 함
     assert "@" not in res.text and "consent" not in res.text
-    # DB 에 career_short 칸이 없거나(0007 마이그레이션 전) 비어 있어도 빈 글자로 나간다
-    assert [m["career_short"] for m in res.json()] == ["", ""]
 
 
 def test_mentors_store_down_is_502(env):
@@ -492,3 +490,45 @@ def test_reminders_off_with_zero_days(env):
 
 def test_reminders_require_secret(env):
     assert reminders(secret="WRONG").status_code == 401
+
+
+# ---------------------------------------------------------------- 멘토 근황 (인터뷰 인물에 연결된 멘토)
+def test_linked_mentor_shows_latest_interview_status(env):
+    """인터뷰 인물과 연결된 멘토는 그 인물의 가장 최근 인터뷰 근황이 붙는다. 연결이 없으면 빈 글자 (화면은 경로 요약)."""
+    store = env["store"] if isinstance(env, dict) and "store" in env else env
+    store.mentors[0]["person_id"] = "p-gamja"
+    store.latest_interview_statuses = lambda ids: {"p-gamja": ("대학 졸업 준비", 2025)} if ids == ["p-gamja"] else {}
+    mentors = {m["id"]: m for m in client.get("/mentors").json()}
+    assert (mentors["mt-01"]["status_short"], mentors["mt-01"]["status_year"]) == ("대학 졸업 준비", 2025)
+    assert (mentors["mt-02"]["status_short"], mentors["mt-02"]["status_year"]) == ("", None)
+    assert "person_id" not in mentors["mt-01"]  # 내부 연결 값은 학생에게 내보내지 않는다
+
+
+def test_mentor_list_survives_when_status_cannot_be_read(env):
+    """근황 표를 읽지 못해도(0011 실행 전 등) 멘토 목록은 그대로 나온다."""
+    store = env["store"] if isinstance(env, dict) and "store" in env else env
+    store.mentors[0]["person_id"] = "p-gamja"
+
+    def broken(ids):
+        raise StoreError("no table", "PGRST205")
+
+    store.latest_interview_statuses = broken
+    res = client.get("/mentors")
+    assert res.status_code == 200 and res.json()[0]["status_short"] == ""
+
+
+def test_latest_status_picks_the_newest_interview():
+    import httpx
+
+    from app.mail.store import SupabaseMailStore
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["person_id"] == "in.(p-gamja,p-momo)"
+        return httpx.Response(200, json=[
+            {"person_id": "p-gamja", "status_at_interview": "자율전공 1학년", "sources": {"published_at": "2022-05-10"}},
+            {"person_id": "p-gamja", "status_at_interview": "대학 졸업 준비", "sources": {"published_at": "2025-01-08"}},
+            {"person_id": "p-momo", "status_at_interview": "여행 · 진로 탐색", "sources": {"published_at": None}},
+        ])
+
+    store = SupabaseMailStore("https://x.supabase.co", "key", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert store.latest_interview_statuses(["p-gamja", "p-momo"]) == {"p-gamja": ("대학 졸업 준비", 2025), "p-momo": ("여행 · 진로 탐색", None)}

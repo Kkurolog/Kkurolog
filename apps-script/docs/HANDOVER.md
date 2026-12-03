@@ -96,7 +96,7 @@
 **멘토 추가: POST /admin/mentors**
 ```json
 { "id": "mt-11", "name": "학생에게 보이는 이름", "exit_year": 2022,
-  "career_paths": [], "career_short": "짧은 경력", "path_summary": "한 줄 요약", "summary": "경험 소개",
+  "career_paths": [], "path_summary": "한 줄 요약", "summary": "경험 소개",
   "tags": [], "topics": [], "consent": true, "available": true, "email": "멘토 메일 주소" }
 ```
 - `id`는 영어 소문자·숫자·`-`로, 다른 멘토와 겹치지 않게 정합니다. **한 번 정하면 바꿀 수 없습니다.**

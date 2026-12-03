@@ -9,7 +9,7 @@
 // - 편지지의 태그 2개는 멘토마다 자유롭게 적은 '경험 태그'(tags)의 앞 2개다. 보여주고 싶은 단어를 앞에 적는다.
 //   (카테고리 필은 정해진 보기인 '진로 경로'(career_paths)로 거른다: mentors/page.tsx)
 import type { Mentor } from "@/lib/api";
-import { mentorCareerLine } from "@/lib/mentor";
+import { mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -20,9 +20,9 @@ type Props = {
 const MOVE = "transition-transform duration-[250ms] ease-out motion-reduce:transition-none";
 
 export default function MentorEnvelope({ mentor, onContact }: Props) {
+  // 소개 한 줄: 근황이 있으면 그것, 없으면 경로 요약 (세 화면이 같은 규칙: lib/mentor.ts)
+  const intro = mentorStatusLine(mentor);
   const tags = mentor.tags.slice(0, 2).map((tag) => `#${tag}`);
-  // 경력 줄: 짧은 경력이 있으면 그것, 아직 비어 있으면 경로 한 줄 요약 (세 화면이 같은 규칙: lib/mentor.ts)
-  const career = mentorCareerLine(mentor);
 
   // 마우스 커서가 봉투 밖으로 나가면, 클릭으로 생긴 선택(포커스)을 풀어 봉투를 닫는다.
   // (키보드 Tab·손가락 탭으로 연 봉투는 그대로 열어 둔다)
@@ -79,8 +79,8 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
 
           {/* 숨긴 정보. 투명하게만 두면 마우스에 반응해 움직임이 끊기므로 invisible(visibility: hidden)로 숨긴다 */}
           <div className="invisible mt-2.5 opacity-0 transition-opacity duration-200 ease-out group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 motion-reduce:transition-none">
-            <p title={career} className="truncate border-b border-line text-[13px] leading-[28px] font-bold text-navy">
-              {career}
+            <p title={intro} className="truncate border-b border-line text-[13px] leading-[28px] font-bold text-navy">
+              {intro}
             </p>
             <p className="border-b border-line text-xs leading-[28px] font-medium text-muted">{mentor.exit_year} 졸업</p>
             <button

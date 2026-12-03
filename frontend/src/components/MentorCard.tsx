@@ -6,7 +6,7 @@
 import type { Mentor } from "@/lib/api";
 import { avatarSrc } from "@/lib/avatar";
 import { MailIcon } from "./icons";
-import { mentorCareerLine } from "@/lib/mentor";
+import { mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -63,7 +63,7 @@ export default function MentorCard({ mentor, onContact, reason }: Props) {
             <MailIcon className="size-[18px]" />
           </button>
         </div>
-        <p className="text-[13px] leading-snug text-body sm:text-sm">{mentorCareerLine(mentor)}</p>
+        <p className="text-[13px] leading-snug text-body sm:text-sm">{mentorStatusLine(mentor)}</p>
         {keywords.length > 0 && (
           <ul className="flex flex-wrap justify-center gap-1.5 pt-1 sm:gap-2 sm:pt-1.5">
             {keywords.map((keyword) => (

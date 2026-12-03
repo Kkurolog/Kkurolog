@@ -89,6 +89,21 @@ class SupabaseMailStore:
         """멘토 전체 (이메일 포함 = 서버 내부 전용)."""
         return self._request("GET", "mentors", params={"select": "*", "order": "id"}) or []
 
+    def latest_interview_statuses(self, person_ids: list[str]) -> dict[str, tuple[str, int | None]]:
+        """인물마다 가장 최근 인터뷰의 근황 {person_id: (근황, 그 인터뷰의 해)}. 표: interview_status (0011_status_path_label.sql).
+        인터뷰가 여러 번이면 글 날짜(sources.published_at)가 가장 늦은 것을 고른다."""
+        if not person_ids:
+            return {}
+        rows = self._request("GET", "interview_status", params={
+            "select": "person_id,status_at_interview,sources(published_at)", "person_id": f"in.({','.join(person_ids)})"}) or []
+        latest: dict[str, tuple[str, str]] = {}
+        for row in rows:
+            date = ((row.get("sources") or {}).get("published_at") or "")[:10]
+            status = (row.get("status_at_interview") or "").strip()
+            if status and (row["person_id"] not in latest or date > latest[row["person_id"]][1]):
+                latest[row["person_id"]] = (status, date)
+        return {pid: (status, int(date[:4]) if date[:4].isdigit() else None) for pid, (status, date) in latest.items()}
+
     # ------------------------------------------------------------------ 설정
     def get_settings(self) -> dict[str, str]:
         rows = self._request("GET", "mail_settings", params={"select": "key,value"}) or []

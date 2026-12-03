@@ -87,14 +87,14 @@
 ## 5. 멘토
 `GET /admin/mentors` → 멘토 전체 (참여 동의 안 한 멘토 포함, **메일 주소 포함**)
 ```json
-[ { "id": "mt-01", "name": "새벽", "exit_year": 2020, "career_paths": ["창업"], "career_short": "교육 스타트업 창업", "path_summary": "…",
+[ { "id": "mt-01", "name": "새벽", "exit_year": 2020, "career_paths": ["창업"], "path_summary": "…",
     "summary": "…", "tags": ["창업"], "topics": ["창업"], "consent": true, "available": true,
     "email": "mentor@example.com" } ]
 ```
 
 `POST /admin/mentors` → 추가 (201)
 ```json
-{ "id": "mt-11", "name": "새 멘토", "exit_year": 2022, "career_paths": [], "career_short": "", "path_summary": "", "summary": "",
+{ "id": "mt-11", "name": "새 멘토", "exit_year": 2022, "career_paths": [], "path_summary": "", "summary": "",
   "tags": [], "topics": [], "consent": true, "available": true, "email": "mentor@example.com" }
 ```
 - `id`: 영어 소문자·숫자·`-`, 50자 이하. **정하면 바꿀 수 없습니다** (문의 기록이 이 값으로 멘토를 찾음). 같은 id가 있으면 409.

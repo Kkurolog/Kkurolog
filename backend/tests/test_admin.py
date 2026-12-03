@@ -335,3 +335,13 @@ def test_bearer_scheme_is_case_insensitive(env, headers):
     token = headers["Authorization"].split()[1]
     assert client.get("/admin/mentors", headers={"Authorization": f"bearer {token}"}).status_code == 200
 
+
+
+def test_mentor_can_be_linked_to_an_interview_person(env, headers):
+    """멘토를 인터뷰 인물(people.id)에 연결하고, 빈 값으로 연결을 지울 수 있다."""
+    res = client.patch("/admin/mentors/mt-01", json={"person_id": "p-gamja"}, headers=headers)
+    assert res.status_code == 200 and res.json()["person_id"] == "p-gamja"
+    assert client.patch("/admin/mentors/mt-01", json={"person_id": "실명 같은 글자"}, headers=headers).status_code == 422
+    res = client.patch("/admin/mentors/mt-01", json={"person_id": ""}, headers=headers)
+    assert res.status_code == 200 and res.json()["person_id"] is None
+    assert "person_id" not in client.get("/mentors").text  # 학생용 응답에는 없다

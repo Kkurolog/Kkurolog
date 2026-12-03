@@ -63,7 +63,6 @@ export type AdminMentor = {
   name: string;
   exit_year: number | null;
   career_paths: string[];
-  career_short: string; // 짧은 경력 (멘토 찾아보기 편지지). 비면 화면은 path_summary 를 보여준다
   path_summary: string;
   summary: string;
   tags: string[];
@@ -71,6 +70,7 @@ export type AdminMentor = {
   consent: boolean; // 참여 동의 (false 면 학생 화면 어디에도 안 보임)
   available: boolean; // 지금 문의를 받는지
   email: string | null;
+  person_id?: string | null; // 연결된 인터뷰 인물 (people.id). 연결하면 학생 화면에 그 인물의 최근 인터뷰 근황이 보인다
 };
 
 export type MentorCreate = Omit<AdminMentor, "email"> & { email: string | null };

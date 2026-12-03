@@ -74,6 +74,8 @@ def _store():
 def _store_error(err: StoreError) -> HTTPException:
     if err.code == "23514":  # check 규칙 위반 (mentors_available_needs_consent_and_email 등)
         return HTTPException(status_code=422, detail=AVAILABLE_RULE)
+    if err.code == "23503":  # 없는 인물(people.id)에 연결하려 함
+        return HTTPException(status_code=422, detail="연결할 인터뷰 인물을 찾을 수 없어요. 인물을 다시 골라 주세요.")
     if err.code == "23505":  # 같은 id 가 이미 있음
         return HTTPException(status_code=409, detail="같은 id의 멘토가 이미 있어요.")
     logger.error("관리자 API Supabase 오류: %s", err)
@@ -169,7 +171,7 @@ def create_mentor(body: MentorCreate) -> AdminMentor:
 
 
 # 비워도(null) 되는 칸. 나머지 칸에 null 을 보내면 "안 바꿈"으로 본다
-_NULLABLE_MENTOR_FIELDS = {"email", "exit_year"}
+_NULLABLE_MENTOR_FIELDS = {"email", "exit_year", "person_id"}
 
 
 @router.patch("/mentors/{mentor_id}", response_model=AdminMentor, dependencies=[Depends(require_admin)])
