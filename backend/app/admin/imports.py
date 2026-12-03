@@ -14,6 +14,7 @@
 | POST   /admin/imports/{id}/scan/confirm | (원문 확인) 확정: 처리한 대로 원문을 고치고 조각 나누기 시작          |
 | POST   /admin/imports/{id}/scan/rerun | (원문 확인) 다시 훑기 (고른 처리는 버려진다)                          |
 | POST   /admin/imports/{id}/publish   | 공개: 검사 → 임베딩 → sources·people·chunks 에 한 번에 넣기, 원문 지움     |
+| POST   /admin/imports/{id}/unpublish | 공개 취소: 공개한 조각·글을 지우고 '검토 필요'로 되돌림 (이미 나간 답변은 못 되돌림)     |
 | DELETE /admin/imports/{id}           | 파일 지우기 (공개한 데이터는 그대로)                                    |
 
 필요한 환경변수: SUPABASE_URL, SUPABASE_KEY (저장), ANTHROPIC_API_KEY (분석), OPENAI_API_KEY (공개할 때 임베딩).
@@ -49,6 +50,7 @@ from app.ingest.models import (
     PublishResult,
     ScanResult,
     ScanUpdate,
+    UnpublishResult,
     UploadRequest,
 )
 from app.ingest.scan import ScanError, Scanner, ScanState
@@ -474,6 +476,9 @@ def reanalyze(import_id: str, background: BackgroundTasks) -> ImportItem:
         raise HTTPException(status_code=409, detail="이미 공개한 파일이에요.")
     if status == "cleaning":
         raise HTTPException(status_code=409, detail="원문 확인을 먼저 끝내 주세요.")
+    if not (row.get("raw_text") or "").strip():
+        # 공개했다가 취소한 파일: 원문은 공개할 때 지웠다. 빈 글로 AI 를 부르지 않는다
+        raise HTTPException(status_code=409, detail="원문이 없어서 다시 분석할 수 없어요. 조각을 직접 고치거나 파일을 다시 올려 주세요.")
     if status in ("analyzing", "scanning"):
         started = datetime.fromisoformat(str(row["updated_at"]).replace("Z", "+00:00"))
         if now() - started < STALE_ANALYSIS:
@@ -542,6 +547,27 @@ def publish(import_id: str) -> PublishResult:
         raise _store_error(err) from None
     return PublishResult(source_id=result.get("source_id", source_id), people=result.get("people", len(people_rows)),
                          chunks=result.get("chunks", len(chunk_rows)))
+
+
+@router.post("/{import_id}/unpublish", response_model=UnpublishResult)
+def unpublish(import_id: str) -> UnpublishResult:
+    """공개 취소: 이 파일이 공개한 조각·글을 지우고 파일을 '검토 필요'로 되돌린다 (DB 함수 unpublish_import, 한 트랜잭션).
+    이미 학생에게 나간 답변(학생 브라우저의 대화, 질문 기록의 답변 글)은 되돌릴 수 없다."""
+    store = _store()
+    row = _get_row(store, import_id)
+    if row["status"] != "published":
+        raise HTTPException(status_code=409, detail="공개한 파일만 공개를 취소할 수 있어요.")
+    try:
+        result = store.unpublish(import_id)
+    except StoreError as err:
+        if err.code == "KK003":
+            raise HTTPException(status_code=409, detail="공개한 파일만 공개를 취소할 수 있어요. 새로고침해 주세요.") from None
+        if err.code == "PGRST202":  # 함수가 없다 = 0010_import_unpublish.sql 을 아직 실행하지 않았다
+            raise HTTPException(status_code=503, detail="공개 취소 기능이 아직 준비되지 않았어요 (DB 설정 0010 필요).") from None
+        raise _store_error(err) from None
+    logger.info("인터뷰 공개 취소: %s (조각 %s개, 인물 %s명)", import_id, result.get("chunks", 0), result.get("people", 0))
+    return UnpublishResult(source_id=result.get("source_id", "up-" + import_id[len("imp-"):]), chunks=result.get("chunks", 0),
+                           people=result.get("people", 0), sources=result.get("sources", 0))
 
 
 @router.delete("/{import_id}", status_code=204)

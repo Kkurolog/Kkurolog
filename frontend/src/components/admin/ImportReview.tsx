@@ -19,6 +19,7 @@ import {
   publishImport,
   reanalyzeImport,
   saveImportDraft,
+  unpublishImport,
   type DraftChunk,
   type DraftPerson,
   type ImportDetail,
@@ -43,9 +44,9 @@ export default function ImportReview({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [people, setPeople] = useState<PersonOption[] | null>(null);
-  const [busy, setBusy] = useState<"save" | "publish" | "analyze" | null>(null);
+  const [busy, setBusy] = useState<"save" | "publish" | "analyze" | "unpublish" | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const [confirm, setConfirm] = useState<"publish" | "analyze" | null>(null);
+  const [confirm, setConfirm] = useState<"publish" | "analyze" | "unpublish" | null>(null);
   const [activeChunk, setActiveChunk] = useState<string | null>(null);
   const rawRef = useRef<HTMLDivElement>(null);
 
@@ -195,6 +196,24 @@ export default function ImportReview({ id }: { id: string }) {
     }
   }
 
+  // 공개 취소: 공개한 조각·글을 지우고 '검토 필요'로 되돌린다 (고쳐서 다시 공개하거나 파일을 지울 수 있다)
+  async function unpublish() {
+    setConfirm(null);
+    setBusy("unpublish");
+    try {
+      const result = await unpublishImport(id);
+      setMessage({
+        text: `공개를 취소했어요. 조각 ${result.chunks}개를 지웠고 이제 학생 답변에 쓰이지 않아요. 고쳐서 다시 공개하거나, 목록에서 이 파일을 지워 주세요.`,
+        error: false,
+      });
+      load();
+    } catch (err) {
+      setMessage({ text: err instanceof AdminApiError ? err.message : "공개를 취소하지 못했어요.", error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function reanalyze() {
     setConfirm(null);
     setBusy("analyze");
@@ -227,6 +246,7 @@ export default function ImportReview({ id }: { id: string }) {
   const { item } = detail;
   if (item.status === "cleaning") return <ImportScanReview id={id} detail={detail} onChanged={load} />;
   const published = item.status === "published";
+  const noRaw = !detail.raw_text.trim(); // 공개했다가 취소한 파일: 원문은 공개할 때 지워서 없다
   const refs = draft ? alumniRefs(draft) : new Set<string>();
   const alumniChunks = draft?.chunks.filter((c) => refs.has(c.speaker)) ?? [];
 
@@ -236,9 +256,19 @@ export default function ImportReview({ id }: { id: string }) {
       status={item.status}
       actions={
         <>
-          {(item.status === "review" || item.status === "failed") && (
+          {(item.status === "review" || item.status === "failed") && !noRaw && (
             <button type="button" onClick={() => (item.status === "failed" ? reanalyze() : setConfirm("analyze"))} disabled={busy !== null} className={smallBtn}>
               {busy === "analyze" ? "요청하는 중…" : "다시 분석"}
+            </button>
+          )}
+          {published && (
+            <button
+              type="button"
+              onClick={() => setConfirm("unpublish")}
+              disabled={busy !== null}
+              className="h-10 rounded-full border border-danger/50 bg-surface px-5 text-[13px] font-bold text-danger-dark hover:bg-sky disabled:opacity-50"
+            >
+              {busy === "unpublish" ? "취소하는 중…" : "공개 취소"}
             </button>
           )}
           {item.status === "review" && (
@@ -283,16 +313,22 @@ export default function ImportReview({ id }: { id: string }) {
       )}
       {item.status === "failed" && <ErrorNotice message={item.error ?? "분석하지 못했어요. '다시 분석'을 눌러 주세요."} />}
       {!draft && <UsageNotice lines={detail.usage} summary={item.usage} />}
+      {item.status === "review" && noRaw && (
+        <div className="mb-6 rounded-2xl bg-sky px-5 py-4 text-[13px] leading-6 text-ink">
+          공개를 취소한 파일이에요. 원문은 처음 공개할 때 지워서 없어요 (다시 분석할 수 없어요). 아래 조각을 직접 고치고 개인정보를 다시 확인한 뒤 공개하거나, 목록에서 이
+          파일을 지워 주세요.
+        </div>
+      )}
       {published && (
         <div className="mb-6 rounded-2xl bg-sky px-5 py-4 text-[13px] leading-6 text-ink">
-          {formatDateTime(item.published_at)}에 공개했어요 (글 번호 <b>{item.source_id}</b>). 올린 원문은 지웠고, 아래는 공개한 내용이에요. 공개한 조각을 고치려면 Supabase에서 직접 고쳐야 해요.
+          {formatDateTime(item.published_at)}에 공개했어요 (글 번호 <b>{item.source_id}</b>). 올린 원문은 지웠고, 아래는 공개한 내용이에요. 고치거나 내리려면 위의 &apos;공개 취소&apos;를 누른 뒤 고쳐서 다시 공개해 주세요.
         </div>
       )}
 
       {draft && (
-        <div className={`grid gap-6 ${published ? "" : "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"}`}>
+        <div className={`grid gap-6 ${published || noRaw ? "" : "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"}`}>
           {/* 왼쪽: 원문 */}
-          {!published && (
+          {!published && !noRaw && (
             <section aria-label="원문" className="lg:sticky lg:top-6 lg:self-start">
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="text-[14px] font-bold text-ink">원문</h2>
@@ -455,6 +491,18 @@ export default function ImportReview({ id }: { id: string }) {
           confirmLabel="공개"
           onCancel={() => setConfirm(null)}
           onConfirm={publish}
+        />
+      )}
+      {confirm === "unpublish" && (
+        <ConfirmDialog
+          title="공개를 취소할까요?"
+          body={`이 파일이 공개한 조각 ${alumniChunks.length}개와 글을 지워요. 지우면 학생 답변에 더 쓰이지 않고, 파일은 '검토 필요'로 돌아가 고쳐서 다시 공개할 수 있어요.`}
+          warning="이미 학생에게 나간 답변(학생 화면의 대화, 질문 기록)은 되돌릴 수 없어요."
+          tone="danger"
+          cancelLabel="닫기"
+          confirmLabel="공개 취소"
+          onCancel={() => setConfirm(null)}
+          onConfirm={unpublish}
         />
       )}
       {confirm === "analyze" && (

@@ -469,6 +469,13 @@ export function publishImport(id: string) {
   return request<PublishResult>(`/admin/imports/${encodeURIComponent(id)}/publish`, { method: "POST" });
 }
 
+// 공개 취소: 공개한 조각·글을 지우고 파일을 '검토 필요'로 되돌린다 (이미 학생에게 나간 답변은 되돌릴 수 없다)
+export type UnpublishResult = { source_id: string; chunks: number; people: number; sources: number };
+
+export function unpublishImport(id: string) {
+  return request<UnpublishResult>(`/admin/imports/${encodeURIComponent(id)}/unpublish`, { method: "POST" });
+}
+
 export function deleteImport(id: string) {
   return request<void>(`/admin/imports/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

@@ -209,6 +209,15 @@ class ScanResult(BaseModel):
     cleaned_text: str  # 지금까지 고른 처리를 적용하면 원문이 어떻게 되는지 (미리 보기)
 
 
+class UnpublishResult(BaseModel):
+    """공개 취소 결과: 지운 개수. 파일은 '검토 필요'로 돌아간다."""
+
+    source_id: str
+    chunks: int = 0  # 지운 조각 수
+    people: int = 0  # 지운 인물 수 (이 공개가 새로 만들었고 다른 데 쓰이지 않는 인물만)
+    sources: int = 0  # 지운 글 수 (0 또는 1)
+
+
 class PersonOption(BaseModel):
     """'DB 에 있는 인물에 연결'할 때 고르는 목록 (실명 없음)."""
 

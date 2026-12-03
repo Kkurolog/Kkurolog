@@ -93,6 +93,10 @@ class SupabaseImportStore:
         return self._request("POST", "rpc/publish_import", json={
             "p_import_id": import_id, "p_source": source, "p_people": people, "p_chunks": chunks}) or {}
 
+    def unpublish(self, import_id: str) -> dict:
+        """공개 취소 (supabase/migrations/0010_import_unpublish.sql). 조각·글을 지우고 파일을 '검토 필요'로 되돌린다."""
+        return self._request("POST", "rpc/unpublish_import", json={"p_import_id": import_id}) or {}
+
 
 def get_store() -> SupabaseImportStore:
     url, key = os.getenv("SUPABASE_URL", "").strip(), os.getenv("SUPABASE_KEY", "").strip()
