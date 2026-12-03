@@ -431,7 +431,18 @@ export type PublishResult = { source_id: string; people: number; chunks: number 
 export const MAX_IMPORT_FILES = 20;
 export const MAX_IMPORT_CHARS = 100_000;
 
-export function uploadImports(files: { filename: string; text: string }[]) {
+// 올리기 화면에서 파일마다 입력한 머리말 값 (backend/app/ingest/upload_meta.py 의 UploadMeta). 서버가 머리말을 만들어 붙인다
+export type UploadMeta = {
+  date: string | null; // YYYY-MM-DD
+  date_unknown: boolean;
+  nickname: string;
+  visibility: "L1" | "L2" | "L3";
+  mask_request: "yes" | "no" | "unknown";
+  mask_note: string;
+  memo: string;
+};
+
+export function uploadImports(files: { filename: string; text: string; meta?: UploadMeta }[]) {
   return request<ImportItem[]>("/admin/imports", { method: "POST", body: JSON.stringify({ files }) });
 }
 

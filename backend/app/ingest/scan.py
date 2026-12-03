@@ -253,9 +253,10 @@ def build_state(lines: list[str], ai: AiScan, model: str) -> ScanState:
 
 # ---------------------------------------------------------------- 확정 전 검사
 def wants_masking(header: dict[str, str]) -> bool:
-    """머리말의 '가려달라는요청' 칸이 있고 '없음'이 아닌가."""
+    """머리말의 '가려달라는요청' 칸이 있고 '없음'·'모름'이 아닌가.
+    '모름'은 안전장치를 켜지 않는다 (요청이 없는데 확정을 막으면 안 되므로). 대신 원문 확인 화면이 눈에 띄게 알린다."""
     value = header.get("mask_request", "").strip()
-    return bool(value) and not value.startswith(("없", "아니", "x", "X", "no", "No"))
+    return bool(value) and not value.startswith(("없", "아니", "모름", "모르", "x", "X", "no", "No", "unknown"))
 
 
 def problems(lines: list[str], state: ScanState, header: dict[str, str] | None = None) -> list[str]:

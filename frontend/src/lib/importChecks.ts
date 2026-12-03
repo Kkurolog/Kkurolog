@@ -1,6 +1,96 @@
 // 인터뷰 넣기: 공개하기 전에 남은 할 일 (backend/app/ingest/draft.py 의 publish_problems 와 같은 규칙).
 // 화면에서 미리 보여주려고 같은 검사를 한 번 더 한다. 최종 검사는 backend 가 한다.
-import type { DraftPerson, ImportDraft } from "./adminApi";
+import type { DraftPerson, ImportDraft, UploadMeta } from "./adminApi";
+
+// ---------------------------------------------------------------- 올리기 화면: 머리말 입력 칸 (backend/app/ingest/upload_meta.py)
+export const VISIBILITY_OPTIONS: { value: UploadMeta["visibility"]; label: string }[] = [
+  { value: "L1", label: "익명으로 답변 근거로만" },
+  { value: "L2", label: "익명으로 원문 구간까지 보여줌" },
+  { value: "L3", label: "제목·원문 링크·원문 구간 공개" },
+];
+export const MAX_META_NICKNAME = 50;
+export const MAX_META_NOTE = 200;
+
+// 머리말 칸 이름 → 코드 이름 (backend/app/ingest/transcript.py 의 HEADER_KEYS 와 같게)
+const HEADER_KEYS: Record<string, string> = {
+  인터뷰날짜: "date",
+  날짜: "date",
+  별명: "nickname",
+  화자: "speakers",
+  공개등급: "visibility",
+  가려달라는요청: "mask_request",
+  메모: "memo",
+};
+
+// txt 맨 위 '---' 두 줄 사이의 머리말을 읽는다 (backend transcript.split_header 와 같은 규칙).
+// unread: '이름: 값' 모양인데 칸 이름을 알아보지 못한 줄 수 (오타 등)
+export function readHeader(text: string): { values: Record<string, string>; unread: number } | null {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const first = lines.findIndex((l) => l.trim());
+  if (first < 0 || lines[first].trim() !== "---") return null;
+  let end = -1;
+  for (let i = first + 1; i < Math.min(lines.length, first + 30); i += 1) {
+    if (lines[i].trim() === "---") {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) return null;
+  const values: Record<string, string> = {};
+  let unread = 0;
+  for (const line of lines.slice(first + 1, end)) {
+    if (!line.trim()) continue;
+    const sep = line.includes(":") ? ":" : line.includes("：") ? "：" : null;
+    if (!sep) {
+      unread += 1;
+      continue;
+    }
+    const at = line.indexOf(sep);
+    const name = HEADER_KEYS[line.slice(0, at).replace(/\s/g, "")];
+    const value = line.slice(at + 1).split("#")[0].trim();
+    if (name && value) values[name] = value.slice(0, 200);
+    else unread += 1;
+  }
+  return Object.keys(values).length || unread ? { values, unread } : null;
+}
+
+// 읽은 머리말 값 → 입력 칸 (모르는 값은 비워 둔다)
+export function metaFromHeader(values: Record<string, string>): Partial<UploadMeta> {
+  const meta: Partial<UploadMeta> = {};
+  const date = (values.date ?? "").replace(/[./]/g, "-").trim();
+  if (/^모름|^모르/.test(date)) meta.date_unknown = true;
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date))) meta.date = date;
+  if (values.nickname) meta.nickname = values.nickname.slice(0, MAX_META_NICKNAME);
+  const level = (values.visibility ?? "").trim().toUpperCase().slice(0, 2);
+  if (level === "L1" || level === "L2" || level === "L3") meta.visibility = level;
+  const mask = (values.mask_request ?? "").trim();
+  if (mask) {
+    if (/^(없|아니|x|X|no|No)/.test(mask)) meta.mask_request = "no";
+    else if (/^(모름|모르|unknown)/.test(mask)) meta.mask_request = "unknown";
+    else {
+      meta.mask_request = "yes";
+      meta.mask_note = mask.replace(/^있음\s*[-:·]?\s*/, "").slice(0, MAX_META_NOTE);
+    }
+  }
+  if (values.memo) meta.memo = values.memo.slice(0, MAX_META_NOTE);
+  return meta;
+}
+
+// 올리기 전에 채워야 할 칸 (backend upload_meta.problem 과 같은 규칙. 최종 검사는 backend)
+export function metaProblems(meta: Partial<UploadMeta>): string[] {
+  const out: string[] = [];
+  if (!meta.date && !meta.date_unknown) out.push("인터뷰 날짜");
+  if (!meta.visibility) out.push("공개 등급");
+  if (!meta.mask_request) out.push("가려 달라는 요청");
+  for (const [label, value] of [
+    ["별명", meta.nickname ?? ""],
+    ["가려 달라는 요청 메모", meta.mask_note ?? ""],
+    ["메모", meta.memo ?? ""],
+  ] as const) {
+    if (/[\n#]/.test(value)) out.push(`${label}에 '#' 빼기`);
+  }
+  return out;
+}
 
 export const PERSON_ID_PATTERN = /^p-[a-z0-9][a-z0-9-]{0,60}$/;
 export const MAX_TOPICS = 2;
