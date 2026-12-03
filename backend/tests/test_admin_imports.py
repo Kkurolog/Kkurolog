@@ -27,6 +27,8 @@ class FakeImportStore:
         self.rows: dict[str, dict] = {}
         self.people = [{"id": "p-momo", "nickname": "모모", "path_summary": "DB 요약", "career_paths": ["gap_year"],
                         "career_fields": [], "organizations": []}]
+        self.chunk_counts: dict[str, int] = {}
+        self.count_error: StoreError | None = None
         self.published: list[dict] = []
         self.publish_error: StoreError | None = None
         self.unpublish_error: StoreError | None = None
@@ -57,6 +59,11 @@ class FakeImportStore:
 
     def list_people(self):
         return [dict(p) for p in self.people]
+
+    def count_chunks_by_person(self):
+        if self.count_error:
+            raise self.count_error
+        return dict(self.chunk_counts)
 
     def publish(self, import_id, source, people, chunks):
         if self.publish_error:
@@ -451,7 +458,23 @@ def test_people_list_has_no_real_name(env, headers):
     assert res.status_code == 200
     assert res.json() == [{"id": "p-momo", "nickname": "모모", "path_summary": "DB 요약",
                            "career_paths": ["gap_year"], "career_fields": [], "path_label": None, "organizations": [],
-                           "as_of_date": None, "path_detail": [], "field_detail": []}]
+                           "as_of_date": None, "path_detail": [], "field_detail": [],
+                           "exit_year": None, "source_count": 0, "chunk_count": 0}]
+
+
+def test_people_list_has_exit_year_and_counts(env, headers):
+    """멘토 추가 창이 쓰는 값: 엑시트 연도, 글 수, 조각 수."""
+    env["store"].people[0].update({"exit_year": 2021, "source_ids": ["s1", "up-2"]})
+    env["store"].chunk_counts = {"p-momo": 17}
+    [momo] = client.get("/admin/imports/people", headers=headers).json()
+    assert (momo["exit_year"], momo["source_count"], momo["chunk_count"]) == (2021, 2, 17)
+
+
+def test_people_list_survives_count_failure(env, headers):
+    """조각 수를 못 읽어도 인물 목록은 준다 (개수는 0)."""
+    env["store"].count_error = StoreError("Supabase 오류 400 (GET people)", "PGRST200")
+    res = client.get("/admin/imports/people", headers=headers)
+    assert res.status_code == 200 and res.json()[0]["chunk_count"] == 0
 
 
 def test_delete(env, headers):

@@ -85,13 +85,20 @@ class SupabaseImportStore:
 
     # ---------------------------------------------------------------- people (실명 칸은 읽지 않는다)
     def list_people(self) -> list[dict]:
-        columns = "id,nickname,path_summary,career_paths,career_fields,organizations,path_detail,field_detail,as_of_date"
-        try:
-            return self._request("GET", "people", params={"select": f"{columns},path_label", "order": "nickname"}) or []
-        except StoreError as err:
-            if err.code != "42703":  # 42703 = 없는 칸 (0011_status_path_label.sql 실행 전)
-                raise
-            return self._request("GET", "people", params={"select": columns, "order": "nickname"}) or []
+        columns = "id,nickname,path_summary,career_paths,career_fields,organizations,path_detail,field_detail,as_of_date,source_ids"
+        # 나중에 생긴 칸은 없는 DB(42703)에서 하나씩 빼고 다시 읽는다: exit_year(0013), path_label(0011)
+        for extra in (",path_label,exit_year", ",path_label", ""):
+            try:
+                return self._request("GET", "people", params={"select": columns + extra, "order": "nickname"}) or []
+            except StoreError as err:
+                if err.code != "42703" or not extra:
+                    raise
+        return []
+
+    def count_chunks_by_person(self) -> dict[str, int]:
+        """인물마다 공개된 조각 수 {person_id: 개수}. 멘토 추가 창에서 '데이터가 많은 인물'을 위로 올리는 데 쓴다."""
+        rows = self._request("GET", "people", params={"select": "id,chunks(count)"}) or []
+        return {r["id"]: int(((r.get("chunks") or [{}])[0]).get("count") or 0) for r in rows}
 
     # ---------------------------------------------------------------- 공개 (한 트랜잭션)
     def publish(self, import_id: str, source: dict, people: list[dict], chunks: list[dict]) -> dict:

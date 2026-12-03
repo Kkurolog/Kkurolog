@@ -238,6 +238,9 @@ class PersonOption(BaseModel):
     path_detail: list[str] = Field(default_factory=list)
     field_detail: list[str] = Field(default_factory=list)
     organizations: list[str] = Field(default_factory=list)  # 근황·택한 길에 넣으면 안 되는 이름 검사용 (화면에 보여 주지 않는다)
+    exit_year: int | None = None  # 엑시트 연도 (0013_people_exit_year.sql). 모르면 null
+    source_count: int = 0  # 이 인물에 연결된 글 수
+    chunk_count: int = 0  # 이 인물의 공개된 조각 수 (멘토 추가 창에서 많은 순으로 보여 준다)
 
 
 class PublishResult(BaseModel):

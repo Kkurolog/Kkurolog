@@ -434,6 +434,9 @@ export type PersonOption = {
   path_detail?: string[];
   field_detail?: string[];
   organizations?: string[]; // 근황·택한 길에 넣으면 안 되는 이름 검사용 (화면에 보여 주지 않는다)
+  exit_year?: number | null; // 엑시트 연도 (모르면 null)
+  source_count?: number; // 연결된 글 수
+  chunk_count?: number; // 공개된 조각 수 (멘토 추가 창에서 많은 순으로 보여 준다)
 };
 
 export type PublishResult = { source_id: string; people: number; chunks: number };

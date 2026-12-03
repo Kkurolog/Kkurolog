@@ -358,14 +358,22 @@ def list_imports(page: int = Query(default=1, ge=1), page_size: int = Query(defa
 def people() -> list[PersonOption]:
     store = _store()
     try:
-        return [PersonOption(id=r["id"], nickname=r.get("nickname") or "", path_summary=r.get("path_summary"),
-                             career_paths=r.get("career_paths") or [], career_fields=r.get("career_fields") or [],
-                             path_label=r.get("path_label"), organizations=r.get("organizations") or [],
-                             as_of_date=str(r["as_of_date"])[:10] if r.get("as_of_date") else None,
-                             path_detail=r.get("path_detail") or [], field_detail=r.get("field_detail") or [])
-                for r in store.list_people()]
+        rows = store.list_people()
     except StoreError as err:
         raise _store_error(err) from None
+    try:
+        counts = store.count_chunks_by_person()
+    except StoreError:  # 개수는 순서를 정하는 데만 쓴다. 못 읽어도 목록은 준다
+        logger.warning("인물별 조각 수를 읽지 못했어요. 0으로 보냅니다.")
+        counts = {}
+    return [PersonOption(id=r["id"], nickname=r.get("nickname") or "", path_summary=r.get("path_summary"),
+                         career_paths=r.get("career_paths") or [], career_fields=r.get("career_fields") or [],
+                         path_label=r.get("path_label"), organizations=r.get("organizations") or [],
+                         as_of_date=str(r["as_of_date"])[:10] if r.get("as_of_date") else None,
+                         path_detail=r.get("path_detail") or [], field_detail=r.get("field_detail") or [],
+                         exit_year=r.get("exit_year"), source_count=len(r.get("source_ids") or []),
+                         chunk_count=counts.get(r["id"], 0))
+            for r in rows]
 
 
 @router.get("/{import_id}", response_model=ImportDetail)
