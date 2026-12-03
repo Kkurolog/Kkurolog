@@ -49,7 +49,8 @@ export function pathLabelProblems(raw: string, banned: string[] = []): string[] 
 // 한 인물의 근황·택한 길 문제. linked: '있는 인물에 연결'한 DB 인물 (이미 택한 길이 있으면 비워 둘 수 있다)
 export function personCardProblems(draft: ImportDraft, p: DraftPerson, linked?: PersonOption): { status: string[]; pathLabel: string[] } {
   const banned = cardBannedWords(draft, p, linked?.organizations ?? []);
-  const keepsExisting = p.link === "existing" && !(p.path_label ?? "").trim() && !!(linked?.path_label ?? "").trim();
+  // 갱신하지 않는 연결은 기존 택한 길을 그대로 쓴다 (없는 인물이면 적어야 한다)
+  const keepsExisting = p.link === "existing" && !p.update_person && !!(linked?.path_label ?? "").trim();
   return { status: statusProblems(p.status_at_interview ?? "", banned), pathLabel: keepsExisting ? [] : pathLabelProblems(p.path_label ?? "", banned) };
 }
 
@@ -176,6 +177,11 @@ export function importProblems(draft: ImportDraft, existingIds: Set<string>, opt
     for (const m of [...card.status, ...card.pathLabel]) problems.push(`'${name}': ${m}`);
     if (p.link === "existing") {
       if (!existingIds.has(p.person_id)) problems.push(`'${name}': 연결할 인물을 골라 주세요.`);
+      if (p.update_person) {
+        if (!p.path_summary.trim()) problems.push(`'${name}': 진로 경로 한 줄을 적어 주세요 (인물 정보를 갱신하려면 필요해요).`);
+        if (p.career_paths.includes("etc") && p.path_detail.length === 0) problems.push(`'${name}': 경로가 기타면 상세 내용을 적어 주세요.`);
+        if (p.career_fields.includes("etc") && p.field_detail.length === 0) problems.push(`'${name}': 분야가 기타면 상세 내용을 적어 주세요.`);
+      }
       continue;
     }
     if (!p.nickname.trim()) problems.push(`'${name}': 별명을 적어 주세요.`);
@@ -196,6 +202,12 @@ export function importProblems(draft: ImportDraft, existingIds: Set<string>, opt
     if (c.topics.includes("etc") && c.topic_detail.length === 0) problems.push(`조각 ${c.key}: 주제가 기타면 상세 내용을 적어 주세요.`);
   }
   return problems;
+}
+
+// 새 글이 그 인물의 기존 정보보다 최신인가 (→ '인물 정보 갱신'을 기본으로 켠다). 날짜를 모르면 켜지 않는다
+export function isNewerThanPerson(sourceDate: string | null | undefined, person?: PersonOption): boolean {
+  if (!sourceDate || !person) return false;
+  return !person.as_of_date || sourceDate > person.as_of_date;
 }
 
 // txt 파일 읽기: UTF-8 이 아니면(윈도우 메모장의 ANSI 저장 등) EUC-KR 로 다시 읽는다. UTF-16(BOM 있음)도 읽는다.

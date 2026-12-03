@@ -174,7 +174,7 @@ def test_build_rows_new_and_existing_people():
     source, people, chunks = build_rows("up-20261125-abc123", draft, existing)
 
     assert source["id"] == "up-20261125-abc123" and source["visibility"] == "L1" and source["url"] == ""
-    assert {"id": "p-momo", "is_new": False, "path_label": "쉬어 가며 진로를 정한 길", "status_at_interview": "여행 · 진로 탐색"} in people
+    assert {"id": "p-momo", "is_new": False, "update": False, "path_label": "쉬어 가며 진로를 정한 길", "status_at_interview": "여행 · 진로 탐색"} in people
     new = next(p for p in people if p["is_new"])
     assert new["id"] == "p-cha-shu" and new["speaker_type"] == "alumni"
     assert [c["id"] for c in chunks] == ["up-20261125-abc123-01", "up-20261125-abc123-02", "up-20261125-abc123-03"]

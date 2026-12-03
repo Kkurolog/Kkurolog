@@ -206,9 +206,17 @@ def publish_problems(draft: ImportDraft, existing_ids: set[str], existing: dict[
         row = existing.get(p.person_id, {}) if p.link == "existing" else {}
         banned = card_banned_words(draft, p, row.get("organizations") or [])
         problems += [f"'{name}': {m}" for m in status_problems(p.status_at_interview, banned)]
-        keeps_existing_label = p.link == "existing" and not p.path_label.strip() and (row.get("path_label") or "").strip()
-        if not keeps_existing_label:  # 이미 택한 길이 있는 인물은 비워 두면 그 값을 그대로 쓴다
+        updating = p.link == "existing" and p.update_person
+        keeps_existing_label = p.link == "existing" and not updating and (row.get("path_label") or "").strip()
+        if not keeps_existing_label:  # 갱신하지 않는 연결은 기존 택한 길을 그대로 쓴다 (없는 인물이면 적어야 한다)
             problems += [f"'{name}': {m}" for m in path_label_problems(p.path_label, banned)]
+        if updating:
+            if not p.path_summary.strip():
+                problems.append(f"'{name}': 진로 경로 한 줄을 적어 주세요 (인물 정보를 갱신하려면 필요해요).")
+            if "etc" in p.career_paths and not p.path_detail:
+                problems.append(f"'{name}': 경로가 기타면 상세 내용을 적어 주세요.")
+            if "etc" in p.career_fields and not p.field_detail:
+                problems.append(f"'{name}': 분야가 기타면 상세 내용을 적어 주세요.")
         if p.link == "existing":
             if p.person_id not in existing_ids:
                 problems.append(f"'{name}': 연결할 인물을 골라 주세요.")
@@ -253,6 +261,11 @@ def embed_text(nickname: str, path_summary: str, organizations: list[str], quest
     return "[" + " | ".join(h for h in head if h) + "]\n" + content
 
 
+def merged(old: list[str] | None, new: list[str] | None) -> list[str]:
+    """기존 값 뒤에 새 값을 합친다 (겹치는 것은 한 번만, 순서 유지). DB 함수 publish_import 의 합치기와 같은 결과."""
+    return list(dict.fromkeys([*(old or []), *(new or [])]))
+
+
 def build_rows(source_id: str, draft: ImportDraft, existing: dict[str, dict]) -> tuple[dict, list[dict], list[dict]]:
     """
     source_id: 새 글 번호 (예: up-20261125-a1b2c3)
@@ -275,17 +288,38 @@ def build_rows(source_id: str, draft: ImportDraft, existing: dict[str, dict]) ->
     for ref, p in alumni.items():
         if p.link == "existing":
             row = existing[p.person_id]
-            # 택한 길: 적었으면 그 값으로 바꾸고, 비워 두면 기존 값 그대로 (0011 publish_import). 근황은 이 글에서의 값
-            people_rows.append({"id": p.person_id, "is_new": False, "path_label": p.path_label.strip(),
-                                "status_at_interview": p.status_at_interview.strip()})
-            person_info[ref] = {
-                "id": p.person_id,
-                "nickname": row.get("nickname") or "",
-                "path_summary": row.get("path_summary") or "",
-                "organizations": row.get("organizations") or [],
-                "career_paths": row.get("career_paths") or [],
-                "career_fields": row.get("career_fields") or [],
-            }
+            if p.update_person:
+                # 이 인터뷰 내용으로 인물 정보를 갱신한다 (0012 publish_import): 택한 길·경로 한 줄은 바꾸고, 태그·상세·기관은 합친다.
+                # 별명·실명은 보내지 않는다 (그대로). 근황은 글마다라 옛 글의 근황은 바뀌지 않는다
+                people_rows.append({
+                    "id": p.person_id, "is_new": False, "update": True,
+                    "path_label": p.path_label.strip(), "path_summary": p.path_summary.strip(),
+                    "career_paths": p.career_paths, "path_detail": p.path_detail,
+                    "career_fields": p.career_fields, "field_detail": p.field_detail,
+                    "organizations": p.organizations, "as_of_date": draft.source.published_at,
+                    "status_at_interview": p.status_at_interview.strip(),
+                })
+                person_info[ref] = {
+                    "id": p.person_id,
+                    "nickname": row.get("nickname") or "",
+                    "path_summary": p.path_summary.strip() or (row.get("path_summary") or ""),
+                    "organizations": merged(row.get("organizations"), p.organizations),
+                    "career_paths": merged(row.get("career_paths"), p.career_paths),
+                    "career_fields": merged(row.get("career_fields"), p.career_fields),
+                }
+            else:
+                # 인물 정보는 그대로. 택한 길이 아직 없는 인물이면 그것만 채운다. 근황은 이 글에서의 값
+                fill = "" if (row.get("path_label") or "").strip() else p.path_label.strip()
+                people_rows.append({"id": p.person_id, "is_new": False, "update": False, "path_label": fill,
+                                    "status_at_interview": p.status_at_interview.strip()})
+                person_info[ref] = {
+                    "id": p.person_id,
+                    "nickname": row.get("nickname") or "",
+                    "path_summary": row.get("path_summary") or "",
+                    "organizations": row.get("organizations") or [],
+                    "career_paths": row.get("career_paths") or [],
+                    "career_fields": row.get("career_fields") or [],
+                }
         else:
             people_rows.append({
                 "id": p.person_id,

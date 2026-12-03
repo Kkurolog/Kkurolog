@@ -73,7 +73,11 @@ class DraftPerson(BaseModel):
     real_name: str = Field("", max_length=50)  # DB 에만 두고 화면·검색 결과에 내보내지 않는다
     path_summary: str = Field("", max_length=300)
     # 선배 카드에 그대로 보이는 말 (규칙: app/ingest/card_labels.py). 졸업생만 쓴다
-    path_label: str = Field("", max_length=40)  # 택한 길 (인물마다). '있는 인물에 연결'이면 비워 두면 기존 값 그대로
+    path_label: str = Field("", max_length=40)  # 택한 길 (인물마다)
+    # '있는 인물에 연결'일 때만 뜻이 있다: 이 인터뷰 내용으로 인물 정보를 갱신한다 (최신 인터뷰일 때).
+    #   켜면: 택한 길·진로 경로 한 줄은 이 초안의 값으로 바꾸고, 진로·분야 태그·상세·기관은 기존 값에 합친다. 별명·실명은 그대로.
+    #   끄면: 인물 정보는 그대로 두고 이 글만 연결한다 (택한 길이 아직 없는 인물이면 그것만 채운다).
+    update_person: bool = False
     status_at_interview: str = Field("", max_length=40)  # 인터뷰 당시 근황 (이 글에서 이 사람)
     career_paths: list[str] = Field(default_factory=list)
     path_detail: list[str] = Field(default_factory=list)
@@ -230,6 +234,9 @@ class PersonOption(BaseModel):
     career_paths: list[str] = Field(default_factory=list)
     career_fields: list[str] = Field(default_factory=list)
     path_label: str | None = None  # 이미 정해진 택한 길 (없으면 null)
+    as_of_date: str | None = None  # 인물 정보 기준일 (가장 최근에 정보를 갱신한 글의 날짜). 새 글이 이보다 최신이면 갱신을 권한다
+    path_detail: list[str] = Field(default_factory=list)
+    field_detail: list[str] = Field(default_factory=list)
     organizations: list[str] = Field(default_factory=list)  # 근황·택한 길에 넣으면 안 되는 이름 검사용 (화면에 보여 주지 않는다)
 
 

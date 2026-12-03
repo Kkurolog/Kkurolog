@@ -31,6 +31,7 @@ import {
 import {
   alumniRefs,
   importProblems,
+  isNewerThanPerson,
   joinList,
   MAX_TOPICS,
   PATH_LABEL_MAX_CHARS,
@@ -657,31 +658,42 @@ function ConfirmToggle({ confirmed, onChange }: { confirmed: boolean; onChange: 
 function CardTextFields({ draft, person: p, linked, edit }: { draft: ImportDraft; person: DraftPerson; linked?: PersonOption; edit: (patch: Partial<DraftPerson>) => void }) {
   const problems = personCardProblems(draft, p, linked);
   const existingLabel = p.link === "existing" ? (linked?.path_label ?? "").trim() : "";
+  // 갱신하지 않는 연결: 이미 있는 택한 길은 바꾸지 않는다 (칸 대신 지금 값을 보여 준다)
+  const lockedLabel = p.link === "existing" && !p.update_person && !!existingLabel;
   const warn = (list: string[]) => (list.length ? "border-danger" : "");
   return (
     <div className="rounded-xl border border-line bg-canvas px-3 py-3">
       <p className="text-[12px] font-bold text-ink">선배 카드에 보이는 말</p>
       <p className="mt-0.5 text-[12px] text-muted">학생에게 선배 카드로 보이는 말이에요. 학교·회사 이름은 빼 주세요.</p>
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        <Field
-          label={`택한 길 (8~${PATH_LABEL_MAX_CHARS}자, 예: 검정고시로 대학에 간 길)`}
-          hint={
-            problems.pathLabel[0] ??
-            (existingLabel
-              ? (p.path_label ?? "").trim()
-                ? `적은 값으로 바꿔요. 이 인물의 다른 글 카드도 함께 바뀌어요 (지금 값: ${existingLabel})`
-                : `비워 두면 지금 값을 그대로 써요: ${existingLabel}`
-              : `${(p.path_label ?? "").trim().length}자`)
-          }
-        >
-          <input
-            className={`${inputCls} ${warn(problems.pathLabel)}`}
-            value={p.path_label ?? ""}
-            maxLength={40}
-            placeholder={existingLabel || "예: 인턴 거쳐 마케터가 된 길"}
-            onChange={(e) => edit({ path_label: e.target.value })}
-          />
-        </Field>
+        {lockedLabel ? (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-[12px] font-bold text-body">택한 길</span>
+            <p className="flex min-h-10 items-center rounded-xl border border-line bg-canvas px-3 text-[13px] text-ink">{existingLabel}</p>
+            <span className="text-[11px] text-muted">이 인물에 이미 정해진 값이에요. 바꾸려면 아래 &apos;인물 정보 갱신&apos;을 켜 주세요.</span>
+          </div>
+        ) : (
+          <Field
+            label={`택한 길 (8~${PATH_LABEL_MAX_CHARS}자, 예: 검정고시로 대학에 간 길)`}
+            hint={
+              problems.pathLabel[0] ??
+              (existingLabel ? `이 값으로 바꿔요. 이 인물의 다른 글 카드도 함께 바뀌어요 (옛 값: ${existingLabel})` : `${(p.path_label ?? "").trim().length}자`)
+            }
+          >
+            <input
+              className={`${inputCls} ${warn(problems.pathLabel)}`}
+              value={p.path_label ?? ""}
+              maxLength={40}
+              placeholder="예: 인턴 거쳐 마케터가 된 길"
+              onChange={(e) => edit({ path_label: e.target.value })}
+            />
+            {existingLabel && (p.path_label ?? "").trim() !== existingLabel && (
+              <button type="button" onClick={() => edit({ path_label: existingLabel })} className={`${smallBtn} self-start`}>
+                옛 값 그대로 쓰기
+              </button>
+            )}
+          </Field>
+        )}
         <Field label={`인터뷰 당시 근황 (${STATUS_MAX_CHARS}자 이내, 예: 대학 졸업 준비)`} hint={problems.status[0] ?? `${(p.status_at_interview ?? "").trim().length}자 · 이 글을 쓴 때 기준`}>
           <input
             className={`${inputCls} ${warn(problems.status)}`}
@@ -757,7 +769,11 @@ function PersonCard({
           {sameName && (
             <p className="rounded-xl bg-butter px-3 py-2 text-[12px] text-ink">
               DB에 같은 별명 &lsquo;{sameName.nickname}&rsquo;({sameName.id})이 있어요. 같은 사람이면{" "}
-              <button type="button" onClick={() => edit({ link: "existing", person_id: sameName.id })} className="font-bold text-brand underline">
+              <button
+                type="button"
+                onClick={() => edit({ link: "existing", person_id: sameName.id, update_person: isNewerThanPerson(draft.source.published_at, sameName) })}
+                className="font-bold text-brand underline"
+              >
                 그 인물에 연결
               </button>
               하세요.
@@ -767,16 +783,27 @@ function PersonCard({
           <CardTextFields draft={draft} person={p} linked={linked} edit={edit} />
 
           {p.link === "existing" ? (
-            <Field label="연결할 인물" hint={linked ? `${linked.path_summary ?? ""} · 별명·진로 태그는 DB 값을 그대로 써요` : undefined}>
-              <select className={inputCls} value={p.person_id} onChange={(e) => edit({ person_id: e.target.value })}>
-                <option value="">고르세요</option>
-                {options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nickname} ({o.id})
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <>
+              <Field label="연결할 인물" hint={linked ? "별명·실명은 DB 값을 그대로 써요." : undefined}>
+                <select
+                  className={inputCls}
+                  value={p.person_id}
+                  onChange={(e) => {
+                    const picked = options.find((o) => o.id === e.target.value);
+                    // 이 글이 그 인물의 기존 정보보다 최신이면 '인물 정보 갱신'을 기본으로 켠다
+                    edit({ person_id: e.target.value, update_person: isNewerThanPerson(draft.source.published_at, picked) });
+                  }}
+                >
+                  <option value="">고르세요</option>
+                  {options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.nickname} ({o.id})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {linked && <UpdatePersonFields draft={draft} person={p} linked={linked} edit={edit} />}
+            </>
           ) : (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -822,6 +849,77 @@ function PersonCard({
         </div>
       )}
     </article>
+  );
+}
+
+// '있는 인물에 연결'일 때: 이 인터뷰 내용으로 인물 정보를 갱신할지 고른다.
+// 켜면 진로 경로 한 줄은 옛 값과 새 값을 나란히 보고 고르거나 고치고(택한 길은 위 '선배 카드에 보이는 말'에서), 태그·상세·기관은 기존 값에 합쳐진다.
+function UpdatePersonFields({ draft, person: p, linked, edit }: { draft: ImportDraft; person: DraftPerson; linked: PersonOption; edit: (patch: Partial<DraftPerson>) => void }) {
+  const newer = isNewerThanPerson(draft.source.published_at, linked);
+  const oldSummary = (linked.path_summary ?? "").trim();
+  const tagNames = (codes: string[], names: Record<string, string>) => codes.map((c) => names[c] ?? c).join(", ") || "없음";
+  return (
+    <div className={`rounded-xl border px-3 py-3 ${p.update_person ? "border-brand bg-surface" : "border-line bg-canvas"}`}>
+      <label className="flex cursor-pointer items-start gap-2 text-[13px] text-ink">
+        <input type="checkbox" className="mt-0.5 size-4 accent-brand" checked={!!p.update_person} onChange={(e) => edit({ update_person: e.target.checked })} />
+        <span>
+          <b>이 인터뷰 내용으로 인물 정보 갱신</b>
+          <span className="block text-[12px] text-muted">
+            {draft.source.published_at
+              ? newer
+                ? `이 글(${draft.source.published_at})이 지금 인물 정보(${linked.as_of_date ?? "날짜 없음"} 기준)보다 최신이에요.`
+                : `이 글(${draft.source.published_at})은 지금 인물 정보(${linked.as_of_date} 기준)보다 예전 글이에요. 보통은 끄고 둬요.`
+              : "이 글의 날짜가 없어서 최신인지 알 수 없어요. 날짜를 먼저 확인해 주세요."}{" "}
+            별명·실명은 바뀌지 않고, 예전 글의 근황도 그대로예요.
+          </span>
+        </span>
+      </label>
+
+      {p.update_person ? (
+        <div className="mt-3 flex flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-[12px] font-bold text-body">진로 경로 한 줄 · 옛 값</span>
+              <p className="min-h-10 rounded-xl border border-line bg-canvas px-3 py-2 text-[13px] leading-6 text-body">{oldSummary || "없음"}</p>
+            </div>
+            <Field label="진로 경로 한 줄 · 새 값 (이 값으로 바뀌어요)" hint="옛 값에 새 단계를 이어 적어도 돼요.">
+              <textarea className={areaCls} rows={2} value={p.path_summary} maxLength={300} onChange={(e) => edit({ path_summary: e.target.value })} />
+              {oldSummary && p.path_summary.trim() !== oldSummary && (
+                <button type="button" onClick={() => edit({ path_summary: oldSummary })} className={`${smallBtn} self-start`}>
+                  옛 값 그대로 쓰기
+                </button>
+              )}
+            </Field>
+          </div>
+          <p className="text-[12px] text-muted">아래 태그·기관은 덮어쓰지 않고 기존 값에 <b>합쳐져요</b>. 이 인물의 예전 글 조각의 태그도 같이 맞춰져요.</p>
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-bold text-body">
+              진로 경로 태그 (더할 것) <span className="font-normal text-muted">· 기존: {tagNames(linked.career_paths, PATH_TAGS)}</span>
+            </span>
+            <TagChips options={PATH_TAGS} selected={p.career_paths} ai={p.ai_career_paths} onChange={(v) => edit({ career_paths: v })} />
+            {p.career_paths.includes("etc") && <ListInput value={p.path_detail} placeholder="기타 경로 상세 (쉼표로)" onCommit={(v) => edit({ path_detail: v })} />}
+          </div>
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-bold text-body">
+              분야 태그 (더할 것) <span className="font-normal text-muted">· 기존: {tagNames(linked.career_fields, FIELD_TAGS)}</span>
+            </span>
+            <TagChips options={FIELD_TAGS} selected={p.career_fields} ai={p.ai_career_fields} onChange={(v) => edit({ career_fields: v })} />
+            <ListInput
+              value={p.field_detail}
+              placeholder={p.career_fields.includes("etc") ? "기타 분야 상세 (필수, 쉼표로)" : "구체적인 전공 등 (선택, 쉼표로)"}
+              onCommit={(v) => edit({ field_detail: v })}
+            />
+          </div>
+          <Field label="기관 (더할 학교·회사 이름, 쉼표로)" hint={`기존: ${(linked.organizations ?? []).join(", ") || "없음"}`}>
+            <ListInput value={p.organizations} onCommit={(v) => edit({ organizations: v })} />
+          </Field>
+        </div>
+      ) : (
+        <p className="mt-2 text-[12px] text-muted">
+          끄면 인물 정보는 그대로 두고 이 글만 연결해요. 진로 경로 한 줄: {oldSummary || "없음"} · 태그는 DB 값을 그대로 써요.
+        </p>
+      )}
+    </div>
   );
 }
 
