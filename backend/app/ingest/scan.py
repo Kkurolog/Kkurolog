@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 
 from app.ingest import text as textlib
 from app.ingest.transcript import CleanStats, split_header
+from app.rag.models import Usage, usage_from
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -177,8 +178,10 @@ class ClaudeScanner:
         self._client = client
         self.model = model
         self._max_tokens = max_tokens
+        self.last_usage: Usage | None = None  # 마지막 호출에 쓴 토큰 수 (실패한 호출도 비용이 들므로 남긴다)
 
     def scan(self, filename: str, lines: list[str]) -> AiScan:
+        self.last_usage = None
         body = textlib.numbered(lines).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         try:
             response = self._client.messages.create(
@@ -191,6 +194,7 @@ class ClaudeScanner:
         except Exception as err:  # 연결 실패·시간 초과·키 오류
             logger.error("인터뷰 훑기 호출 실패: %s", type(err).__name__)
             raise ScanError("AI 서버에 연결하지 못했어요. 잠시 후 '다시 훑기'를 눌러 주세요.") from None
+        self.last_usage = usage_from(response, self.model)
         if response.stop_reason == "refusal":
             raise ScanError("AI가 이 파일을 훑지 않았어요. 내용을 확인해 주세요.")
         if response.stop_reason == "max_tokens":

@@ -3,7 +3,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ImportStatus } from "@/lib/adminApi";
+import { formatDateTime, type ImportStatus, type UsageLine, type UsageStep, type UsageSummary } from "@/lib/adminApi";
 
 const STATUS_LABEL: Record<ImportStatus, string> = {
   scanning: "가릴 곳 찾는 중",
@@ -110,5 +110,70 @@ export function ProblemsBox({ problems, doneText, todoTitle, note }: { problems:
       )}
       {note && <p className="mt-2 text-[12px] text-muted">{note}</p>}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------- AI 사용량 (backend/app/ingest/usage.py)
+const USAGE_STEP: Record<UsageStep, string> = { scan: "훑기", analysis: "분석", embedding: "임베딩" };
+
+export function formatUsd(value: number): string {
+  if (value === 0) return "$0";
+  if (value < 0.01) return "$0.01 미만";
+  return `$${value.toFixed(2)}`;
+}
+
+const formatTokens = (n: number) => n.toLocaleString("ko-KR");
+
+export function usageTitle(u: UsageSummary): string {
+  return `AI·임베딩 ${u.calls}회 · 입력 ${formatTokens(u.input_tokens)} · 출력 ${formatTokens(u.output_tokens)} 토큰 (가격표 ${u.prices_checked} 기준 어림)`;
+}
+
+// 이 파일에 AI·임베딩을 부른 기록 (부를 때마다 한 줄, 다시 훑기·다시 분석 포함). 기록이 없으면 아무것도 그리지 않는다.
+export function UsageNotice({ lines, summary }: { lines?: UsageLine[]; summary?: UsageSummary | null }) {
+  if (!lines?.length || !summary) return null;
+  return (
+    <details className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-[12px] leading-relaxed text-body">
+      <summary className="cursor-pointer font-bold">
+        AI 사용량: {summary.calls}회 · 약 {formatUsd(summary.cost_usd)}
+        {summary.unpriced_calls > 0 && <span className="font-normal text-muted"> (가격표에 없는 모델 {summary.unpriced_calls}회 빠짐)</span>}
+      </summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[420px] text-left">
+          <thead className="text-muted">
+            <tr>
+              <th className="py-1 pr-3 font-normal">단계</th>
+              <th className="py-1 pr-3 font-normal">시각</th>
+              <th className="py-1 pr-3 text-right font-normal">입력 토큰</th>
+              <th className="py-1 pr-3 text-right font-normal">출력 토큰</th>
+              <th className="py-1 text-right font-normal">어림 비용</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((u, i) => (
+              <tr key={i} className="border-t border-line">
+                <td className="py-1 pr-3" title={u.model}>
+                  {USAGE_STEP[u.step]}
+                </td>
+                <td className="py-1 pr-3">{formatDateTime(u.at)}</td>
+                <td className="py-1 pr-3 text-right">{formatTokens(u.input_tokens)}</td>
+                <td className="py-1 pr-3 text-right">{formatTokens(u.output_tokens)}</td>
+                <td className="py-1 text-right">{u.cost_usd === null ? "—" : formatUsd(u.cost_usd)}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-line font-bold">
+              <td className="py-1 pr-3" colSpan={2}>
+                합계
+              </td>
+              <td className="py-1 pr-3 text-right">{formatTokens(summary.input_tokens)}</td>
+              <td className="py-1 pr-3 text-right">{formatTokens(summary.output_tokens)}</td>
+              <td className="py-1 text-right">{formatUsd(summary.cost_usd)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-muted">
+        가격표({summary.prices_checked} 확인)로 계산한 어림값이에요. 출력 토큰에는 AI가 생각한 토큰도 들어 있어요. 정확한 청구액은 Anthropic·OpenAI 콘솔에서 봐 주세요.
+      </p>
+    </details>
   );
 }

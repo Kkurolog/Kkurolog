@@ -10,6 +10,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { UploadIcon } from "@/components/icons";
 import { AdminPage, ErrorNotice, PageTitle, Pagination, tableWrap, td, th } from "@/components/admin/ui";
 import { ImportStatusPill } from "@/components/admin/ImportReview";
+import { formatUsd, usageTitle } from "@/components/admin/importUi";
 import {
   AdminApiError,
   deleteImport,
@@ -177,6 +178,7 @@ export default function ImportsPage() {
               <col className="w-[140px]" />
               <col className="w-[110px]" />
               <col className="w-[150px]" />
+              <col className="w-[110px]" />
               <col className="w-[190px]" />
             </colgroup>
             <thead>
@@ -186,6 +188,9 @@ export default function ImportsPage() {
                 <th scope="col" className={th}>상태</th>
                 <th scope="col" className={th}>사람 · 조각(확인)</th>
                 <th scope="col" className={th}>
+                  AI 비용<span className="font-normal text-muted"> (어림)</span>
+                </th>
+                <th scope="col" className={th}>
                   <span className="sr-only">동작</span>
                 </th>
               </tr>
@@ -193,12 +198,12 @@ export default function ImportsPage() {
             <tbody>
               {!data && (
                 <tr className="border-t border-line">
-                  <td colSpan={5} className={`${td} text-center text-muted`}>불러오는 중…</td>
+                  <td colSpan={6} className={`${td} text-center text-muted`}>불러오는 중…</td>
                 </tr>
               )}
               {data?.items.length === 0 && (
                 <tr className="border-t border-line">
-                  <td colSpan={5} className={`${td} text-center text-muted`}>아직 올린 파일이 없어요.</td>
+                  <td colSpan={6} className={`${td} text-center text-muted`}>아직 올린 파일이 없어요.</td>
                 </tr>
               )}
               {data?.items.map((item) => (
@@ -213,6 +218,9 @@ export default function ImportsPage() {
                   </td>
                   <td className={`${td} text-body`}>
                     {item.summary ? `${item.summary.people}명 · ${item.summary.chunks}개 (${item.summary.confirmed})` : "—"}
+                  </td>
+                  <td className={`${td} text-body`} title={item.usage ? usageTitle(item.usage) : undefined}>
+                    {item.usage ? formatUsd(item.usage.cost_usd) : "—"}
                   </td>
                   <td className={`${td} text-right whitespace-nowrap`}>
                     {(item.status === "review" || item.status === "published" || item.status === "cleaning") && (

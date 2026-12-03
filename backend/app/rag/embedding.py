@@ -28,11 +28,14 @@ class OpenAIEmbedder:
         self._client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], **kwargs)
         self._model = model
         self._batch_size = batch_size
+        self.last_tokens = 0  # 마지막 embed() 에서 쓴 토큰 수 (인터뷰 넣기 비용 기록용)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         vectors: list[list[float]] = []
+        self.last_tokens = 0
         for start in range(0, len(texts), self._batch_size):
             batch = texts[start : start + self._batch_size]
             res = self._client.embeddings.create(model=self._model, input=batch)
+            self.last_tokens += int(getattr(getattr(res, "usage", None), "total_tokens", 0) or 0)
             vectors.extend(item.embedding for item in sorted(res.data, key=lambda d: d.index))
         return vectors

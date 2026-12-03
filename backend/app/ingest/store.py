@@ -17,6 +17,7 @@ from app.mail.store import StoreError, base_rest_url
 
 TIMEOUT_SECONDS = 30
 LIST_COLUMNS = "id,filename,status,error,summary,source_id,created_at,updated_at,analyzed_at,published_at"
+USAGE_COLUMN = "usage"  # 0009_import_usage.sql 로 생긴다. 없는 DB에서는 목록을 이 칸 없이 다시 읽는다
 
 
 class ImportNotConfigured(Exception):
@@ -56,11 +57,19 @@ class SupabaseImportStore:
         return self._request("POST", "import_files", json=rows, prefer="return=representation") or []
 
     def list_imports(self, offset: int, limit: int) -> tuple[list[dict], int]:
-        return self._request(
-            "GET", "import_files",
-            params={"select": LIST_COLUMNS, "order": "created_at.desc,id.desc", "offset": str(offset), "limit": str(limit)},
-            prefer="count=exact", with_count=True,
-        )
+        def fetch(columns: str):
+            return self._request(
+                "GET", "import_files",
+                params={"select": columns, "order": "created_at.desc,id.desc", "offset": str(offset), "limit": str(limit)},
+                prefer="count=exact", with_count=True,
+            )
+
+        try:
+            return fetch(f"{LIST_COLUMNS},{USAGE_COLUMN}")
+        except StoreError as err:
+            if err.code != "42703":  # 42703 = 없는 칸 (0009 실행 전)
+                raise
+            return fetch(LIST_COLUMNS)
 
     def get_import(self, import_id: str) -> dict | None:
         rows = self._request("GET", "import_files", params={"select": "*", "id": f"eq.{import_id}"}) or []

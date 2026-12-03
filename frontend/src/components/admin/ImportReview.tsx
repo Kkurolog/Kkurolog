@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../ConfirmDialog";
 import ImportScanReview from "./ImportScanReview";
-import { areaCls, Field, inputCls, ProblemsBox, saveBtn, mainBtn, Section, Shell, smallBtn } from "./importUi";
+import { areaCls, Field, inputCls, ProblemsBox, saveBtn, mainBtn, Section, Shell, smallBtn, UsageNotice } from "./importUi";
 import { ErrorNotice } from "./ui";
 import {
   AdminApiError,
@@ -282,6 +282,7 @@ export default function ImportReview({ id }: { id: string }) {
         </div>
       )}
       {item.status === "failed" && <ErrorNotice message={item.error ?? "분석하지 못했어요. '다시 분석'을 눌러 주세요."} />}
+      {!draft && <UsageNotice lines={detail.usage} summary={item.usage} />}
       {published && (
         <div className="mb-6 rounded-2xl bg-sky px-5 py-4 text-[13px] leading-6 text-ink">
           {formatDateTime(item.published_at)}에 공개했어요 (글 번호 <b>{item.source_id}</b>). 올린 원문은 지웠고, 아래는 공개한 내용이에요. 공개한 조각을 고치려면 Supabase에서 직접 고쳐야 해요.
@@ -358,6 +359,7 @@ export default function ImportReview({ id }: { id: string }) {
               </div>
               {draft.note && <p className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-[12px] text-body">AI 메모: {draft.note}</p>}
               {draft.prep && <PrepNotice prep={draft.prep} />}
+              <UsageNotice lines={detail.usage} summary={item.usage} />
             </Section>
 
             {/* 개인정보 */}
