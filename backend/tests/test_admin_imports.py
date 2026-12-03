@@ -541,6 +541,16 @@ def test_mentor_draft_returns_draft_usage_and_warnings(env, headers, monkeypatch
     assert writer.calls == 1 and store.published == []  # 아무것도 저장하지 않는다
 
 
+def test_mentor_draft_warns_about_path_not_in_tags():
+    """인물 태그에 없는 경로 이름이 초안에 있으면 알려 준다 (태그에 있는 경로는 알리지 않는다)."""
+    from app.ingest.mentor_draft import MentorDraft, name_warnings
+
+    person = {"career_paths": ["alternative_university", "startup"], "organizations": []}
+    warnings = name_warnings(MentorDraft(summary="엑시트하고 창업했어요.", topics=["해외 대학 진학", "창업 준비"]), person)
+    assert len(warnings) == 1 and "해외 대학" in warnings[0] and "창업" not in warnings[0]
+    assert name_warnings(MentorDraft(summary="엑시트하고 창업했어요.", topics=["창업 준비"]), person) == []
+
+
 def test_mentor_draft_errors(env, headers, monkeypatch):
     from app.ingest.mentor_draft import MentorDraftError
 
@@ -572,8 +582,9 @@ def test_mentor_writer_reads_structured_output():
                                    usage=SimpleNamespace(input_tokens=10, output_tokens=5))
 
     writer = ClaudeMentorWriter("claude-haiku-5-5", client=SimpleNamespace(messages=Messages()))
-    draft = writer.draft({"path_summary": "거캠 엑시트 → <여행>"}, MOMO_CHUNKS)
-    assert draft.summary == "여행을 다녀왔어요." and draft.topics == ["가", "나", "다", "라", "마"]
+    draft = writer.draft({"path_summary": "거캠 엑시트 → <여행>", "career_paths": ["gap_year", "etc"], "career_fields": ["design_art"]}, MOMO_CHUNKS)
+    assert "<tags>갭이어, 디자인·예술</tags>" in sent["messages"][0]["content"]  # 사람이 확인한 태그를 같이 보낸다
+    assert draft.summary == "여행을 다녀왔어요." and draft.topics == ["가", "나", "다", "라"]
     assert sent["model"] == "claude-haiku-5-5" and "&lt;여행&gt;" in sent["messages"][0]["content"]
     assert "Q: 엑시트하고 뭐 했어요?" in sent["messages"][0]["content"]
     assert writer.last_usage.input_tokens == 10
