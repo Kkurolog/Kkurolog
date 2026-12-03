@@ -86,7 +86,9 @@ function readMaskRequest(lines: string[]): string | null {
   }
   return null;
 }
-const wantsMasking = (value: string | null) => !!value && !/^(없|아니|x|X|no|No)/.test(value);
+// backend scan.wants_masking 과 같게: '없음'·'모름'은 안전장치를 켜지 않는다 ('모름'은 화면이 따로 눈에 띄게 알린다)
+const wantsMasking = (value: string | null) => !!value && !/^(없|아니|모름|모르|x|X|no|No|unknown)/.test(value);
+const maskUnknown = (value: string | null) => !!value && /^(모름|모르|unknown)/.test(value);
 
 const where = (f: Pick<Finding, "start" | "end">) => (f.start === f.end ? `${f.start}줄` : `${f.start}~${f.end}줄`);
 
@@ -423,10 +425,17 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
                   졸업생이 공개를 걱정한 이야기예요. 요청이 이야기보다 먼저 나올 때가 많아요. 줄 범위가 맞는지 원문에서 확인하고 고쳐 주세요.
                 </p>
               </div>
-              {maskRequest && (
-                <p className="rounded-xl bg-accent/40 px-3 py-2 text-[13px] text-ink">
-                  <b>머리말에 적힌 요청:</b> {maskRequest}
+              {maskRequest && maskUnknown(maskRequest) ? (
+                <p className="rounded-xl border-2 border-accent bg-accent/30 px-3 py-2 text-[13px] text-ink">
+                  <b>졸업생이 가려 달라고 했는지 모르는 인터뷰예요.</b> 올릴 때 &apos;모름&apos;을 골랐어요. &quot;그대로 나가요?&quot;, &quot;빼 주세요&quot; 같은 말이
+                  없는지 원문을 끝까지 한 번 더 꼼꼼히 봐 주세요.
                 </p>
+              ) : (
+                maskRequest && (
+                  <p className="rounded-xl bg-accent/40 px-3 py-2 text-[13px] text-ink">
+                    <b>올릴 때 적은 요청:</b> {maskRequest}
+                  </p>
+                )
               )}
               {requested.length === 0 && (
                 <p className="text-[13px] text-body">

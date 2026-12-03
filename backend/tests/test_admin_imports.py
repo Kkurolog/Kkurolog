@@ -524,3 +524,71 @@ def test_list_falls_back_when_usage_column_is_missing():
     store = SupabaseImportStore("https://x.supabase.co", "key", client=httpx.Client(transport=httpx.MockTransport(handler)))
     assert store.list_imports(0, 20) == ([], 0)
     assert len(seen) == 2 and "usage" in seen[0] and "usage" not in seen[1]
+
+
+# ---------------------------------------------------------------- 올리기 화면 입력 칸 (meta → 머리말, app/ingest/upload_meta.py)
+META = {"date": "2026-11-20", "date_unknown": False, "nickname": "감자", "visibility": "L2",
+        "mask_request": "yes", "mask_note": "학교 이름", "memo": ""}
+
+
+def test_upload_with_meta_builds_the_header(env, headers):
+    env["analyzer"].result = ai_result(date="2020-01-01", segments=[], pii=[])
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": RAW, "meta": META}]}, headers=headers)
+    assert res.status_code == 201, res.text
+    import_id = res.json()[0]["id"]
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert detail["raw_text"].startswith("---\n인터뷰날짜: 2026-11-20\n별명: 감자\n공개등급: L2\n가려달라는요청: 있음 - 학교 이름\n---\n")
+    assert detail["draft"]["source"]["published_at"] == "2026-11-20"  # AI 추측(2020-01-01) 대신 입력 값
+    assert detail["draft"]["source"]["visibility"] == "L2"
+    assert detail["draft"]["prep"]["header"]["mask_request"] == "있음 - 학교 이름"
+
+
+def test_upload_meta_errors_name_the_file_and_field(env, headers):
+    for bad, word in (({"date": "2026/11/20"}, "YYYY-MM-DD"), ({"mask_request": ""}, "가려 달라는 요청"),
+                      ({"visibility": "L9"}, "공개 등급"), ({"date": None}, "인터뷰 날짜")):
+        res = client.post("/admin/imports", json={"files": [{"filename": "a.txt", "text": RAW, "meta": {**META, **bad}}]},
+                          headers=headers)
+        assert res.status_code == 422 and res.json()["detail"].startswith("a.txt: ") and word in res.json()["detail"]
+    res = client.post("/admin/imports", json={"files": [{"filename": "a.txt", "text": RAW, "meta": {**META, "이상한칸": 1}}]},
+                      headers=headers)
+    assert res.status_code == 422  # 모르는 칸은 받지 않는다
+    assert env["store"].rows == {}  # 하나라도 틀리면 아무것도 저장하지 않는다
+
+
+def test_upload_meta_replaces_txt_header(env, headers):
+    raw = "---\n인터뷰날짜: 2025-01-01\n화자: 하루=진행자, 감자=졸업생\n공개등급: L3\n가려달라는요청: 없음\n---\n" + RAW
+    meta = {**META, "visibility": "L1", "mask_request": "unknown", "mask_note": ""}
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": raw, "meta": meta}]}, headers=headers)
+    header = client.get(f"/admin/imports/{res.json()[0]['id']}", headers=headers).json()["draft"]["prep"]["header"]
+    assert header == {"date": "2026-11-20", "nickname": "감자", "speakers": "하루=진행자, 감자=졸업생", "visibility": "L1",
+                      "mask_request": "모름"}
+
+
+def test_upload_without_meta_is_unchanged(env, headers):
+    """meta 가 없는 요청(옛 화면·스크립트): 지금처럼 txt 를 그대로 정리만 한다."""
+    raw = "---\n인터뷰날짜: 2025-01-01\n공개등급: L3\n---\n" + RAW
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": raw}]}, headers=headers)
+    detail = client.get(f"/admin/imports/{res.json()[0]['id']}", headers=headers).json()
+    assert detail["raw_text"].startswith("---\n인터뷰날짜: 2025-01-01\n공개등급: L3\n---\n")
+    assert detail["draft"]["source"]["visibility"] == "L3"
+
+
+def test_mask_request_unknown_does_not_block_confirm(staged, headers):
+    """가려달라는요청 '모름'은 안전장치를 켜지 않는다 (요청 구간 없이도 확정할 수 있다)."""
+    meta = {**META, "mask_request": "unknown", "mask_note": ""}
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": SCAN_RAW, "meta": meta}]}, headers=headers)
+    import_id = res.json()[0]["id"]
+    findings = client.get(f"/admin/imports/{import_id}/scan", headers=headers).json()["scan"]["findings"]
+    for f in findings:
+        f["action"] = "keep"
+    saved = client.put(f"/admin/imports/{import_id}/scan", json={"findings": findings, "header_ack": False}, headers=headers).json()
+    assert saved["problems"] == []
+
+    meta = {**META, "mask_request": "yes"}  # '있음'이면 지금처럼 막는다
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": SCAN_RAW, "meta": meta}]}, headers=headers)
+    import_id = res.json()[0]["id"]
+    findings = client.get(f"/admin/imports/{import_id}/scan", headers=headers).json()["scan"]["findings"]
+    for f in findings:
+        f["action"] = "keep"
+    saved = client.put(f"/admin/imports/{import_id}/scan", json={"findings": findings, "header_ack": False}, headers=headers).json()
+    assert any("가려달라는요청" in p for p in saved["problems"])

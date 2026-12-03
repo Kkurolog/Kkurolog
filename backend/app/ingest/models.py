@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.ingest.tags import FIELD_TAGS, PATH_TAGS, TOPIC_TAGS
 from app.ingest.scan import Finding, ScanState
 from app.ingest.transcript import PrepReport
+from app.ingest.upload_meta import UploadMeta
 from app.ingest.usage import UsageLine, UsageSummary
 
 PERSON_ID_PATTERN = r"^p-[a-z0-9][a-z0-9-]{0,60}$"
@@ -156,6 +157,8 @@ class ImportDraft(BaseModel):
 class UploadedText(BaseModel):
     filename: str = Field(..., min_length=1, max_length=200)
     text: str = Field(..., min_length=1, max_length=MAX_FILE_CHARS)
+    # 올리기 화면에서 입력한 머리말 값 (app/ingest/upload_meta.py). 있으면 서버가 머리말을 만들어 붙인다. 없으면 지금처럼
+    meta: UploadMeta | None = None
 
 
 class UploadRequest(BaseModel):

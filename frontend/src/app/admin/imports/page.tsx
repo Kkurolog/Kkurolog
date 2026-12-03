@@ -23,8 +23,10 @@ import {
   uploadImports,
   type ImportItem,
   type Paged,
+  type UploadMeta,
 } from "@/lib/adminApi";
-import { readTextFile } from "@/lib/importChecks";
+import { metaFromHeader, metaProblems, readHeader, readTextFile } from "@/lib/importChecks";
+import UploadMetaForm, { type StagedFile } from "@/components/admin/UploadMetaForm";
 
 const POLL_MS = 4000;
 
@@ -36,6 +38,7 @@ export default function ImportsPage() {
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [toDelete, setToDelete] = useState<ImportItem | null>(null);
+  const [staged, setStaged] = useState<StagedFile[]>([]); // 골랐지만 아직 올리지 않은 파일 (칸을 채우는 중)
   const inputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -59,6 +62,7 @@ export default function ImportsPage() {
     return () => window.clearInterval(timer);
   }, [analyzing, load]);
 
+  // 1단계: 파일을 고르면 '올릴 파일'에 쌓는다 (txt 머리말이 있으면 그 값으로 칸을 미리 채운다)
   async function handleFiles(list: FileList | File[]) {
     const files = Array.from(list).filter((f) => f.name.toLowerCase().endsWith(".txt"));
     const skipped = Array.from(list).length - files.length;
@@ -66,11 +70,10 @@ export default function ImportsPage() {
       setMessage({ text: "txt 파일만 올릴 수 있어요.", error: true });
       return;
     }
-    if (files.length > MAX_IMPORT_FILES) {
+    if (staged.length + files.length > MAX_IMPORT_FILES) {
       setMessage({ text: `한 번에 ${MAX_IMPORT_FILES}개까지 올릴 수 있어요. 나눠서 올려 주세요.`, error: true });
       return;
     }
-    setUploading(true);
     setMessage(null);
     try {
       const texts = await Promise.all(files.map(async (f) => ({ filename: f.name, text: await readTextFile(f) })));
@@ -78,18 +81,71 @@ export default function ImportsPage() {
       if (tooLong) throw new AdminApiError(422, `${tooLong.filename}: ${MAX_IMPORT_CHARS.toLocaleString()}자를 넘어요. 파일을 나눠 올려 주세요.`);
       const empty = texts.find((t) => !t.text.trim());
       if (empty) throw new AdminApiError(422, `${empty.filename}: 내용이 비어 있어요.`);
-      const saved = await uploadImports(texts);
-      setMessage({
-        text: `${saved.length}개 파일을 올렸어요. AI가 분석하는 중이에요 (파일마다 1분 안팎).${skipped ? ` txt가 아닌 파일 ${skipped}개는 뺐어요.` : ""}`,
-        error: false,
+      const added: StagedFile[] = texts.map((t) => {
+        const header = readHeader(t.text);
+        const fromTxt = header ? metaFromHeader(header.values) : {};
+        return {
+          key: `${t.filename}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          filename: t.filename,
+          text: t.text,
+          meta: { visibility: "L1", ...fromTxt },
+          prefilled: Object.keys(fromTxt).length > 0,
+          unread: header?.unread ?? 0,
+          speakers: header?.values.speakers ?? null,
+        };
       });
+      setStaged((s) => [...s, ...added]);
+      if (skipped) setMessage({ text: `txt가 아닌 파일 ${skipped}개는 뺐어요.`, error: false });
+    } catch (err) {
+      setMessage({ text: err instanceof AdminApiError ? err.message : "파일을 읽지 못했어요.", error: true });
+    } finally {
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  const updateStaged = (key: string, patch: Partial<UploadMeta>) =>
+    setStaged((s) => s.map((f) => (f.key === key ? { ...f, meta: { ...f.meta, ...patch } } : f)));
+
+  // 첫 파일의 공개 등급·가려 달라는 요청·메모를 나머지에 복사 (날짜·별명은 파일마다 달라서 복사하지 않는다)
+  function copyFirstToAll() {
+    setStaged((s) => {
+      if (s.length < 2) return s;
+      const { visibility, mask_request, mask_note, memo } = s[0].meta;
+      return s.map((f, i) => (i === 0 ? f : { ...f, meta: { ...f.meta, visibility, mask_request, mask_note, memo } }));
+    });
+  }
+
+  const stagedReady = staged.length > 0 && staged.every((f) => metaProblems(f.meta).length === 0);
+
+  // 2단계: 칸을 다 채우면 올린다 → 파일마다 AI 가 뒤에서 분석한다
+  async function uploadStaged() {
+    if (!stagedReady) return;
+    setUploading(true);
+    setMessage(null);
+    try {
+      const saved = await uploadImports(
+        staged.map((f) => ({
+          filename: f.filename,
+          text: f.text,
+          meta: {
+            date: f.meta.date_unknown ? null : f.meta.date ?? null,
+            date_unknown: !!f.meta.date_unknown,
+            nickname: (f.meta.nickname ?? "").trim(),
+            visibility: f.meta.visibility ?? "L1",
+            mask_request: f.meta.mask_request ?? "unknown",
+            mask_note: f.meta.mask_request === "yes" ? (f.meta.mask_note ?? "").trim() : "",
+            memo: (f.meta.memo ?? "").trim(),
+          },
+        })),
+      );
+      setStaged([]);
+      setMessage({ text: `${saved.length}개 파일을 올렸어요. AI가 분석하는 중이에요 (파일마다 1분 안팎).`, error: false });
       setPage(1);
       load();
     } catch (err) {
       setMessage({ text: err instanceof AdminApiError ? err.message : "파일을 올리지 못했어요.", error: true });
     } finally {
       setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
     }
   }
 
@@ -157,13 +213,64 @@ export default function ImportsPage() {
             uploading ? "pointer-events-none bg-line text-muted" : "bg-brand hover:bg-brand-dark"
           }`}
         >
-          {uploading ? "올리는 중…" : "파일 고르기"}
+          {staged.length ? "파일 더 고르기" : "파일 고르기"}
         </label>
       </div>
       {message && (
         <p role={message.error ? "alert" : "status"} className={`mt-3 text-[13px] ${message.error ? "text-danger" : "text-body"}`}>
           {message.text}
         </p>
+      )}
+
+      {/* 올릴 파일: 파일마다 머리말 칸을 채운다 */}
+      {staged.length > 0 && (
+        <section aria-label="올릴 파일" className="mt-6 flex flex-col gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-[16px] font-bold text-ink">올릴 파일 {staged.length}개</h2>
+              <p className="mt-0.5 text-[12px] text-muted">녹음을 직접 듣지 않았다면 &apos;모름&apos;을 고르세요. 원문 확인 때 더 꼼꼼히 보면 돼요.</p>
+            </div>
+            {staged.length > 1 && (
+              <button
+                type="button"
+                onClick={copyFirstToAll}
+                disabled={uploading}
+                title="공개 등급·가려 달라는 요청·메모만 복사해요. 날짜·별명은 파일마다 넣어 주세요."
+                className="h-8 rounded-full border border-line bg-surface px-3 text-[12px] text-body hover:border-brand hover:text-brand disabled:opacity-50"
+              >
+                첫 파일 값을 모두에 적용
+              </button>
+            )}
+          </div>
+          {staged.map((f) => (
+            <UploadMetaForm
+              key={f.key}
+              file={f}
+              disabled={uploading}
+              onChange={(patch) => updateStaged(f.key, patch)}
+              onRemove={() => setStaged((s) => s.filter((x) => x.key !== f.key))}
+            />
+          ))}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {!stagedReady && <span className="text-[12px] text-muted">모든 파일의 * 칸을 채우면 올릴 수 있어요.</span>}
+            <button
+              type="button"
+              onClick={() => setStaged([])}
+              disabled={uploading}
+              className="h-10 rounded-full px-4 text-[13px] text-muted hover:bg-sky hover:text-danger-dark disabled:opacity-50"
+            >
+              모두 지우기
+            </button>
+            <button
+              type="button"
+              onClick={uploadStaged}
+              disabled={!stagedReady || uploading}
+              className="h-10 rounded-full bg-brand px-6 text-[13px] font-bold text-white hover:bg-brand-dark disabled:bg-line disabled:text-muted"
+            >
+              {uploading ? "올리는 중…" : `${staged.length}개 올리기`}
+            </button>
+          </div>
+        </section>
       )}
 
       {/* 목록 */}

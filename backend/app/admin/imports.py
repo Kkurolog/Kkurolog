@@ -35,6 +35,7 @@ from app.ingest import store as store_module
 from app.ingest import scan as scanlib
 from app.ingest import text as textlib
 from app.ingest import transcript
+from app.ingest import upload_meta
 from app.ingest import usage as usagelib
 from app.ingest.analyzer import Analyzer, AnalyzeError, ClaudeAnalyzer
 from app.ingest.draft import build_draft, build_rows, publish_problems
@@ -311,8 +312,15 @@ def upload(body: UploadRequest, background: BackgroundTasks) -> list[ImportItem]
     for f in body.files:
         if not textlib.normalize(f.text).strip():
             raise HTTPException(status_code=422, detail=f"{f.filename}: 내용이 비어 있어요.")
+        text = f.text
+        if f.meta is not None:
+            # 올리기 화면에서 입력한 값으로 머리말을 만들어 붙인다 (txt 에 있던 머리말은 뗀다). 그 뒤는 같다
+            wrong = upload_meta.problem(f.meta)
+            if wrong:
+                raise HTTPException(status_code=422, detail=f"{f.filename}: {wrong}")
+            text = upload_meta.apply(text, f.meta)
         # 받아쓰기 대본이면 한 가지 모양으로 바꾼다 (맞장구 빼기·받아쓰기 교정 포함). 줄 번호는 바꾼 뒤 글 기준
-        std = transcript.standardize(f.text)
+        std = transcript.standardize(text)
         if not std.text.strip():
             raise HTTPException(status_code=422, detail=f"{f.filename}: 맞장구 말고는 내용이 없어요.")
         rows.append({"id": _new_id(today), "filename": f.filename.strip()[:200],
