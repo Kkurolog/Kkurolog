@@ -6,7 +6,7 @@
 // 확정은 되돌릴 수 없다 (원문을 고친 글로 덮어쓰고, 찾은 곳 목록은 지운다). 규칙: backend/app/ingest/scan.py
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../ConfirmDialog";
 import { areaCls, Field, inputCls, mainBtn, ProblemsBox, saveBtn, Section, Shell, smallBtn, UsageNotice } from "./importUi";
 import { ErrorNotice } from "./ui";
@@ -104,6 +104,7 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
   const [view, setView] = useState<"raw" | "preview">("raw");
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
   const rawRef = useRef<HTMLDivElement>(null);
+  const addBarRef = useRef<HTMLDivElement>(null);
 
   const lines = useMemo(() => detail.raw_text.split("\n"), [detail.raw_text]);
   const maskRequest = useMemo(() => readMaskRequest(lines), [lines]);
@@ -123,6 +124,12 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
       })
       .catch((err) => setLoadError(err instanceof AdminApiError ? err.message : "찾은 곳을 불러오지 못했어요."));
   }, [id, apply]);
+
+  // 줄을 고르면 '찾은 곳 더하기' 상자가 화면 안에 들어오게 (원문 칸 아래에 붙는다)
+  const hasSelection = selection !== null;
+  useEffect(() => {
+    if (hasSelection) addBarRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [hasSelection]);
 
   // 저장하지 않고 나가려 하면 브라우저가 한 번 묻는다
   useEffect(() => {
@@ -191,6 +198,17 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
 
   function pickLine(n: number, extend: boolean) {
     setSelection((sel) => (extend && sel ? { start: Math.min(sel.start, n), end: Math.max(sel.end, n) } : { start: n, end: n }));
+  }
+
+  // 아직 처리를 고르지 않은 곳으로: 접힌 묶음을 펼치고 그 카드와 원문 줄을 보여 준다
+  function goToWaiting() {
+    const next = findings.find((f) => f.action === null);
+    if (!next) return;
+    const card = document.getElementById(`finding-${next.id}`);
+    const folded = card?.closest("details");
+    if (folded) folded.open = true;
+    window.setTimeout(() => card?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
+    scrollToLine(next.start);
   }
 
   function scrollToLine(line: number) {
@@ -309,8 +327,9 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
       {result && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
           {/* 왼쪽: 원문 ↔ 처리 미리 보기 */}
-          <section aria-label="원문" className="lg:sticky lg:top-6 lg:self-start">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          {/* 넓은 화면: 화면 높이에 맞춘 세로 칸. 원문 칸이 남은 높이를 채우고, 줄을 고르면 원문 칸이 줄어들어 아래 상자가 잘리지 않는다 */}
+          <section aria-label="원문" className="flex flex-col lg:sticky lg:top-6 lg:h-[calc(100dvh-3rem)] lg:self-start">
+            <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
               <div role="tablist" aria-label="원문 보기" className="flex gap-1 rounded-full bg-sky p-1">
                 {(["raw", "preview"] as const).map((v) => (
                   <button
@@ -338,8 +357,8 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
 
             {view === "raw" ? (
               <>
-                <p className="mb-2 text-[11px] text-muted">줄 번호를 누르면 그 줄을 골라요. Shift를 누른 채 다른 줄 번호를 누르면 사이의 줄까지 골라요.</p>
-                <div ref={rawRef} className="max-h-[70dvh] overflow-auto rounded-2xl border border-line bg-surface py-3 lg:max-h-[calc(100dvh-14rem)]">
+                <p className="mb-2 shrink-0 text-[11px] text-muted">줄 번호를 누르면 그 줄을 골라요. Shift를 누른 채 다른 줄 번호를 누르면 사이의 줄까지 골라요.</p>
+                <div ref={rawRef} className="max-h-[60dvh] overflow-auto rounded-2xl border border-line bg-surface py-3 lg:max-h-none lg:min-h-0 lg:flex-1">
                   {lines.map((line, i) => {
                     const n = i + 1;
                     const kinds = lineKinds.get(n);
@@ -370,6 +389,7 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
                 </div>
                 {selection && (
                   <AddBar
+                    barRef={addBarRef}
                     selection={selection}
                     lines={lines}
                     onCancel={() => setSelection(null)}
@@ -381,7 +401,7 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
                 )}
               </>
             ) : (
-              <div className="max-h-[70dvh] overflow-auto rounded-2xl border border-line bg-surface py-3 lg:max-h-[calc(100dvh-12rem)]">
+              <div className="max-h-[60dvh] overflow-auto rounded-2xl border border-line bg-surface py-3 lg:max-h-none lg:min-h-0 lg:flex-1">
                 {result.cleaned_text.split("\n").map((line, i) => (
                   <div key={i} className="flex gap-3 px-3 text-[13px] leading-6">
                     <span className="w-9 shrink-0 text-right text-[11px] leading-6 text-placeholder select-none">{i + 1}</span>
@@ -410,12 +430,19 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
               </div>
             )}
 
-            <ProblemsBox
-              problems={problems}
-              doneText="모두 처리했어요. 확정할 수 있어요."
-              todoTitle="확정 전에 남은 할 일"
-              note={dirty ? `고친 내용을 저장하면 남은 할 일을 다시 계산해요. (아직 고르지 않은 곳 ${waiting}개)` : undefined}
-            />
+            <div className="flex flex-col gap-2">
+              <ProblemsBox
+                problems={problems}
+                doneText="모두 처리했어요. 확정할 수 있어요."
+                todoTitle="확정 전에 남은 할 일"
+                note={dirty ? `고친 내용을 저장하면 남은 할 일을 다시 계산해요. (아직 고르지 않은 곳 ${waiting}개)` : undefined}
+              />
+              {waiting > 0 && (
+                <button type="button" onClick={goToWaiting} className={`${smallBtn} self-start`}>
+                  고르지 않은 곳으로 가기 ({waiting}개)
+                </button>
+              )}
+            </div>
 
             {/* 가려 달라고 한 내용 */}
             <section className="flex flex-col gap-3 rounded-2xl border-2 border-brand bg-surface p-4 sm:p-5">
@@ -587,7 +614,7 @@ function FindingCard({
   }
 
   return (
-    <article className={`flex flex-col gap-2 rounded-2xl border bg-surface ${compact ? "px-3 py-2" : "px-4 py-3"} ${f.action === null ? "border-brand/60" : "border-line"}`}>
+    <article id={`finding-${f.id}`} className={`flex scroll-mt-6 flex-col gap-2 rounded-2xl border bg-surface ${compact ? "px-3 py-2" : "px-4 py-3"} ${f.action === null ? "border-brand/60" : "border-line"}`}>
       <div className="flex flex-wrap items-center gap-2 text-[12px]">
         {!compact && <span className={`rounded-full px-2 py-0.5 font-bold ${KIND_PILL[f.kind]}`}>{KIND_NAME[f.kind]}</span>}
         <button type="button" onClick={onScroll} className="font-bold text-brand underline-offset-2 hover:underline">
@@ -699,6 +726,14 @@ function PiiGroup({
   const common = actions.size === 1 ? group[0].action : null;
   const waiting = group.filter((f) => f.action === null).length;
   const replacement = group.find((f) => f.action === "mask")?.replacement ?? "";
+  // 묶음 단추(모두 가리기·모두 그대로)로 나타낼 수 없는 처리 (고쳐 쓰기·빼기, 또는 곳마다 다르게 고름)
+  const status = waiting
+    ? null
+    : common === "rewrite" || common === "drop"
+      ? `처리함: ${ACTION_NAME[common]}`
+      : common === null
+        ? `처리함: ${[...actions].map((a) => ACTION_NAME[a as FindingAction]).join("·")} (곳마다 다름)`
+        : null;
 
   return (
     <div className={`flex flex-col gap-2 rounded-2xl border bg-surface px-4 py-3 ${waiting ? "border-brand/60" : "border-line"}`}>
@@ -707,6 +742,7 @@ function PiiGroup({
         <span className="text-[12px] text-muted">
           {kind ? PII_NAME[kind] : "기타"} · {group.length}곳{waiting ? ` · 고르지 않은 곳 ${waiting}개` : ""}
         </span>
+        {status && <span className="rounded-full bg-sky px-2 py-0.5 text-[12px] font-bold text-brand">{status}</span>}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <button
@@ -770,12 +806,14 @@ function PiiGroup({
 
 // ---------------------------------------------------------------- 고른 줄을 찾은 곳으로 더하기
 function AddBar({
+  barRef,
   selection,
   lines,
   onAdd,
   onCancel,
   onError,
 }: {
+  barRef: RefObject<HTMLDivElement | null>;
   selection: { start: number; end: number };
   lines: string[];
   onAdd: (item: Omit<Finding, "id">) => void;
@@ -808,7 +846,7 @@ function AddBar({
   }
 
   return (
-    <div className="mt-2 flex flex-col gap-2 rounded-2xl border-2 border-brand bg-surface px-4 py-3">
+    <div ref={barRef} className="mt-2 flex shrink-0 scroll-mb-4 flex-col gap-2 rounded-2xl border-2 border-brand bg-surface px-4 py-3">
       <p className="text-[13px] font-bold text-ink">{where(selection)} 고름 → 찾은 곳 더하기</p>
       <div className="flex flex-wrap items-center gap-2">
         <select
