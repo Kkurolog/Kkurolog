@@ -119,3 +119,12 @@ def test_pipeline_expands_only_search_text():
     RagPipeline(emb, InMemoryVectorStore([]), gen, RagSettings()).answer("서울랩 다닌 선배 있어요?")
     assert emb.texts == [f"서울랩 다닌 선배 있어요? ({MTA_SEARCH})"]
     assert all(MTA_SEARCH not in q for q in gen.questions)
+
+
+def test_expand_for_search_mondragon_and_exit():
+    """Mondragon 은 MTA 로, Exit 는 엑시트로 넓힌다. 덧붙일 말이 질문에 이미 있으면 그대로 둔다."""
+    assert glossary.expand_for_search("Mondragon 다닌 선배") == f"Mondragon 다닌 선배 ({MTA_SEARCH})"
+    assert glossary.expand_for_search("Exit 하고 뭐 했어요?") == "Exit 하고 뭐 했어요? (엑시트)"
+    assert glossary.expand_for_search("EXIT 준비") == "EXIT 준비 (엑시트)"
+    for q in ["엑시트하고 뭐 했어요?", "엑시트 후 진로", "졸업하고 뭐 해요?", "exiting 은 무슨 뜻", "MTA LEINN 몬드라곤 팀 아카데미 다 알려줘"]:
+        assert glossary.expand_for_search(q) == q, q

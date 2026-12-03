@@ -96,7 +96,12 @@ def expand_for_search(text: str, terms: tuple[Term, ...] | list[Term] | None = N
     인터뷰 글에는 'MTA'·'LEINN'으로 적혀 있어, 학생이 쓴 다른 이름(서울랩·레인·몬드라곤)만으로는 그 글과 덜 닮기 때문이다.
     답변 모델이 받는 질문은 바꾸지 않는다 (검색에만 쓴다)."""
     extra: list[str] = []
+    lowered = text.lower()
     for t in load_terms() if terms is None else terms:
-        if t.confirmed and t.search and t.search not in extra and any(_mentions(text, n) for n in (t.term, *t.aliases)):
+        if not (t.confirmed and t.search) or t.search in extra:
+            continue
+        if all(w.lower() in lowered for w in t.search.split()):
+            continue  # 덧붙일 말이 질문에 이미 다 있으면 그대로 둔다 ("엑시트하고 뭐 했어요?"는 바꾸지 않는다)
+        if any(_mentions(text, n) for n in (t.term, *t.aliases)):
             extra.append(t.search)
     return f"{text} ({' '.join(extra)})" if extra else text
