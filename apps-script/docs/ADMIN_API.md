@@ -146,7 +146,9 @@
 |---|---|
 | `POST /admin/imports` `{files: [{filename, text, meta?}]}` | 201 `ImportItem[]` (status `analyzing`). 뒤에서 AI 분석 → `review` 또는 `failed` |
 | `GET /admin/imports?page=&page_size=` | `{total, page, page_size, items: ImportItem[]}` (원문·초안 없음) |
-| `GET /admin/imports/people` | 연결할 인물 목록 `{id, nickname, path_summary, career_paths, career_fields}[]` (실명 없음) |
+| `GET /admin/imports/people` | 연결할 인물 목록 `{id, nickname, path_summary, career_paths, career_fields, path_label, as_of_date, exit_year, source_count, chunk_count, …}[]` (실명 없음) |
+| `GET /admin/imports/people/{person_id}/mentor-hints` | 멘토 추가 창이 미리 채울 값 `{tags[], topics[], status_short, status_year, chunk_count}` (AI 없음). 없는 인물 404 |
+| `POST /admin/imports/people/{person_id}/mentor-draft` | **유료 (AI 1번)**. 경험 요약·주제 초안 `{summary, topics[], warnings[], usage}`. 저장하지 않는다. 404 없는 인물 / 409 공개된 조각 없음 / 502 AI 실패 / 503 키 없음 |
 | `GET /admin/imports/{id}` | `{item, raw_text, draft}` |
 | `PUT /admin/imports/{id}/draft` | 초안 저장 (`review`일 때만, 아니면 409) |
 | `POST /admin/imports/{id}/analyze` | 다시 분석 (`failed`·`review`, 또는 15분 넘게 `analyzing`인 것) |

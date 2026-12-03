@@ -514,6 +514,32 @@ export function fetchImportPeople() {
   return request<PersonOption[]>("/admin/imports/people");
 }
 
+// 멘토 추가 창: 인터뷰 인물에서 미리 채울 값 (AI 없음)
+export type MentorHints = {
+  tags: string[]; // 주요 경험 태그 후보 (인물의 진로·분야 태그와 짧은 상세 값)
+  topics: string[]; // 답변 가능 주제 후보 (그 인물 조각에 많이 붙은 주제 태그)
+  status_short: string | null; // 가장 최근 인터뷰 근황 = 학생 화면 멘토 소개 줄
+  status_year: number | null;
+  chunk_count: number;
+};
+
+// 멘토 추가 창의 'AI로 초안 만들기' 결과 (저장되지 않는다. 창에서 확인하고 넣는다)
+export type MentorDraftResult = {
+  summary: string;
+  topics: string[];
+  warnings: string[];
+  usage: { model: string; input_tokens: number; output_tokens: number; cost_usd: number | null } | null;
+};
+
+export function fetchMentorHints(personId: string) {
+  return request<MentorHints>(`/admin/imports/people/${encodeURIComponent(personId)}/mentor-hints`);
+}
+
+// 유료: 누를 때마다 AI 를 한 번 부른다
+export function createMentorDraft(personId: string) {
+  return request<MentorDraftResult>(`/admin/imports/people/${encodeURIComponent(personId)}/mentor-draft`, { method: "POST" });
+}
+
 // ---------------------------------------------------------------- 화면 표시 도우미
 // "2026.11.17 18:42" (한국 시간)
 const dateFormat = new Intl.DateTimeFormat("ko-KR", {
