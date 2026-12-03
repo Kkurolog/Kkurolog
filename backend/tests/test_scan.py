@@ -186,3 +186,16 @@ def test_rule_findings_survive_the_limit():
     state = build_state(lines, ai(*many), model="fake")
     assert len(state.findings) == MAX_FINDINGS
     assert any(f.by == "rule" and f.text == "gamja@example.com" for f in state.findings)
+
+
+def test_overlapping_rewrites_are_a_problem():
+    """같은 줄을 두 곳에서 고쳐 쓰면 apply() 는 앞의 것만 쓴다 → 확정 전에 막는다 (사람이 모르게 고친 글이 사라지지 않게)."""
+    a = finding(id="a", kind="pii", start=5, end=5, text="왜", action="rewrite", replacement="하루: 그 학교를 고른 이유는요?")
+    b = finding(id="b", kind="pii", start=5, end=5, text="학교", action="rewrite", replacement="하루: 왜 골랐어요?")
+    msgs = problems(LINES, ScanState(findings=[a, b]))
+    assert len(msgs) == 1 and "5번째 줄: 고쳐 쓰기가 다른 곳과 겹쳐요" in msgs[0]
+    assert problems(LINES, ScanState(findings=[a, b.model_copy(update={"action": "keep"})])) == []
+    wide = finding(id="c", kind="sensitive", start=3, end=6, action="rewrite", replacement="고친 글")
+    assert len(problems(LINES, ScanState(findings=[a, wide]))) == 1  # 범위가 일부만 겹쳐도
+    apart = finding(id="d", kind="sensitive", start=6, end=7, action="rewrite", replacement="고친 글")
+    assert problems(LINES, ScanState(findings=[a, apart])) == []

@@ -281,6 +281,15 @@ def problems(lines: list[str], state: ScanState, header: dict[str, str] | None =
                 out.append(f"{where}: 가릴 글자가 그 줄에 없어요. '고쳐 쓰기'로 직접 고쳐 주세요.")
         if f.action == "rewrite" and not f.replacement.strip():
             out.append(f"{where}: 고쳐 쓴 글을 적어 주세요.")
+    # 고쳐 쓰기가 같은 줄에서 겹치면 apply() 는 앞의 것만 쓰고 뒤의 것은 버린다 → 사람이 모르게 글이 사라지지 않게 막는다
+    rewrites = sorted((f for f in state.findings if f.action == "rewrite" and f.replacement.strip()
+                       and 1 <= f.start <= f.end <= total), key=lambda f: (f.start, f.end))
+    seen_end = 0
+    for f in rewrites:
+        if f.start <= seen_end:
+            where = f"{f.start}번째 줄" if f.start == f.end else f"{f.start}~{f.end}번째 줄"
+            out.append(f"{where}: 고쳐 쓰기가 다른 곳과 겹쳐요. 한 곳만 고쳐 쓰고(필요한 내용을 모두 담아서) 나머지는 '그대로'로 바꿔 주세요.")
+        seen_end = max(seen_end, f.end)
     if wants_masking(header or {}) and not state.header_ack:
         handled = any(f.kind == "requested" and f.action in ("drop", "mask", "rewrite") for f in state.findings)
         if not handled:
