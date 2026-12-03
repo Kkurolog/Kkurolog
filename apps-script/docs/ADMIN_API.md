@@ -176,9 +176,10 @@
   - 0009를 실행하기 전 DB에서는 기록을 건너뛰고 `usage`가 `null`/`[]`입니다. 나머지 동작은 같습니다.
 
 - **올리기 `meta`** (선택, `backend/app/ingest/upload_meta.py`): 올리기 화면에서 파일마다 입력한 머리말 값입니다.
-  `{date: "YYYY-MM-DD" | null, date_unknown: bool, nickname, visibility: "L1"|"L2"|"L3", mask_request: "yes"|"no"|"unknown", mask_note, memo}`
+  `{title, date: "YYYY-MM-DD" | null, date_unknown: bool, nickname, visibility: "L1"|"L2"|"L3", mask_request: "yes"|"no"|"unknown", mask_note, memo}`
   - 서버가 이 값으로 머리말(`---` 사이)을 만들어 원문 맨 위에 붙입니다. txt에 있던 머리말은 떼고, `화자` 줄만 옮깁니다.
   - 검사: 날짜와 `date_unknown` 중 하나만, 날짜는 실제 있는 날, 등급·요청은 위 값 중 하나, 별명 50자·메모 200자까지, 줄바꿈·`#` 금지, `mask_note`는 요청 `yes`일 때만, 모르는 칸 금지. 틀리면 422 `"파일이름: 문제"` (하나라도 틀리면 아무것도 저장하지 않음).
+  - `title`(100자까지, 줄바꿈·`#` 금지)이 비어 있지 않으면 머리말 `제목:` 줄이 되고, 초안의 `source.title`과 저장되는 `filename`(`title` + `.txt`)이 이 값이 됩니다. 비우면 예전처럼(AI 제목, 올린 파일 이름).
   - `meta`가 없으면 지금처럼 txt 머리말을 그대로 읽습니다.
 - `raw_text`는 올린 글 그대로가 아니라 **자동 정리를 거친 글**입니다 (받아쓰기 대본이면 `이름: 말` 모양, 맞장구·시간 표시 없음, 받아쓰기 교정 적용). 줄 번호도 이 글 기준입니다.
 - `draft.prep`: 올릴 때 자동으로 한 정리 기록 `{format, turns, dropped_backchannels, removed_footer_lines, header, corrections: [{line, before, after}], corrections_total} | null`. 서버가 채웁니다. `PUT …/draft`로 다른 값을 보내도 서버 기록으로 덮어씁니다.

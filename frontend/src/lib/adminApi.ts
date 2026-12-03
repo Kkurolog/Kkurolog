@@ -433,6 +433,7 @@ export const MAX_IMPORT_CHARS = 100_000;
 
 // 올리기 화면에서 파일마다 입력한 머리말 값 (backend/app/ingest/upload_meta.py 의 UploadMeta). 서버가 머리말을 만들어 붙인다
 export type UploadMeta = {
+  title: string; // 글 제목. 화면은 파일 이름(.txt 뺀 것)을 기본값으로 채운다. 비우면 AI 제목·파일 이름 (예전과 같음)
   date: string | null; // YYYY-MM-DD
   date_unknown: boolean;
   nickname: string;

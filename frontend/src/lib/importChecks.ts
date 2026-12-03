@@ -8,11 +8,13 @@ export const VISIBILITY_OPTIONS: { value: UploadMeta["visibility"]; label: strin
   { value: "L2", label: "익명으로 원문 구간까지 보여줌" },
   { value: "L3", label: "제목·원문 링크·원문 구간 공개" },
 ];
+export const MAX_META_TITLE = 100;
 export const MAX_META_NICKNAME = 50;
 export const MAX_META_NOTE = 200;
 
 // 머리말 칸 이름 → 코드 이름 (backend/app/ingest/transcript.py 의 HEADER_KEYS 와 같게)
 const HEADER_KEYS: Record<string, string> = {
+  제목: "title",
   인터뷰날짜: "date",
   날짜: "date",
   별명: "nickname",
@@ -57,6 +59,7 @@ export function readHeader(text: string): { values: Record<string, string>; unre
 // 읽은 머리말 값 → 입력 칸 (모르는 값은 비워 둔다)
 export function metaFromHeader(values: Record<string, string>): Partial<UploadMeta> {
   const meta: Partial<UploadMeta> = {};
+  if (values.title) meta.title = values.title.slice(0, MAX_META_TITLE);
   const date = (values.date ?? "").replace(/[./]/g, "-").trim();
   if (/^모름|^모르/.test(date)) meta.date_unknown = true;
   else if (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date))) meta.date = date;
@@ -79,10 +82,12 @@ export function metaFromHeader(values: Record<string, string>): Partial<UploadMe
 // 올리기 전에 채워야 할 칸 (backend upload_meta.problem 과 같은 규칙. 최종 검사는 backend)
 export function metaProblems(meta: Partial<UploadMeta>): string[] {
   const out: string[] = [];
+  if (!(meta.title ?? "").trim()) out.push("제목");
   if (!meta.date && !meta.date_unknown) out.push("인터뷰 날짜");
   if (!meta.visibility) out.push("공개 등급");
   if (!meta.mask_request) out.push("가려 달라는 요청");
   for (const [label, value] of [
+    ["제목", meta.title ?? ""],
     ["별명", meta.nickname ?? ""],
     ["가려 달라는 요청 메모", meta.mask_note ?? ""],
     ["메모", meta.memo ?? ""],

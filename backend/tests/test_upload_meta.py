@@ -65,6 +65,16 @@ def test_problems():
     assert "'있음'일 때만" in um.problem(meta(mask_request="no", mask_note="학교 이름"))
 
 
+def test_title_line():
+    text = um.apply(BODY, meta(title="졸업생 인터뷰 (2026-11-20)"))
+    _, values, _ = split_header(textlib.lines_of(text))
+    assert text.startswith("---\n제목: 졸업생 인터뷰 (2026-11-20)\n인터뷰날짜: 2026-11-20\n")
+    assert values["title"] == "졸업생 인터뷰 (2026-11-20)"
+    assert "제목" not in um.apply(BODY, meta())  # 비우면 줄을 만들지 않는다 (지금과 같다)
+    assert "100자" in um.problem(meta(title="가" * 101))
+    assert "#" in um.problem(meta(title="인터뷰 #1"))
+
+
 def test_standardize_keeps_the_meta_header_on_top():
     raw = "하루 / 00:01\n안녕하세요.\n감자 / 00:05\n재밌었어요.\n하루 / 00:09\n네 그렇군요."
     std = standardize(um.apply(raw, meta(nickname="감자")))

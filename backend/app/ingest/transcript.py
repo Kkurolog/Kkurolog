@@ -60,6 +60,7 @@ BACKCHANNEL_WORDS = frozenset({
 
 # 머리말에 쓸 수 있는 이름 → 코드에서 쓰는 이름
 HEADER_KEYS: dict[str, str] = {
+    "제목": "title",
     "인터뷰날짜": "date", "날짜": "date",
     "별명": "nickname",
     "화자": "speakers",

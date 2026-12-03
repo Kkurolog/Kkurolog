@@ -558,6 +558,22 @@ def test_upload_with_meta_builds_the_header(env, headers):
     assert detail["draft"]["prep"]["header"]["mask_request"] == "있음 - 학교 이름"
 
 
+def test_upload_title_sets_draft_title_and_filename(env, headers):
+    """제목 칸: AI 가 지은 제목 대신 그 값이 글 제목이 되고, 관리자 목록의 파일 이름도 바뀐다 (원래 이름은 남지 않는다)."""
+    res = client.post("/admin/imports", json={"files": [{"filename": "홍길동님 인터뷰.txt", "text": RAW,
+                                                         "meta": {**META, "title": "감자 인터뷰"}}]}, headers=headers)
+    assert res.status_code == 201, res.text
+    assert res.json()[0]["filename"] == "감자 인터뷰.txt"
+    import_id = res.json()[0]["id"]
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert detail["draft"]["source"]["title"] == "감자 인터뷰"
+    assert "홍길동" not in str(env["store"].rows[import_id])
+
+    # 제목 칸이 비면 지금처럼 (AI 제목, 파일 이름 그대로)
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": RAW, "meta": META}]}, headers=headers)
+    assert res.json()[0]["filename"] == "t.txt"
+
+
 def test_upload_meta_errors_name_the_file_and_field(env, headers):
     for bad, word in (({"date": "2026/11/20"}, "YYYY-MM-DD"), ({"mask_request": ""}, "가려 달라는 요청"),
                       ({"visibility": "L9"}, "공개 등급"), ({"date": None}, "인터뷰 날짜")):

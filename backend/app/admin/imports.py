@@ -291,6 +291,9 @@ def _apply_header(draft: ImportDraft) -> None:
     level = header.get("visibility", "").strip().upper()[:2]
     if level in ("L1", "L2", "L3"):
         draft.source.visibility = level  # type: ignore[assignment]
+    title = header.get("title", "").strip()
+    if title:
+        draft.source.title = title[:200]  # 사람이 정한 제목이 AI 가 지은 제목보다 먼저
 
 
 def _mark_failed(store, import_id: str, message: str) -> None:
@@ -315,17 +318,22 @@ def upload(body: UploadRequest, background: BackgroundTasks) -> list[ImportItem]
         if not textlib.normalize(f.text).strip():
             raise HTTPException(status_code=422, detail=f"{f.filename}: 내용이 비어 있어요.")
         text = f.text
+        filename = f.filename.strip()[:200]
         if f.meta is not None:
             # 올리기 화면에서 입력한 값으로 머리말을 만들어 붙인다 (txt 에 있던 머리말은 뗀다). 그 뒤는 같다
             wrong = upload_meta.problem(f.meta)
             if wrong:
                 raise HTTPException(status_code=422, detail=f"{f.filename}: {wrong}")
             text = upload_meta.apply(text, f.meta)
+            if f.meta.title.strip():
+                # 관리자 목록의 파일 이름도 고친 제목으로 (원래 파일 이름에 실명이 있어도 DB 에 남지 않게)
+                ext = ".txt" if filename.lower().endswith(".txt") else ""
+                filename = (f.meta.title.strip() + ext)[:200]
         # 받아쓰기 대본이면 한 가지 모양으로 바꾼다 (맞장구 빼기·받아쓰기 교정 포함). 줄 번호는 바꾼 뒤 글 기준
         std = transcript.standardize(text)
         if not std.text.strip():
             raise HTTPException(status_code=422, detail=f"{f.filename}: 맞장구 말고는 내용이 없어요.")
-        rows.append({"id": _new_id(today), "filename": f.filename.strip()[:200],
+        rows.append({"id": _new_id(today), "filename": filename,
                      "status": "scanning" if scan_stage_enabled() else "analyzing", "raw_text": std.text,
                      "summary": {"prep": std.report.model_dump(mode="json")}})
     try:
