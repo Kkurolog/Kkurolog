@@ -19,6 +19,7 @@ from typing import Protocol
 from app.ingest import text as textlib
 from app.ingest.draft import AiResult
 from app.ingest.tags import FIELD_TAGS, PATH_TAGS, TOPIC_GUIDE, TOPIC_TAGS
+from app.rag.models import Usage, usage_from
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -185,8 +186,10 @@ class ClaudeAnalyzer:
         self._client = client
         self.model = model
         self._max_tokens = max_tokens
+        self.last_usage: Usage | None = None  # 마지막 호출에 쓴 토큰 수 (실패한 호출도 비용이 들므로 남긴다)
 
     def analyze(self, filename: str, lines: list[str]) -> AiResult:
+        self.last_usage = None
         content = f"<filename>{_escape(filename)}</filename>\n<document>\n{_escape(textlib.numbered(lines))}\n</document>"
         try:
             response = self._client.messages.create(
@@ -199,6 +202,7 @@ class ClaudeAnalyzer:
         except Exception as err:  # 연결 실패·시간 초과·키 오류
             logger.error("인터뷰 분석 호출 실패: %s", type(err).__name__)
             raise AnalyzeError("AI 분석 서버에 연결하지 못했어요. 잠시 후 '다시 분석'을 눌러 주세요.") from None
+        self.last_usage = usage_from(response, self.model)
 
         if response.stop_reason == "refusal":
             raise AnalyzeError("AI가 이 파일을 분석하지 않았어요. 내용을 확인해 주세요.")

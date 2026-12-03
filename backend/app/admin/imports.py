@@ -35,6 +35,7 @@ from app.ingest import store as store_module
 from app.ingest import scan as scanlib
 from app.ingest import text as textlib
 from app.ingest import transcript
+from app.ingest import usage as usagelib
 from app.ingest.analyzer import Analyzer, AnalyzeError, ClaudeAnalyzer
 from app.ingest.draft import build_draft, build_rows, publish_problems
 from app.ingest.models import (
@@ -129,7 +130,31 @@ def _item(row: dict) -> ImportItem:
     values = {k: row.get(k) for k in ImportItem.model_fields}
     if "people" not in (values.get("summary") or {}):
         values["summary"] = None  # 분석 전에는 summary 칸에 정리 기록(prep)만 들어 있다 → 목록에는 내보내지 않는다
+    values["usage"] = usagelib.summarize(row.get("usage"))  # AI 사용량 합계 (0009 전 DB면 None)
     return ImportItem(**values)
+
+
+def _record_usage(store, import_id: str, step: str, model: str, input_tokens: int, output_tokens: int = 0) -> None:
+    """AI·임베딩을 한 번 부른 기록을 import_files.usage 에 한 줄 더한다 (app/ingest/usage.py).
+    기록 실패가 업로드·분석·공개를 막으면 안 된다: 어떤 오류도 로그만 남긴다.
+    usage 칸이 없는 DB(0009 실행 전)에서는 건너뛴다."""
+    if not (input_tokens or output_tokens):
+        return
+    try:
+        row = store.get_import(import_id)
+        if not row or "usage" not in row:
+            return
+        entry = usagelib.UsageEntry(step=step, model=model, input_tokens=input_tokens, output_tokens=output_tokens, at=now())
+        store.update_import(import_id, {"usage": [*(row.get("usage") or []), entry.model_dump(mode="json")]})
+    except Exception as err:
+        logger.error("인터뷰 넣기 사용량 기록 실패 (%s): %s", import_id, type(err).__name__)
+
+
+def _record_ai_usage(store, import_id: str, step: str, worker) -> None:
+    """훑기·분석을 부른 뒤: worker.last_usage(마지막 호출의 토큰 수)를 남긴다. 테스트용 가짜에는 없을 수 있다."""
+    usage = getattr(worker, "last_usage", None)
+    if usage is not None:
+        _record_usage(store, import_id, step, usage.model or getattr(worker, "model", ""), usage.input_tokens, usage.output_tokens)
 
 
 def _get_row(store, import_id: str) -> dict:
@@ -167,7 +192,11 @@ def run_scan(import_ids: list[str]) -> None:
             if not row or row.get("status") != "scanning":
                 continue
             lines = textlib.lines_of(row.get("raw_text") or "")
-            state = scanlib.build_state(lines, scanner.scan(row["filename"], lines), scanner.model)
+            try:
+                ai_scan = scanner.scan(row["filename"], lines)
+            finally:
+                _record_ai_usage(store, import_id, "scan", scanner)  # 실패한 호출도 비용이 든다
+            state = scanlib.build_state(lines, ai_scan, scanner.model)
             store.update_import(import_id, {"status": "cleaning", "scan": state.model_dump(mode="json"),
                                             "error": None, "updated_at": _iso(now())})
         except ScanError as err:
@@ -215,7 +244,10 @@ def run_analysis(import_ids: list[str]) -> None:
             if not row or row.get("status") != "analyzing":
                 continue
             lines = textlib.lines_of(row.get("raw_text") or "")
-            ai = analyzer.analyze(row["filename"], lines)
+            try:
+                ai = analyzer.analyze(row["filename"], lines)
+            finally:
+                _record_ai_usage(store, import_id, "analysis", analyzer)  # 실패한 호출도 비용이 든다
             draft = build_draft(lines, ai, filename=row["filename"], id_suffix=import_id[len("imp-"):], model=analyzer.model)
             draft.prep = _prep_of(row)
             _apply_header(draft)
@@ -320,7 +352,8 @@ def detail(import_id: str) -> ImportDetail:
     row = _get_row(_store(), import_id)
     draft = ImportDraft.model_validate(row["draft"]) if row.get("draft") else None
     scan = ScanState.model_validate(row["scan"]) if row["status"] == "cleaning" and row.get("scan") else None
-    return ImportDetail(item=_item(row), raw_text=row.get("raw_text") or "", draft=draft, scan=scan)
+    return ImportDetail(item=_item(row), raw_text=row.get("raw_text") or "", draft=draft, scan=scan,
+                        usage=usagelib.lines(row.get("usage")))
 
 
 # ---------------------------------------------------------------- 원문 확인 (훑기 단계)
@@ -474,7 +507,10 @@ def publish(import_id: str) -> PublishResult:
     source, people_rows, chunk_rows = build_rows(source_id, draft, existing)
     try:
         embedder, model = get_embedder()
-        vectors = embedder.embed([c["embed_text"] for c in chunk_rows])
+        try:
+            vectors = embedder.embed([c["embed_text"] for c in chunk_rows])
+        finally:
+            _record_usage(store, import_id, "embedding", model, int(getattr(embedder, "last_tokens", 0) or 0))
     except ImportNotConfigured as err:
         raise _not_configured(err) from None
     except Exception as err:

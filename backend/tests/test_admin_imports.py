@@ -442,3 +442,85 @@ def test_delete(env, headers):
     [import_id] = upload(headers)
     assert client.delete(f"/admin/imports/{import_id}", headers=headers).status_code == 204
     assert client.get(f"/admin/imports/{import_id}", headers=headers).status_code == 404
+
+
+# ---------------------------------------------------------------- AI 사용량 기록 (app/ingest/usage.py, 0009_import_usage.sql)
+def _with_usage_column(store):
+    """0009 를 실행한 DB 처럼: 새 줄에 usage 칸(빈 목록)이 있다."""
+    original = store.insert_imports
+    store.insert_imports = lambda rows: original([{**r, "usage": []} for r in rows])
+
+
+def test_usage_is_recorded_and_priced(env, headers):
+    from app.rag.models import Usage
+
+    _with_usage_column(env["store"])
+    env["analyzer"].last_usage = Usage(model="claude-sonnet-5-5", input_tokens=10_000, output_tokens=2_000)
+    env["embedder"].last_tokens = 300
+    [import_id] = upload(headers)
+    draft = confirmed_draft(headers, import_id)
+    next(p for p in draft["people"] if p["ref"] == "S3").update({"link": "existing", "person_id": "p-momo"})
+    assert client.put(f"/admin/imports/{import_id}/draft", json=draft, headers=headers).status_code == 200
+    assert client.post(f"/admin/imports/{import_id}/publish", headers=headers).status_code == 200
+
+    usage = env["store"].rows[import_id]["usage"]
+    assert [(u["step"], u["model"], u["input_tokens"], u["output_tokens"]) for u in usage] == [
+        ("analysis", "claude-sonnet-5-5", 10_000, 2_000), ("embedding", "fake-embedding", 300, 0)]
+    assert all(set(u) == {"step", "model", "input_tokens", "output_tokens", "at"} for u in usage)  # 숫자만 남긴다
+
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert [u["cost_usd"] for u in detail["usage"]] == [0.04, None]  # 2달러×0.01 + 10달러×0.002 / 가격표에 없는 모델
+    item = client.get("/admin/imports", headers=headers).json()["items"][0]
+    assert item["usage"]["calls"] == 2 and item["usage"]["cost_usd"] == 0.04 and item["usage"]["unpriced_calls"] == 1
+
+
+def test_usage_adds_up_across_reanalysis_and_failures(env, headers):
+    from app.rag.models import Usage
+
+    _with_usage_column(env["store"])
+    env["analyzer"].last_usage = Usage(model="claude-sonnet-5-5", input_tokens=1_000, output_tokens=100)
+    [import_id] = upload(headers)
+    env["analyzer"].result = AnalyzeError("AI 결과를 읽지 못했어요.")  # 실패한 호출도 비용이 든다
+    assert client.post(f"/admin/imports/{import_id}/analyze", headers=headers).status_code == 200
+    row = env["store"].rows[import_id]
+    assert row["status"] == "failed" and [u["step"] for u in row["usage"]] == ["analysis", "analysis"]
+
+
+def test_usage_is_skipped_without_the_column(env, headers):
+    """0009 를 실행하기 전 DB: 기록만 건너뛰고 업로드·분석은 그대로 된다."""
+    from app.rag.models import Usage
+
+    env["analyzer"].last_usage = Usage(model="claude-sonnet-5-5", input_tokens=1_000, output_tokens=100)
+    [import_id] = upload(headers)
+    assert "usage" not in env["store"].rows[import_id]
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert detail["item"]["status"] == "review" and detail["usage"] == [] and detail["item"]["usage"] is None
+
+
+def test_scan_usage_is_recorded(staged, headers):
+    from app.rag.models import Usage
+
+    _with_usage_column(staged["store"])
+    staged["scanner"].last_usage = Usage(model="claude-sonnet-5-5", input_tokens=5_000, output_tokens=500)
+    res = client.post("/admin/imports", json={"files": [{"filename": "t.txt", "text": SCAN_RAW}]}, headers=headers)
+    import_id = res.json()[0]["id"]
+    assert [u["step"] for u in staged["store"].rows[import_id]["usage"]] == ["scan"]
+
+
+def test_list_falls_back_when_usage_column_is_missing():
+    """0009 전 DB: 목록을 usage 칸 없이 다시 읽는다."""
+    import httpx
+
+    from app.ingest.store import SupabaseImportStore
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.params["select"])
+        if "usage" in request.url.params["select"]:
+            return httpx.Response(400, json={"code": "42703", "message": "column does not exist"})
+        return httpx.Response(200, json=[], headers={"Content-Range": "*/0"})
+
+    store = SupabaseImportStore("https://x.supabase.co", "key", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert store.list_imports(0, 20) == ([], 0)
+    assert len(seen) == 2 and "usage" in seen[0] and "usage" not in seen[1]

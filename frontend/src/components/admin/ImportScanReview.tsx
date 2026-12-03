@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../ConfirmDialog";
-import { areaCls, Field, inputCls, mainBtn, ProblemsBox, saveBtn, Section, Shell, smallBtn } from "./importUi";
+import { areaCls, Field, inputCls, mainBtn, ProblemsBox, saveBtn, Section, Shell, smallBtn, UsageNotice } from "./importUi";
 import { ErrorNotice } from "./ui";
 import {
   AdminApiError,
@@ -409,6 +409,11 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
             </div>
 
             {result.scan.note && <p className="-mt-4 rounded-xl border border-line bg-surface px-3 py-2 text-[12px] text-body">AI 메모: {result.scan.note}</p>}
+            {detail.usage && detail.usage.length > 0 && (
+              <div className="-mt-7">
+                <UsageNotice lines={detail.usage} summary={detail.item.usage} />
+              </div>
+            )}
 
             <ProblemsBox
               problems={problems}

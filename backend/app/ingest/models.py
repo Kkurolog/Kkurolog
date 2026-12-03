@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.ingest.tags import FIELD_TAGS, PATH_TAGS, TOPIC_TAGS
 from app.ingest.scan import Finding, ScanState
 from app.ingest.transcript import PrepReport
+from app.ingest.usage import UsageLine, UsageSummary
 
 PERSON_ID_PATTERN = r"^p-[a-z0-9][a-z0-9-]{0,60}$"
 IMPORT_ID_PATTERN = r"^imp-\d{8}-[0-9a-f]{6}$"
@@ -174,6 +175,7 @@ class ImportItem(BaseModel):
     updated_at: datetime
     analyzed_at: datetime | None = None
     published_at: datetime | None = None
+    usage: UsageSummary | None = None  # AI·임베딩 사용량 합계와 어림 비용 (app/ingest/usage.py). 기록이 없으면 None
 
 
 class ImportPage(BaseModel):
@@ -188,6 +190,7 @@ class ImportDetail(BaseModel):
     raw_text: str  # 공개한 뒤에는 "" (원문을 지운다)
     draft: ImportDraft | None
     scan: ScanState | None = None  # cleaning 상태일 때만: 찾은 곳과 사람이 고른 처리
+    usage: list[UsageLine] = Field(default_factory=list)  # AI·임베딩을 부른 기록 (부를 때마다 한 줄, 어림 비용 포함)
 
 
 class ScanUpdate(BaseModel):

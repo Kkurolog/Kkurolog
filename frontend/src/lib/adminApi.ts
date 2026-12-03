@@ -281,6 +281,28 @@ export type ImportItem = {
   updated_at: string;
   analyzed_at: string | null;
   published_at: string | null;
+  usage?: UsageSummary | null; // AI·임베딩 사용량 합계와 어림 비용. 기록이 없으면 null
+};
+
+// 인터뷰 넣기 AI 사용량 (backend/app/ingest/usage.py). 비용은 backend 가격표로 계산한 어림값(달러)
+export type UsageStep = "scan" | "analysis" | "embedding";
+
+export type UsageLine = {
+  step: UsageStep;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  at: string;
+  cost_usd: number | null; // 가격표에 없는 모델이면 null
+};
+
+export type UsageSummary = {
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number; // 가격표에 있는 모델만 더한 값
+  unpriced_calls: number;
+  prices_checked: string; // 가격표를 확인한 날
 };
 
 export type DraftSource = {
@@ -363,6 +385,7 @@ export type ImportDetail = {
   raw_text: string;
   draft: ImportDraft | null;
   scan?: ScanState | null; // cleaning 상태일 때만
+  usage?: UsageLine[]; // AI·임베딩을 부른 기록 (부를 때마다 한 줄)
 };
 
 // ---------------------------------------------------------------- 원문 확인 (backend/app/ingest/scan.py)

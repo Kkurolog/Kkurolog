@@ -166,7 +166,13 @@
 - `Finding`: `{id, kind, start, end, text, pii_kind, reason, suggestion, by, action, replacement}`. `kind`: `pii`·`requested`·`consent_talk`·`trim`·`sensitive`·`conflict`. `action`: `drop`·`mask`·`rewrite`·`keep`·`null`(아직 안 고름). `suggestion`은 AI가 권하는 처리.
 - `POST …/analyze`(다시 분석)는 `cleaning`이면 409, 원문 확인 전에 실패한 파일이면 훑기부터 다시 합니다.
 
-`ImportItem`: `{id, filename, status, error, summary: {people, chunks, confirmed, pii} | null, source_id, created_at, updated_at, analyzed_at, published_at}`
+`ImportItem`: `{id, filename, status, error, summary: {people, chunks, confirmed, pii} | null, source_id, created_at, updated_at, analyzed_at, published_at, usage: UsageSummary | null}`
+
+- **AI 사용량** (`backend/app/ingest/usage.py`, 칸: `supabase/migrations/0009_import_usage.sql`): 훑기·분석·공개할 때 임베딩을 부를 때마다 토큰 수를 한 줄씩 남깁니다 (다시 훑기·다시 분석·실패한 호출 포함, 숫자만).
+  - `ImportItem.usage`: `{calls, input_tokens, output_tokens, cost_usd, unpriced_calls, prices_checked}`. 기록이 없으면 `null`.
+  - `GET /admin/imports/{id}` 응답의 `usage`: `[{step: "scan"|"analysis"|"embedding", model, input_tokens, output_tokens, at, cost_usd | null}]`.
+  - `cost_usd`는 backend 가격표로 계산한 **어림 달러**입니다. 가격표에 없는 모델은 `null`이고 합계에서 빠집니다 (`unpriced_calls`).
+  - 0009를 실행하기 전 DB에서는 기록을 건너뛰고 `usage`가 `null`/`[]`입니다. 나머지 동작은 같습니다.
 
 - `raw_text`는 올린 글 그대로가 아니라 **자동 정리를 거친 글**입니다 (받아쓰기 대본이면 `이름: 말` 모양, 맞장구·시간 표시 없음, 받아쓰기 교정 적용). 줄 번호도 이 글 기준입니다.
 - `draft.prep`: 올릴 때 자동으로 한 정리 기록 `{format, turns, dropped_backchannels, removed_footer_lines, header, corrections: [{line, before, after}], corrections_total} | null`. 서버가 채웁니다. `PUT …/draft`로 다른 값을 보내도 서버 기록으로 덮어씁니다.
