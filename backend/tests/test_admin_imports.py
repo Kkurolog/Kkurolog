@@ -29,6 +29,7 @@ class FakeImportStore:
                         "career_fields": [], "organizations": []}]
         self.published: list[dict] = []
         self.publish_error: StoreError | None = None
+        self.unpublish_error: StoreError | None = None
 
     def insert_imports(self, rows):
         for row in rows:
@@ -63,6 +64,20 @@ class FakeImportStore:
         self.published.append({"source": source, "people": people, "chunks": chunks})
         self.rows[import_id].update({"status": "published", "raw_text": "", "source_id": source["id"]})
         return {"source_id": source["id"], "people": len(people), "chunks": len(chunks)}
+
+    def unpublish(self, import_id):
+        """DB 함수 unpublish_import 흉내: 공개한 것을 지우고 '검토 필요'로, '개인정보 확인했음'은 푼다."""
+        if self.unpublish_error:
+            raise self.unpublish_error
+        row = self.rows[import_id]
+        if row["status"] != "published":
+            raise StoreError("not published", "KK003")
+        gone = [p for p in self.published if p["source"]["id"] == row["source_id"]]
+        self.published = [p for p in self.published if p["source"]["id"] != row["source_id"]]
+        source_id = row["source_id"]
+        row.update({"status": "review", "source_id": None, "published_at": None, "error": None,
+                    "draft": {**row["draft"], "pii_checked": False}})
+        return {"source_id": source_id, "chunks": sum(len(p["chunks"]) for p in gone), "people": 0, "sources": len(gone)}
 
 
 class FakeAnalyzer:
@@ -592,3 +607,52 @@ def test_mask_request_unknown_does_not_block_confirm(staged, headers):
         f["action"] = "keep"
     saved = client.put(f"/admin/imports/{import_id}/scan", json={"findings": findings, "header_ack": False}, headers=headers).json()
     assert any("가려달라는요청" in p for p in saved["problems"])
+
+
+# ---------------------------------------------------------------- 공개 취소 (0010_import_unpublish.sql)
+def _published(env, headers):
+    [import_id] = upload(headers)
+    draft = confirmed_draft(headers, import_id)
+    next(p for p in draft["people"] if p["ref"] == "S3").update({"link": "existing", "person_id": "p-momo"})
+    assert client.put(f"/admin/imports/{import_id}/draft", json=draft, headers=headers).status_code == 200
+    assert client.post(f"/admin/imports/{import_id}/publish", headers=headers).status_code == 200
+    return import_id
+
+
+def test_unpublish_returns_the_file_to_review(env, headers):
+    import_id = _published(env, headers)
+    res = client.post(f"/admin/imports/{import_id}/unpublish", headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json() == {"source_id": "up-" + import_id[len("imp-"):], "chunks": 3, "people": 0, "sources": 1}
+    assert env["store"].published == []
+
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert detail["item"]["status"] == "review" and detail["item"]["source_id"] is None and detail["item"]["published_at"] is None
+    assert detail["draft"]["pii_checked"] is False  # 다시 공개하려면 개인정보를 한 번 더 확인해야 한다
+    assert client.post(f"/admin/imports/{import_id}/publish", headers=headers).status_code == 422
+
+    # 원문은 공개할 때 지웠다 → 다시 분석(유료)은 할 수 없다
+    calls = env["analyzer"].calls
+    assert client.post(f"/admin/imports/{import_id}/analyze", headers=headers).status_code == 409
+    assert env["analyzer"].calls == calls
+
+    draft = {**detail["draft"], "pii_checked": True}
+    assert client.put(f"/admin/imports/{import_id}/draft", json=draft, headers=headers).status_code == 200
+    assert client.post(f"/admin/imports/{import_id}/publish", headers=headers).status_code == 200  # 고쳐서 다시 공개할 수 있다
+
+
+def test_unpublish_only_published_files(env, headers):
+    [import_id] = upload(headers)  # 검토 필요 상태
+    assert client.post(f"/admin/imports/{import_id}/unpublish", headers=headers).status_code == 409
+    assert client.post("/admin/imports/imp-20200101-000000/unpublish", headers=headers).status_code == 404
+    assert client.post(f"/admin/imports/{import_id}/unpublish").status_code == 401  # 로그인 없이는 안 된다
+
+
+def test_unpublish_errors(env, headers):
+    import_id = _published(env, headers)
+    env["store"].unpublish_error = StoreError("no function", "PGRST202")  # 0010 을 아직 실행하지 않은 DB
+    res = client.post(f"/admin/imports/{import_id}/unpublish", headers=headers)
+    assert res.status_code == 503 and "0010" in res.json()["detail"]
+    env["store"].unpublish_error = StoreError("race", "KK003")  # 그 사이 다른 사람이 먼저 취소함
+    assert client.post(f"/admin/imports/{import_id}/unpublish", headers=headers).status_code == 409
+    assert env["store"].rows[import_id]["status"] == "published"  # 실패하면 아무것도 바뀌지 않는다

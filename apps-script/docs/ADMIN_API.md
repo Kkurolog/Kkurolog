@@ -151,7 +151,8 @@
 | `PUT /admin/imports/{id}/draft` | 초안 저장 (`review`일 때만, 아니면 409) |
 | `POST /admin/imports/{id}/analyze` | 다시 분석 (`failed`·`review`, 또는 15분 넘게 `analyzing`인 것) |
 | `POST /admin/imports/{id}/publish` | 200 `{source_id, people, chunks}` / 422 남은 할 일 / 409 같은 ID·이미 공개 / 502 임베딩·DB 실패 (아무것도 저장 안 됨) |
-| `DELETE /admin/imports/{id}` | 204. 공개한 데이터는 그대로 |
+| `POST /admin/imports/{id}/unpublish` | 공개 취소. 200 `{source_id, chunks, people, sources}`(지운 개수) → 파일은 `review`로, `draft.pii_checked`는 false로 / 409 공개한 파일이 아님 / 503 DB 함수 없음(`0010_import_unpublish.sql` 실행 전). 이미 학생에게 나간 답변은 되돌리지 못함. 취소한 파일은 원문이 없어 `…/analyze`가 409 |
+| `DELETE /admin/imports/{id}` | 204. 공개한 데이터는 그대로 (내리려면 먼저 공개 취소) |
 
 **훑기 → 원문 확인** (`IMPORT_SCAN_STAGE=true`일 때만. 설명: docs/DATA.md 6장, 형식: backend/app/ingest/scan.py)
 
