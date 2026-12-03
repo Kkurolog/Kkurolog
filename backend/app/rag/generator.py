@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from app import glossary
+from app.rag.cards import fixed_card_text
 from app.rag.intent import CAREER_FIELD_TAGS, CAREER_PATH_TAGS, IntentResult
 from app.rag.models import Chunk, GeneratorOutput, usage_from
 
@@ -78,6 +79,7 @@ answer_type 이 "answer" 일 때는 답을 '선배별 카드'로 나눠 쓴다. 
      좋음: "경력을 먼저 쌓는 길" / "작게 바로 시작한 길" / "팀과 함께 시작한 길"
      나쁨: "창업한 선배 1" / "어떤 선배의 이야기"
    label 에는 이름·별명을 넣지 않는다.
+   <document> 에 path_label 이 적혀 있으면 새로 짓지 않고 그 값을 label 에 그대로 옮겨 적는다 (사람이 확인해 정해 둔 길 이름이다).
 5. one_liner: 그 선배가 '글을 쓴 때에 무엇을 하고 있었는지'를 명사로 짧게 적는다. 15자 이내 (띄어쓰기 포함).
    - 문장으로 쓰지 않는다. "~해요", "~중이에요"로 끝내지 않는다.
    - 연도를 넣지 않는다. "기준", "지금은"도 쓰지 않는다 (연도는 시스템이 "OOOO년 인터뷰" 배지로 따로 보여 준다).
@@ -88,6 +90,7 @@ answer_type 이 "answer" 일 때는 답을 '선배별 카드'로 나눠 쓴다. 
      나쁨: "○○대 생명과학과 재학"  ← 학교 이름
    label 은 '어떻게 갔나', one_liner 는 '그때 어디 있었나'다. label 을 바꿔 쓴 말을 넣지 않는다.
    이 카드의 chunk 에 그때의 상태가 나와 있지 않으면 null 로 둔다. 추측하지 않는다.
+   <document> 에 status 가 적혀 있으면 새로 쓰지 않고 그 값을 one_liner 에 그대로 옮겨 적는다.
 6. body: 문단 1~2개. 문단 하나는 2~4문장, 120~260자. 5문장 이상 쓰지 않는다.
    다 쓴 뒤 문단마다 마침표를 세어 본다. 5문장이 넘으면 문단을 둘로 나누거나 덜 중요한 문장을 뺀다.
    (짧은 문장을 여러 개 넣느라 문장 수가 늘어나기 쉽다)
@@ -320,6 +323,14 @@ def senior_labels(count: int) -> list[str]:
     return [f"선배 {chr(ord('A') + i)}" for i in range(count)]
 
 
+def _fixed_attrs(doc: ContextDoc) -> str:
+    """데이터에 정해 둔 택한 길·근황 (app/rag/cards.py fixed_card_text). 글의 조각이 모두 한 사람 것일 때만 붙인다."""
+    if len({c.person_id for c in doc.chunks}) != 1:
+        return ""  # 공동 인터뷰: 카드가 누구 것이 될지 여기서는 모른다 → 붙이지 않는다 (화면에는 cards.py 가 정해 둔 값을 쓴다)
+    label, status = fixed_card_text(doc.chunks)
+    return (f' path_label="{_escape(label)}"' if label else "") + (f' status="{_escape(status)}"' if status else "")
+
+
 def format_documents(docs: list[ContextDoc]) -> str:
     """근거를 XML 모양으로 정리한다. Claude 가 chunk id 로 출처를 고를 수 있게."""
     if not docs:
@@ -329,7 +340,7 @@ def format_documents(docs: list[ContextDoc]) -> str:
         parts.append(
             f'<document source_id="{_escape(doc.source_id)}" '
             # name 은 별명이 아니라 '선배 A' 라벨이다. 답변 모델은 이 라벨로만 선배를 부른다 (별명을 알려 주지 않는다)
-            f'name="{label}" date="{doc.published_at or "미상"}" title="{_escape(doc.title)}">'
+            f'name="{label}" date="{doc.published_at or "미상"}" title="{_escape(doc.title)}"{_fixed_attrs(doc)}>'
         )
         for c in doc.chunks:
             q = f"<question>{_escape(c.question)}</question>\n" if c.question else ""

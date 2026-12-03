@@ -85,8 +85,13 @@ class SupabaseImportStore:
 
     # ---------------------------------------------------------------- people (실명 칸은 읽지 않는다)
     def list_people(self) -> list[dict]:
-        return self._request("GET", "people", params={
-            "select": "id,nickname,path_summary,career_paths,career_fields,organizations", "order": "nickname"}) or []
+        columns = "id,nickname,path_summary,career_paths,career_fields,organizations"
+        try:
+            return self._request("GET", "people", params={"select": f"{columns},path_label", "order": "nickname"}) or []
+        except StoreError as err:
+            if err.code != "42703":  # 42703 = 없는 칸 (0011_status_path_label.sql 실행 전)
+                raise
+            return self._request("GET", "people", params={"select": columns, "order": "nickname"}) or []
 
     # ---------------------------------------------------------------- 공개 (한 트랜잭션)
     def publish(self, import_id: str, source: dict, people: list[dict], chunks: list[dict]) -> dict:

@@ -26,6 +26,7 @@ from app.ingest.models import (
     PiiFlag,
     valid_person_id,
 )
+from app.ingest.card_labels import banned_words, path_label_problems, status_problems
 from app.ingest.tags import FIELD_TAGS, PATH_TAGS, TOPIC_TAGS
 
 SITE = "관리자 업로드"
@@ -40,6 +41,8 @@ class AiSpeaker(BaseModel):
     nickname: str | None = None
     id_hint: str | None = None  # 별명을 로마자 소문자로 (예: "chashu") → person_id 후보
     path_summary: str | None = None
+    path_label: str | None = None  # 택한 길 초안 (8~16자 명사구)
+    status_at_interview: str | None = None  # 인터뷰 당시 근황 초안 (15자 이내)
     career_paths: list[str] = Field(default_factory=list)
     path_detail: list[str] = Field(default_factory=list)
     career_fields: list[str] = Field(default_factory=list)
@@ -111,6 +114,8 @@ def build_draft(lines: list[str], ai: AiResult, *, filename: str, id_suffix: str
             person_id=_person_id(sp.id_hint, f"p-up-{id_suffix}-{i}", used_ids) if is_alumni else "",
             nickname=(sp.nickname or "")[:50],
             path_summary=(sp.path_summary or "")[:300],
+            path_label=(sp.path_label or "").strip()[:40] if is_alumni else "",
+            status_at_interview=(sp.status_at_interview or "").strip()[:40] if is_alumni else "",
             career_paths=paths,
             path_detail=sp.path_detail,
             career_fields=fields,
@@ -172,9 +177,17 @@ def build_draft(lines: list[str], ai: AiResult, *, filename: str, id_suffix: str
 
 
 # ---------------------------------------------------------------- 2. 공개 전 검사
-def publish_problems(draft: ImportDraft, existing_ids: set[str]) -> list[str]:
-    """공개하기 전에 남은 할 일. existing_ids: DB 에 이미 있는 인물 id."""
+def card_banned_words(draft: ImportDraft, person: DraftPerson, extra_organizations: list[str] | None = None) -> list[str]:
+    """이 인물의 근황·택한 길에 들어가면 안 되는 글자: 기관 이름, 개인정보 의심 글자, 별명·실명·말한 사람 표시 (card_labels.py)."""
+    names = [n for p in draft.people for n in (p.nickname, p.real_name, p.label)]
+    return banned_words(person.organizations, extra_organizations or [], [f.text for f in draft.pii], names)
+
+
+def publish_problems(draft: ImportDraft, existing_ids: set[str], existing: dict[str, dict] | None = None) -> list[str]:
+    """공개하기 전에 남은 할 일. existing_ids: DB 에 이미 있는 인물 id.
+    existing: 그 인물들의 DB 행 {id: row} (있으면 '있는 인물에 연결'한 인물의 기존 택한 길·기관을 본다)."""
     problems: list[str] = []
+    existing = existing or {}
     alumni = [p for p in draft.people if p.role == "alumni"]
     refs = {p.ref for p in alumni}
     chunks = [c for c in draft.chunks if c.speaker in refs]
@@ -189,6 +202,13 @@ def publish_problems(draft: ImportDraft, existing_ids: set[str]) -> list[str]:
         name = p.nickname or p.label or p.ref
         if not p.confirmed:
             problems.append(f"'{name}' 인물 정보를 확인해 주세요.")
+        # 선배 카드에 그대로 보이는 말 (근황은 이 글에서의 값이라 인물마다 꼭 필요하다)
+        row = existing.get(p.person_id, {}) if p.link == "existing" else {}
+        banned = card_banned_words(draft, p, row.get("organizations") or [])
+        problems += [f"'{name}': {m}" for m in status_problems(p.status_at_interview, banned)]
+        keeps_existing_label = p.link == "existing" and not p.path_label.strip() and (row.get("path_label") or "").strip()
+        if not keeps_existing_label:  # 이미 택한 길이 있는 인물은 비워 두면 그 값을 그대로 쓴다
+            problems += [f"'{name}': {m}" for m in path_label_problems(p.path_label, banned)]
         if p.link == "existing":
             if p.person_id not in existing_ids:
                 problems.append(f"'{name}': 연결할 인물을 골라 주세요.")
@@ -255,7 +275,9 @@ def build_rows(source_id: str, draft: ImportDraft, existing: dict[str, dict]) ->
     for ref, p in alumni.items():
         if p.link == "existing":
             row = existing[p.person_id]
-            people_rows.append({"id": p.person_id, "is_new": False})
+            # 택한 길: 적었으면 그 값으로 바꾸고, 비워 두면 기존 값 그대로 (0011 publish_import). 근황은 이 글에서의 값
+            people_rows.append({"id": p.person_id, "is_new": False, "path_label": p.path_label.strip(),
+                                "status_at_interview": p.status_at_interview.strip()})
             person_info[ref] = {
                 "id": p.person_id,
                 "nickname": row.get("nickname") or "",
@@ -278,6 +300,8 @@ def build_rows(source_id: str, draft: ImportDraft, existing: dict[str, dict]) ->
                 "field_detail": p.field_detail,
                 "organizations": p.organizations,
                 "as_of_date": draft.source.published_at,
+                "path_label": p.path_label.strip(),
+                "status_at_interview": p.status_at_interview.strip(),
             })
             person_info[ref] = {
                 "id": p.person_id,

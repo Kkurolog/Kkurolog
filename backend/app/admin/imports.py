@@ -359,7 +359,8 @@ def people() -> list[PersonOption]:
     store = _store()
     try:
         return [PersonOption(id=r["id"], nickname=r.get("nickname") or "", path_summary=r.get("path_summary"),
-                             career_paths=r.get("career_paths") or [], career_fields=r.get("career_fields") or [])
+                             career_paths=r.get("career_paths") or [], career_fields=r.get("career_fields") or [],
+                             path_label=r.get("path_label"), organizations=r.get("organizations") or [])
                 for r in store.list_people()]
     except StoreError as err:
         raise _store_error(err) from None
@@ -519,7 +520,7 @@ def publish(import_id: str) -> PublishResult:
         existing = {p["id"]: p for p in store.list_people()}
     except StoreError as err:
         raise _store_error(err) from None
-    problems = publish_problems(draft, set(existing))
+    problems = publish_problems(draft, set(existing), existing)
     if problems:
         more = f" (남은 할 일 {len(problems)}개)" if len(problems) > 1 else ""
         raise HTTPException(status_code=422, detail=problems[0] + more)

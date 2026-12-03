@@ -410,7 +410,7 @@ def test_publish_success(env, headers):
 
     published = env["store"].published[0]
     assert published["source"]["site"] == "관리자 업로드"
-    assert {"id": "p-momo", "is_new": False} in published["people"]
+    assert {"id": "p-momo", "is_new": False, "path_label": "쉬어 가며 진로를 정한 길", "status_at_interview": "여행 · 진로 탐색"} in published["people"]
     chunk = published["chunks"][0]
     assert chunk["embedding"] == "[0.1,0.2,0.3]" and chunk["embedding_model"] == "fake-embedding"
     assert len(env["embedder"].texts) == 3
@@ -450,7 +450,7 @@ def test_people_list_has_no_real_name(env, headers):
     res = client.get("/admin/imports/people", headers=headers)
     assert res.status_code == 200
     assert res.json() == [{"id": "p-momo", "nickname": "모모", "path_summary": "DB 요약",
-                           "career_paths": ["gap_year"], "career_fields": []}]
+                           "career_paths": ["gap_year"], "career_fields": [], "path_label": None, "organizations": []}]
 
 
 def test_delete(env, headers):
@@ -672,3 +672,29 @@ def test_unpublish_errors(env, headers):
     env["store"].unpublish_error = StoreError("race", "KK003")  # 그 사이 다른 사람이 먼저 취소함
     assert client.post(f"/admin/imports/{import_id}/unpublish", headers=headers).status_code == 409
     assert env["store"].rows[import_id]["status"] == "published"  # 실패하면 아무것도 바뀌지 않는다
+
+
+def test_path_label_and_status_survive_unpublish_and_republish(env, headers):
+    """공개 취소 뒤 다시 공개해도 초안의 택한 길·근황이 그대로 공개 행에 들어간다."""
+    import_id = _published(env, headers)
+    first = {p["id"]: (p["path_label"], p["status_at_interview"]) for p in env["store"].published[0]["people"]}
+    assert first["p-momo"] == ("쉬어 가며 진로를 정한 길", "여행 · 진로 탐색")
+    assert client.post(f"/admin/imports/{import_id}/unpublish", headers=headers).status_code == 200
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    cha = next(p for p in detail["draft"]["people"] if p["ref"] == "S2")
+    assert (cha["path_label"], cha["status_at_interview"]) == ("바로 개발자로 취업한 길", "스타트업 개발자")
+    draft = {**detail["draft"], "pii_checked": True}
+    assert client.put(f"/admin/imports/{import_id}/draft", json=draft, headers=headers).status_code == 200
+    assert client.post(f"/admin/imports/{import_id}/publish", headers=headers).status_code == 200
+    again = {p["id"]: (p["path_label"], p["status_at_interview"]) for p in env["store"].published[0]["people"]}
+    assert again == first
+
+
+def test_publish_is_blocked_without_status(env, headers):
+    [import_id] = upload(headers)
+    draft = confirmed_draft(headers, import_id)
+    next(p for p in draft["people"] if p["ref"] == "S3").update({"link": "existing", "person_id": "p-momo"})
+    next(p for p in draft["people"] if p["ref"] == "S2")["status_at_interview"] = ""
+    assert client.put(f"/admin/imports/{import_id}/draft", json=draft, headers=headers).status_code == 200
+    res = client.post(f"/admin/imports/{import_id}/publish", headers=headers)
+    assert res.status_code == 422 and "근황" in res.json()["detail"]

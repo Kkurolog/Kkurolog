@@ -1,6 +1,57 @@
 // 인터뷰 넣기: 공개하기 전에 남은 할 일 (backend/app/ingest/draft.py 의 publish_problems 와 같은 규칙).
 // 화면에서 미리 보여주려고 같은 검사를 한 번 더 한다. 최종 검사는 backend 가 한다.
-import type { DraftPerson, ImportDraft, UploadMeta } from "./adminApi";
+import type { DraftPerson, ImportDraft, PersonOption, UploadMeta } from "./adminApi";
+
+// ---------------------------------------------------------------- 선배 카드에 보이는 말: 근황·택한 길 (backend/app/ingest/card_labels.py 와 같은 규칙)
+export const STATUS_MAX_CHARS = 15;
+export const PATH_LABEL_MIN_CHARS = 8;
+export const PATH_LABEL_MAX_CHARS = 16;
+const ALLOWED_NAMES = ["거꾸로캠퍼스", "거꾸로 캠퍼스", "거캠"];
+
+// 들어가면 안 되는 글자: 그 인물의 기관 이름, 개인정보 의심 글자, 별명·실명·말한 사람 표시
+export function cardBannedWords(draft: ImportDraft, person: DraftPerson, extraOrganizations: string[] = []): string[] {
+  const names = draft.people.flatMap((p) => [p.nickname, p.real_name, p.label]);
+  const all = [...person.organizations, ...extraOrganizations, ...draft.pii.map((f) => f.text), ...names];
+  const words = new Set<string>();
+  for (const raw of all) {
+    const w = (raw ?? "").trim();
+    if (w.length < 2 || ALLOWED_NAMES.includes(w) || !w.replace(/○/g, "")) continue;
+    words.add(w);
+  }
+  return [...words];
+}
+
+function commonCardProblems(value: string, name: string, banned: string[]): string[] {
+  const out: string[] = [];
+  if (/(다|요)[.!?~…]*$/.test(value)) out.push(`${name}은 문장이 아니라 명사로 끝나게 적어 주세요 ('~다', '~요'로 끝나지 않게).`);
+  const squashed = value.replace(/ /g, "");
+  if (banned.some((w) => value.includes(w) || squashed.includes(w.replace(/ /g, "")))) out.push(`${name}에 이름·학교·회사 이름이 들어 있어요. 빼 주세요.`);
+  return out;
+}
+
+export function statusProblems(raw: string, banned: string[] = []): string[] {
+  const value = (raw ?? "").trim();
+  if (!value) return ["근황을 적어 주세요."];
+  const out = commonCardProblems(value, "근황", banned);
+  if (value.length > STATUS_MAX_CHARS) out.push(`근황은 ${STATUS_MAX_CHARS}자 이내로 적어 주세요 (지금 ${value.length}자).`);
+  return out;
+}
+
+export function pathLabelProblems(raw: string, banned: string[] = []): string[] {
+  const value = (raw ?? "").trim();
+  if (!value) return ["택한 길을 적어 주세요."];
+  const out = commonCardProblems(value, "택한 길", banned);
+  if (value.length < PATH_LABEL_MIN_CHARS || value.length > PATH_LABEL_MAX_CHARS)
+    out.push(`택한 길은 ${PATH_LABEL_MIN_CHARS}~${PATH_LABEL_MAX_CHARS}자로 적어 주세요 (지금 ${value.length}자).`);
+  return out;
+}
+
+// 한 인물의 근황·택한 길 문제. linked: '있는 인물에 연결'한 DB 인물 (이미 택한 길이 있으면 비워 둘 수 있다)
+export function personCardProblems(draft: ImportDraft, p: DraftPerson, linked?: PersonOption): { status: string[]; pathLabel: string[] } {
+  const banned = cardBannedWords(draft, p, linked?.organizations ?? []);
+  const keepsExisting = p.link === "existing" && !(p.path_label ?? "").trim() && !!(linked?.path_label ?? "").trim();
+  return { status: statusProblems(p.status_at_interview ?? "", banned), pathLabel: keepsExisting ? [] : pathLabelProblems(p.path_label ?? "", banned) };
+}
 
 // ---------------------------------------------------------------- 올리기 화면: 머리말 입력 칸 (backend/app/ingest/upload_meta.py)
 export const VISIBILITY_OPTIONS: { value: UploadMeta["visibility"]; label: string }[] = [
@@ -108,7 +159,7 @@ export function alumniRefs(draft: ImportDraft) {
   return new Set(draft.people.filter((p) => p.role === "alumni").map((p) => p.ref));
 }
 
-export function importProblems(draft: ImportDraft, existingIds: Set<string>): string[] {
+export function importProblems(draft: ImportDraft, existingIds: Set<string>, options: PersonOption[] = []): string[] {
   const problems: string[] = [];
   const alumni = draft.people.filter((p) => p.role === "alumni");
   const refs = new Set(alumni.map((p) => p.ref));
@@ -121,6 +172,8 @@ export function importProblems(draft: ImportDraft, existingIds: Set<string>): st
   for (const p of alumni) {
     const name = personName(p);
     if (!p.confirmed) problems.push(`'${name}' 인물 정보를 확인해 주세요.`);
+    const card = personCardProblems(draft, p, p.link === "existing" ? options.find((o) => o.id === p.person_id) : undefined);
+    for (const m of [...card.status, ...card.pathLabel]) problems.push(`'${name}': ${m}`);
     if (p.link === "existing") {
       if (!existingIds.has(p.person_id)) problems.push(`'${name}': 연결할 인물을 골라 주세요.`);
       continue;

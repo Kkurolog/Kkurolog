@@ -408,25 +408,59 @@ def test_card_has_interview_year_and_status_short():
     assert only.one_liner == only.status_short  # 예전 화면용 칸에도 같은 값
 
 
-def test_reviewed_status_short_wins_over_model_text(monkeypatch):
-    """사람이 검토한 표(status_short.json)에 있는 글은 답변 모델이 쓴 것 대신 그 값을 쓴다."""
-    from app.rag import cards as cards_module
-
-    monkeypatch.setitem(cards_module.STATUS_SHORT, "p1", "대학 재학 · 프로젝트 활동")
-    result = run([card("창업 뒤 대학에 간 길", ("창업을 먼저 했대요.", ["p1-02"]))])
-    assert result.structured.cards[0].status_short == "대학 재학 · 프로젝트 활동"
-    assert "[2023년 인터뷰] 대학 재학 · 프로젝트 활동" in result.answer
+def _with_fixed(source_id="p1", path_label="검정고시로 대학에 간 길", status="대학 졸업 준비", person_id=None):
+    """데이터에 택한 길·근황이 정해진 글 (0011: people.path_label, interview_status)."""
+    return [c.model_copy(update={"path_label": path_label, "status_at_interview": status})
+            if c.source_id == source_id and (person_id is None or c.person_id == person_id) else c for c in CHUNKS]
 
 
-def test_status_short_file_follows_the_rules():
-    """표에 넣은 값은 15자 이내이고 연도·'기준'·문장 끝맺음이 없다."""
-    import re
+def test_fixed_label_and_status_win_over_model_text():
+    """데이터에 정해 둔 택한 길·근황이 있으면 답변 모델이 쓴 label·one_liner 대신 그 값을 쓴다."""
+    result = run([card("창업 뒤 대학에 간 길", ("창업을 먼저 했대요.", ["p1-02"]))], chunks=_with_fixed())
+    only = result.structured.cards[0]
+    assert only.label == "검정고시로 대학에 간 길"
+    assert only.status_short == "대학 졸업 준비" and only.one_liner == "대학 졸업 준비"
+    assert "[2023년 인터뷰] 대학 졸업 준비" in result.answer
 
-    from app.rag.cards import STATUS_SHORT_MAX_CHARS, load_status_short
 
-    for source_id, status in load_status_short().items():
-        assert len(status) <= STATUS_SHORT_MAX_CHARS, (source_id, status)
-        assert not re.search(r"\d{4}|기준|요$|다$", status), (source_id, status)
+def test_same_senior_looks_the_same_whatever_the_model_writes():
+    """같은 선배는 모델이 질문마다 다른 말을 써도 같은 길 이름·근황으로 보인다."""
+    shown = set()
+    for label, one_liner in (("창업 뒤 대학에 간 길", "대학 재학 · 아르바이트"), ("늦게 대학을 고른 길", "졸업 준비 · 아르바이트"), ("", None)):
+        c = card(label, ("창업을 먼저 했대요.", ["p1-02"]))
+        c.one_liner = one_liner
+        only = run([c], chunks=_with_fixed()).structured.cards[0]
+        shown.add((only.label, only.status_short))
+    assert shown == {("검정고시로 대학에 간 길", "대학 졸업 준비")}  # 모델이 label 을 비워도 카드가 빠지지 않는다
+
+
+def test_without_fixed_values_the_model_text_is_used_as_before():
+    """값이 없는 글(아직 채우지 않은 글)은 예전처럼 답변 모델이 쓴 값을 쓴다. 한쪽만 있으면 그쪽만 데이터 값."""
+    only = run([card("창업 뒤 대학에 간 길", ("창업을 먼저 했대요.", ["p1-02"]))]).structured.cards[0]
+    assert only.label == "창업 뒤 대학에 간 길" and only.status_short == "창업 뒤 대학에 간 길 한 줄"
+    only = run([card("창업 뒤 대학에 간 길", ("창업을 먼저 했대요.", ["p1-02"]))], chunks=_with_fixed(status=None)).structured.cards[0]
+    assert only.label == "검정고시로 대학에 간 길" and only.status_short == "창업 뒤 대학에 간 길 한 줄"
+
+
+def test_fixed_values_of_another_card_do_not_leak():
+    """p1 에만 값이 있으면 p2 카드는 모델이 쓴 값 그대로다."""
+    result = run([card("창업 뒤 대학에 간 길", ("창업을 먼저 했대요.", ["p1-02"])), card("쉬어 가며 찾은 길", ("갭이어를 보냈대요.", ["p2-01"]))],
+                 chunks=_with_fixed(), compare="바로 뛰어든 길과 쉬어 간 길로 나뉘어요.")
+    assert [c.label for c in result.structured.cards] == ["검정고시로 대학에 간 길", "쉬어 가며 찾은 길"]
+
+
+def test_documents_carry_fixed_values_to_the_model():
+    """답변 모델에게 주는 글에 정해 둔 값을 적어 준다 (모델이 본문을 그 길 이름에 맞춰 쓰게). 공동 인터뷰 글에는 붙이지 않는다."""
+    from app.rag.generator import ContextDoc, format_documents
+
+    chunks = [c for c in _with_fixed() if c.source_id == "p1"]
+    doc = ContextDoc(source_id="p1", title="글", display_name="졸업생 (익명)", published_at="2023-05-10", chunks=chunks)
+    text = format_documents([doc])
+    assert 'path_label="검정고시로 대학에 간 길"' in text and 'status="대학 졸업 준비"' in text
+    mixed = [chunks[0], chunks[1].model_copy(update={"person_id": "다른-사람"})]
+    assert "path_label=" not in format_documents([ContextDoc(source_id="p1", title="글", display_name="", published_at=None, chunks=mixed)])
+    plain = [c for c in CHUNKS if c.source_id == "p1"]
+    assert "path_label=" not in format_documents([ContextDoc(source_id="p1", title="글", display_name="", published_at=None, chunks=plain)])
 
 
 # ---- 2단계: '지금은' 단정 금지, 앞 답변 요지 ----

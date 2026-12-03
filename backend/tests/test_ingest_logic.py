@@ -27,10 +27,12 @@ def ai_result(**changes) -> AiResult:
             {"ref": "S1", "role": "interviewer", "label": "Q", "nickname": None, "id_hint": None, "path_summary": None,
              "career_paths": [], "path_detail": [], "career_fields": [], "field_detail": [], "organizations": []},
             {"ref": "S2", "role": "alumni", "label": "차슈", "nickname": "차슈", "id_hint": "Cha Shu!",
-             "path_summary": "거캠 엑시트 → 스타트업 취업", "career_paths": ["employment", "not_a_tag"], "path_detail": [],
+             "path_summary": "거캠 엑시트 → 스타트업 취업", "path_label": "바로 개발자로 취업한 길",
+             "status_at_interview": "스타트업 개발자", "career_paths": ["employment", "not_a_tag"], "path_detail": [],
              "career_fields": ["dev_it"], "field_detail": [], "organizations": []},
             {"ref": "S3", "role": "alumni", "label": "모모", "nickname": "모모", "id_hint": None,
-             "path_summary": "거캠 엑시트 → 1년 여행", "career_paths": ["gap_year"], "path_detail": [],
+             "path_summary": "거캠 엑시트 → 1년 여행", "path_label": "쉬어 가며 진로를 정한 길",
+             "status_at_interview": "여행 · 진로 탐색", "career_paths": ["gap_year"], "path_detail": [],
              "career_fields": [], "field_detail": [], "organizations": []},
         ],
         "segments": [
@@ -172,7 +174,7 @@ def test_build_rows_new_and_existing_people():
     source, people, chunks = build_rows("up-20261125-abc123", draft, existing)
 
     assert source["id"] == "up-20261125-abc123" and source["visibility"] == "L1" and source["url"] == ""
-    assert {"id": "p-momo", "is_new": False} in people
+    assert {"id": "p-momo", "is_new": False, "path_label": "쉬어 가며 진로를 정한 길", "status_at_interview": "여행 · 진로 탐색"} in people
     new = next(p for p in people if p["is_new"])
     assert new["id"] == "p-cha-shu" and new["speaker_type"] == "alumni"
     assert [c["id"] for c in chunks] == ["up-20261125-abc123-01", "up-20261125-abc123-02", "up-20261125-abc123-03"]

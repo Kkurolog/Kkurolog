@@ -81,7 +81,7 @@ def _flatten_row(row: dict) -> dict:
     """chunks 테이블을 sources·people 와 함께 읽은 결과를 match_chunks 결과와 같은 모양으로 편다."""
     source = row.pop("sources", None) or {}
     person = row.pop("people", None) or {}
-    return {**row, **source, "nickname": person.get("nickname", "")}
+    return {**row, **source, "nickname": person.get("nickname", ""), "path_label": person.get("path_label")}
 
 
 class SupabaseVectorStore:
@@ -92,6 +92,8 @@ class SupabaseVectorStore:
         "chunk_id:id, source_id, person_id, chunk_index, question, content, topics, career_paths, "
         "career_fields, visibility, sources(title, url, published_at), people(nickname)"
     )
+    # 0011_status_path_label.sql 을 실행한 DB: 택한 길(people.path_label)도 함께 읽는다
+    NEIGHBOR_COLUMNS_WITH_LABEL = NEIGHBOR_COLUMNS.replace("people(nickname)", "people(nickname, path_label)")
 
     def __init__(self) -> None:
         from supabase import create_client  # requirements-rag.txt 를 설치해야 import 된다
@@ -125,13 +127,25 @@ class SupabaseVectorStore:
         """검색된 chunk 의 앞뒤 chunk. 같은 글(source)이라 글의 공개 등급은 검색 때 이미 확인됐다."""
         if not indices:
             return []
-        rows = (
-            self._client.table("chunks")
-            .select(self.NEIGHBOR_COLUMNS)
-            .eq("source_id", source_id)
-            .in_("chunk_index", indices)
-            .in_("visibility", PUBLIC_VISIBILITY)
-            .execute()
-            .data
-        )
-        return [Chunk.model_validate(_flatten_row(dict(row))) for row in rows or []]
+
+        def read(columns: str) -> list[dict]:
+            return (
+                self._client.table("chunks")
+                .select(columns)
+                .eq("source_id", source_id)
+                .in_("chunk_index", indices)
+                .in_("visibility", PUBLIC_VISIBILITY)
+                .execute()
+                .data
+            ) or []
+
+        statuses: dict[str, str] = {}
+        try:
+            rows = read(self.NEIGHBOR_COLUMNS_WITH_LABEL)
+            found = self._client.table("interview_status").select("person_id, status_at_interview").eq("source_id", source_id).execute().data
+            statuses = {r["person_id"]: r["status_at_interview"] for r in found or []}
+        except Exception:
+            # 0011 을 아직 실행하지 않은 DB(칸·표가 없음): 예전처럼 읽는다 → 근황·택한 길은 답변 모델이 쓴 값
+            rows = read(self.NEIGHBOR_COLUMNS)
+        chunks = [Chunk.model_validate(_flatten_row(dict(row))) for row in rows]
+        return [c.model_copy(update={"status_at_interview": statuses.get(c.person_id)}) for c in chunks]

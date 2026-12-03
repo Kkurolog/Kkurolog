@@ -72,6 +72,9 @@ class DraftPerson(BaseModel):
     nickname: str = Field("", max_length=50)
     real_name: str = Field("", max_length=50)  # DB 에만 두고 화면·검색 결과에 내보내지 않는다
     path_summary: str = Field("", max_length=300)
+    # 선배 카드에 그대로 보이는 말 (규칙: app/ingest/card_labels.py). 졸업생만 쓴다
+    path_label: str = Field("", max_length=40)  # 택한 길 (인물마다). '있는 인물에 연결'이면 비워 두면 기존 값 그대로
+    status_at_interview: str = Field("", max_length=40)  # 인터뷰 당시 근황 (이 글에서 이 사람)
     career_paths: list[str] = Field(default_factory=list)
     path_detail: list[str] = Field(default_factory=list)
     career_fields: list[str] = Field(default_factory=list)
@@ -226,6 +229,8 @@ class PersonOption(BaseModel):
     path_summary: str | None = None
     career_paths: list[str] = Field(default_factory=list)
     career_fields: list[str] = Field(default_factory=list)
+    path_label: str | None = None  # 이미 정해진 택한 길 (없으면 null)
+    organizations: list[str] = Field(default_factory=list)  # 근황·택한 길에 넣으면 안 되는 이름 검사용 (화면에 보여 주지 않는다)
 
 
 class PublishResult(BaseModel):

@@ -59,13 +59,15 @@ ANALYSIS_SCHEMA = {
                     "nickname": _nullable({"type": "string"}),
                     "id_hint": _nullable({"type": "string"}),
                     "path_summary": _nullable({"type": "string"}),
+                    "path_label": _nullable({"type": "string"}),
+                    "status_at_interview": _nullable({"type": "string"}),
                     "career_paths": {"type": "array", "items": {"type": "string", "enum": list(PATH_TAGS)}},
                     "path_detail": _strings(),
                     "career_fields": {"type": "array", "items": {"type": "string", "enum": list(FIELD_TAGS)}},
                     "field_detail": _strings(),
                     "organizations": _strings(),
                 },
-                "required": ["ref", "role", "label", "nickname", "id_hint", "path_summary", "career_paths",
+                "required": ["ref", "role", "label", "nickname", "id_hint", "path_summary", "path_label", "status_at_interview", "career_paths",
                              "path_detail", "career_fields", "field_detail", "organizations"],
                 "additionalProperties": False,
             },
@@ -126,10 +128,15 @@ SYSTEM_PROMPT = f"""\
    - nickname: 졸업생의 별명. 원문에 별명이 있으면 그것을, 없으면 null. 실명을 별명 칸에 넣지 않는다.
    - id_hint: 별명을 로마자 소문자로 (예: 차슈 → "chashu"). 모르면 null.
    - path_summary: 졸업생의 진로 경로를 순서대로 한 줄 (예: "거캠 엑시트 → 특성화고 재입학 → IT 기업 취업"). 원문에 있는 것만.
+   - path_label: 졸업생이 '택한 길'을 8~16자 명사구로 (예: "검정고시로 대학에 간 길", "인턴 거쳐 마케터가 된 길"). "~한 길"로 끝낸다.
+     학생에게 선배 카드 제목으로 그대로 보인다. 이름·별명, 학교·회사·단체 이름을 넣지 않는다 ("해외 대학", "스타트업"처럼 바꿔 쓴다).
+   - status_at_interview: 졸업생이 '인터뷰 당시 무엇을 하고 있었는지'를 15자 이내 명사로 (예: "대학 졸업 준비", "스타트업 개발자",
+     "대학 재학 · 개발 인턴"). 머리말에 인터뷰날짜가 있으면 그때 기준이다. 문장("~하고 있다", "~해요")으로 쓰지 않는다.
+     학교·회사·단체 이름을 넣지 않는다. 원문에 없는 것을 짐작하지 않는다 (당시 상태가 원문에 없으면 null).
    - career_paths / career_fields: 아래 목록에서만 고른다. 맞는 게 없으면 etc 를 고르고 path_detail / field_detail 에 구체적인 내용을 적는다.
      etc 가 아닌 태그를 골랐을 때도 구체적인 전공 등은 field_detail 에 남길 수 있다.
    - organizations: 학교·회사·프로그램 고유명사.
-   - interviewer·other 는 nickname, id_hint, path_summary 를 null, 목록 칸을 [] 로 둔다.
+   - interviewer·other 는 nickname, id_hint, path_summary, path_label, status_at_interview 를 null, 목록 칸을 [] 로 둔다.
 
 2. segments: 졸업생의 말을 조각으로 나눈다.
    - 인터뷰: 질문 하나 + 그 질문에 대한 졸업생의 답변 = 조각 하나. question_start~question_end 는 질문 줄, answer_start~answer_end 는 답변 줄.

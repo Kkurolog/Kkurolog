@@ -220,3 +220,5 @@
 - **새 인터뷰**: 표에 없으면 AI 값이 나온다. 데이터 요청이 처리되기 전까지는, 인터뷰를 넣을 때 두 표에도 한 줄씩 넣어야 한다.
 - **DECISIONS.md 추가 제안** (팀 논의 후):
   > 2026-11-30 | 선배 카드의 길 이름·근황은 인터뷰마다 한 번 정한 값을 쓴다 (질문마다 AI가 새로 짓지 않는다). 임시로 백엔드 표에 두고, 데이터에 칸이 생기면 옮긴다 | 같은 선배가 질문마다 다른 이름·근황으로 보여 신뢰를 떨어뜨렸다
+
+> **데이터로 옮김 (2026-12-03)**: 근황은 `interview_status.status_at_interview`(글·인물 짝마다), 길 이름은 `people.path_label`에 둔다 (`supabase/migrations/0011_status_path_label.sql`). 위 38개 초안과 근황 2차 검토 결과는 `scripts/seed/status_path_label.json`에 있고 `scripts/fill_status_path_label.py`로 넣는다. `status_short.json` 표는 지웠다. 새 인터뷰는 '인터뷰 넣기' 검토 화면에서 확인한다 (`docs/DATA.md` 1장·6장).
