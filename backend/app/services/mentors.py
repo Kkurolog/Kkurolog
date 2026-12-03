@@ -2,7 +2,9 @@
 멘토 데이터를 읽고 다루는 곳.
 
 - MAIL_ENABLED=true: Supabase 의 mentors 테이블을 읽는다 (supabase/migrations/0002_mail_tables.sql).
-  관리자 페이지에서 고친 내용이 바로 반영된다.
+  관리자 페이지에서 고친 내용이 바로 반영된다 (고치면 admin/router.py 가 clear_cache() 를 부른다).
+  학생 화면의 목록·추천만 LIST_CACHE_SECONDS 동안 저장해 두고 다시 쓴다 (Supabase 가 한 번에 0.5~1.5초 걸려
+  멘토 화면·온보딩 투어가 느렸다). 문의를 보낼 때(get_mentor·get_mentor_email)는 항상 새로 읽는다.
 - 꺼져 있으면(기본): 가짜(demo) 멘토가 담긴 JSON 파일(app/data/mentors_demo.json)을 읽는다.
 두 경우 모두 같은 모양(dict)으로 바꿔서 아래 함수들은 그대로 쓴다.
 
@@ -13,6 +15,7 @@
 
 import json
 import logging
+import time
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -59,9 +62,34 @@ def _load_all_mentors() -> list[dict]:
         return json.load(f)
 
 
-def _consented_mentors() -> list[dict]:
+# 학생 화면의 목록·추천용 저장 (Supabase 를 쓸 때만). 관리자 페이지 밖에서 DB 를 직접 고치면 최대 이 시간만큼 늦게 보인다
+LIST_CACHE_SECONDS = 60.0
+_list_cache: tuple[float, list[dict]] | None = None  # (읽은 시각, 전체 멘토)
+
+
+def clear_cache() -> None:
+    """저장해 둔 목록을 버린다. 관리자 페이지에서 멘토를 추가·수정·삭제하면 부른다 (테스트도 매번 부른다)."""
+    global _list_cache
+    _list_cache = None
+
+
+def _load_for_listing() -> list[dict]:
+    """학생 화면의 목록·추천용. Supabase 면 잠깐 저장해 둔 것을 쓴다 (demo JSON 은 빨라서 저장하지 않는다)."""
+    global _list_cache
+    if not mail_enabled():
+        return _load_all_mentors()
+    now = time.monotonic()
+    if _list_cache is not None and now - _list_cache[0] < LIST_CACHE_SECONDS:
+        return _list_cache[1]
+    mentors = _load_all_mentors()  # 실패하면 502 를 올리고 저장하지 않는다
+    _list_cache = (now, mentors)
+    return mentors
+
+
+def _consented_mentors(cached: bool = False) -> list[dict]:
     """참여에 동의한 멘토만 남긴다. 밖으로 나가는 모든 멘토는 이 함수를 거친다."""
-    return [m for m in _load_all_mentors() if m.get("consent") is True]
+    mentors = _load_for_listing() if cached else _load_all_mentors()
+    return [m for m in mentors if m.get("consent") is True]
 
 
 def _to_public(raw: dict) -> Mentor:
@@ -73,7 +101,7 @@ def _to_public(raw: dict) -> Mentor:
 
 def list_mentors() -> list[Mentor]:
     """학생에게 보여줄 멘토 목록 (동의한 멘토만)."""
-    return [_to_public(m) for m in _consented_mentors()]
+    return [_to_public(m) for m in _consented_mentors(cached=True)]
 
 
 def get_mentor(mentor_id: str) -> Mentor | None:
@@ -200,7 +228,7 @@ def recommend_mentors(question: str) -> RecommendResponse:
     """
     asked, _ = split_mentor_query(question)  # 학생의 질문 (표시 앞)
     cond = parse_conditions(question.replace(MENTOR_QUERY_SEP.strip(), " "))
-    candidates = [m for m in _consented_mentors() if m.get("available") and not _excluded_by(cond, m)]
+    candidates = [m for m in _consented_mentors(cached=True) if m.get("available") and not _excluded_by(cond, m)]
     text = cond.positive_text  # 동음이의어를 가리고 제외 표현을 지운 질문
 
     scored: list[tuple[int, dict, list[str], str]] = []

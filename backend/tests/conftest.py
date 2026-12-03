@@ -41,6 +41,16 @@ def mail_disabled_by_default(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fresh_mentor_cache():
+    """학생 화면 멘토 목록 저장(services/mentors.py)을 테스트마다 비운다 (앞 테스트의 가짜 멘토가 남지 않게)."""
+    from app.services import mentors
+
+    mentors.clear_cache()
+    yield
+    mentors.clear_cache()
+
+
+@pytest.fixture(autouse=True)
 def ask_log_defaults(monkeypatch):
     """
     질문 기록(app/asklog)도 내 .env 와 상관없이 기본값으로 시작한다.

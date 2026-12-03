@@ -246,7 +246,32 @@ export type Mentor = {
 };
 
 // 멘토 목록을 받아온다 (참여에 동의한 멘토만 온다).
+// prefetchMentors 로 미리 받아 둔 것이 30초 안이면 그걸 한 번 쓴다 (실패했으면 새로 받는다).
 export async function fetchMentors(): Promise<Mentor[]> {
+  const warm = warmMentors;
+  warmMentors = null;
+  if (warm && Date.now() - warm.at < WARM_MENTORS_MS) {
+    try {
+      return await warm.promise;
+    } catch {
+      // 미리 받기가 실패했으면 아래에서 다시 받는다
+    }
+  }
+  return loadMentors();
+}
+
+// 멘토 화면으로 가기 전에 목록을 미리 받아 둔다 (온보딩 투어가 멘토 단계 바로 앞에서 부른다).
+// 멘토 목록 API 는 서버에 따라 1~2초 걸려서, 화면을 옮긴 뒤에 받으면 투어가 그만큼 멈춰 있었다
+const WARM_MENTORS_MS = 30_000;
+let warmMentors: { at: number; promise: Promise<Mentor[]> } | null = null;
+export function prefetchMentors(): void {
+  if (warmMentors && Date.now() - warmMentors.at < WARM_MENTORS_MS) return;
+  const promise = loadMentors();
+  promise.catch(() => {}); // 실패는 fetchMentors 가 다시 받으면서 처리한다 (여기서는 조용히)
+  warmMentors = { at: Date.now(), promise };
+}
+
+async function loadMentors(): Promise<Mentor[]> {
   const res = await fetch(`${API_URL}/mentors`);
   if (!res.ok) {
     throw new Error(`서버 오류 (${res.status})`);

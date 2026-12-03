@@ -32,6 +32,11 @@ export type TourHole = {
 export type TourStep = {
   page: "/" | "/mentors";
   sidebar?: boolean; // 이 단계에서 사이드바를 열어 둔다 (예시 대화 하나와 함께)
+  // false 면 이 단계로 들어오거나 나갈 때 스포트라이트(구멍·노란 테두리)가 미끄러지지 않고 새 자리에 바로 생긴다.
+  // 화면 반대편으로 크게 옮겨 가 어색한 단계에 쓴다 (말풍선은 그대로 사라졌다 떠오른다)
+  glide?: boolean;
+  // 스포트라이트를 미끄러뜨리지 않는 넘김으로 이 단계에 들어올 때, 말풍선을 기본 기다림(NO_GLIDE_HOLD_MS)보다 이만큼(ms) 더 늦게 띄운다
+  extraHoldMs?: number;
   holes: (mobile: boolean) => TourHole[];
   place: (mobile: boolean) => TourPlace; // 첫 구멍을 기준으로 말풍선을 둘 쪽 (안 들어가면 다른 쪽)
   title: string;
@@ -63,6 +68,7 @@ export const TOUR_STEPS: TourStep[] = [
     // 사이드바를 펼쳐 비춘다 (예시 대화 "반가워요!" 하나와 함께).
     // PC·태블릿: 사이드바 전체를 위아래로 길게. 휴대폰: 사이드바가 화면을 거의 다 덮어 말풍선 자리가 없으므로 메뉴와 예시 대화 첫 줄만
     sidebar: true,
+    glide: false, // 입력창 → 왼쪽 사이드바, 사이드바 → 멘토 분야 버튼으로 크게 옮겨 간다
     holes: (mobile) =>
       mobile
         ? [{ targets: [{ tour: "sidebar-menu" }, { tour: "sidebar-history", firstRow: true }], shape: "rect", pad: 8, radius: 16 }]
@@ -85,6 +91,7 @@ export const TOUR_STEPS: TourStep[] = [
       },
     ],
     place: () => "below",
+    extraHoldMs: 350, // 멘토 화면이 뜬 뒤 봉투들을 먼저 볼 수 있게
     title: "선배를 직접 찾아볼 수도 있어요",
     body: () => "봉투마다 선배가 거쳐 온 길과 경험 태그가 담겨 있어요. 위의 분야 버튼으로 골라 볼 수도 있어요.",
   },
@@ -100,6 +107,7 @@ export const TOUR_STEPS: TourStep[] = [
     page: "/",
     holes: () => [{ targets: [{ tour: "guide-corner" }], shape: "rect", pad: 4, radius: 6 }],
     place: () => "above",
+    glide: false, // 멘토 봉투 → 첫 화면 오른쪽 아래 귀퉁이로 화면을 바꾸며 크게 옮겨 간다
     title: "언제든 다시 볼 수 있어요",
     body: () => "종이 귀퉁이를 넘기면 사용 가이드를 볼 수 있어요. 이 안내도 거기서 다시 볼 수 있어요.",
   },
