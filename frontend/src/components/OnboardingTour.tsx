@@ -684,8 +684,9 @@ export default function OnboardingTour() {
       <div
         ref={veilRef}
         aria-hidden="true"
-        // 색은 잉크 네이비(--color-ink = rgba(11,37,89)) 38%. bg-[rgba(...)] 로 쓰면 빌드 CSS 에 클래스가 만들어지지 않아 막이 투명했다
-        className={`pointer-events-none absolute inset-0 bg-ink/[0.38]${blur ? " backdrop-blur-[3px]" : ""}`}
+        // 색은 잉크 네이비(--color-ink = rgba(11,37,89)) 38%. bg-[rgba(...)] 로 쓰면 빌드 CSS 에 클래스가 만들어지지 않아 막이 투명했다.
+        // 클래스 이름 바로 뒤에 ${...} 를 붙여 쓰면(bg-ink/[0.38]${…}) Tailwind 가 클래스를 못 찾아 같은 문제가 생긴다 → 띄어 쓴다
+        className={`pointer-events-none absolute inset-0 bg-ink/[0.38] ${blur ? "backdrop-blur-[3px]" : ""}`}
         // 시작 화면은 자리(꾸로록 구멍)를 잡기 전에는 막을 그리지 않는다. 안 그러면 구멍 없는 막이
         // 한두 프레임 화면 전체(꾸로록 포함)를 덮었다가 사라진 뒤 다시 페이드인되어 '깜빡'으로 보인다
         style={{ ...(spots.length ? maskStyle(spots) : {}), ...(step === WELCOME && !ready ? { opacity: 0 } : {}) }}
