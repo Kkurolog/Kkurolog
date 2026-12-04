@@ -54,6 +54,21 @@ python collect_gschool.py                 # 전체 수집
 ```
 
 - 결과: `data/raw/gschool_exit_okkal.json` (글마다 `idx, url, title, date, interviewee, nickname, body, collected_at`)
+
+## collect_gschool_new.py — 새 홈페이지 졸업생 인터뷰 페이지 수집
+
+거꾸로캠퍼스 새 홈페이지(거꾸로캠퍼스.kr)의 `/exit-interview` 페이지에서 서술형 글을 모은다. 모으기만 하고 DB에는 넣지 않는다.
+
+```bash
+cd scripts   # 가상환경을 켠 상태에서
+python collect_gschool_new.py                    # 맨 위 글 본문 + 접힌 글의 제목 줄
+python collect_gschool_new.py --with-accordion   # 접힌 글의 본문까지
+```
+
+- 접힌 글('다른 졸업생 Interview')은 눌러야 본문을 불러오는 구조라 `--with-accordion`이 브라우저 자동화(Playwright)로 눌러서 읽는다. 처음 한 번 `pip install playwright && playwright install chromium`이 필요하다 (requirements.txt 에는 넣지 않았다)
+- 결과: `data/raw/gschool_new_exit_interview.json` (사람마다 `nickname, real_name, title, status_line, exit_label, body, date, url, body_source`). 실명이 들어 있으니 다른 파일·커밋에 옮기지 않는다
+- `exit_label`은 페이지 표기 그대로다 ("2024 EXIT"). 실제 엑시트 연도와 다를 수 있어 DB에는 사람이 확인한 값을 넣는다
+- DB에 넣기: 관리자 '인터뷰 넣기'로 올린다 (`docs/DATA.md` 5장·6장)
 - `body`는 문단마다 줄바꿈되어 있고, 인터뷰 **질문 줄은 앞에 `Q: `** 가 붙어 있다 (원문에서 굵은 글씨인 문단).
   - 2022년 초기 글은 질문이 굵은 글씨가 아니라 `메디 : ...`처럼 말하는 사람 이름으로 구분되어 있다.
 - 제목에서 이름·별명을 못 뽑으면 빈 값으로 두고 경고를 출력한다.
