@@ -479,6 +479,11 @@ export function reanalyzeImport(id: string) {
   return request<ImportItem>(`/admin/imports/${encodeURIComponent(id)}/analyze`, { method: "POST" });
 }
 
+// 수정: 공개한 글을 내리지 않고 고친 초안으로 바로 바꿔 공개한다 (임베딩을 다시 만든다 = 유료, 1센트 미만)
+export function republishImport(id: string, draft: ImportDraft) {
+  return request<PublishResult>(`/admin/imports/${encodeURIComponent(id)}/republish`, { method: "POST", body: JSON.stringify(draft) });
+}
+
 export function publishImport(id: string) {
   return request<PublishResult>(`/admin/imports/${encodeURIComponent(id)}/publish`, { method: "POST" });
 }

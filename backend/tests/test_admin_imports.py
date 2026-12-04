@@ -34,6 +34,7 @@ class FakeImportStore:
         self.published: list[dict] = []
         self.publish_error: StoreError | None = None
         self.unpublish_error: StoreError | None = None
+        self.republish_error: StoreError | None = None
 
     def insert_imports(self, rows):
         for row in rows:
@@ -79,6 +80,19 @@ class FakeImportStore:
         self.published.append({"source": source, "people": people, "chunks": chunks})
         self.rows[import_id].update({"status": "published", "raw_text": "", "source_id": source["id"]})
         return {"source_id": source["id"], "people": len(people), "chunks": len(chunks)}
+
+    def republish(self, import_id, source, people, chunks, draft, summary):
+        """DB 함수 republish_import 흉내: 내리고 → 고친 내용으로 공개하고 → 초안을 저장한다. 실패하면 아무것도 안 바뀐다."""
+        if self.republish_error:
+            raise self.republish_error
+        row = self.rows[import_id]
+        if row["status"] != "published":
+            raise StoreError("not published", "KK003")
+        removed = sum(len(p["chunks"]) for p in self.published if p["source"]["id"] == row["source_id"])
+        self.published = [p for p in self.published if p["source"]["id"] != row["source_id"]]
+        self.published.append({"source": source, "people": people, "chunks": chunks})
+        row.update({"draft": draft, "summary": summary})
+        return {"source_id": source["id"], "people": len(people), "chunks": len(chunks), "removed_chunks": removed}
 
     def unpublish(self, import_id):
         """DB 함수 unpublish_import 흉내: 공개한 것을 지우고 '검토 필요'로, '개인정보 확인했음'은 푼다."""
@@ -792,6 +806,73 @@ def test_unpublish_returns_the_file_to_review(env, headers):
     draft = {**detail["draft"], "pii_checked": True}
     assert client.put(f"/admin/imports/{import_id}/draft", json=draft, headers=headers).status_code == 200
     assert client.post(f"/admin/imports/{import_id}/publish", headers=headers).status_code == 200  # 고쳐서 다시 공개할 수 있다
+
+
+# ---------------------------------------------------------------- 수정 (공개한 채로 고쳐서 다시 공개)
+def test_republish_replaces_published_content(env, headers):
+    """공개한 글을 내리지 않고 고친 초안으로 바꾼다. 파일은 계속 '공개됨'이고, 고친 초안이 저장된다."""
+    import_id = _published(env, headers)
+    store = env["store"]
+    draft = client.get(f"/admin/imports/{import_id}", headers=headers).json()["draft"]
+    draft["source"]["title"] = "고친 제목"
+    draft["chunks"] = draft["chunks"][:2]
+    draft["chunks"][0]["content"] = "고친 조각 내용이에요."
+    embeds = env["embedder"].calls if hasattr(env["embedder"], "calls") else None
+
+    res = client.post(f"/admin/imports/{import_id}/republish", json=draft, headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["chunks"] == 2 and res.json()["source_id"] == "up-" + import_id[len("imp-"):]
+    assert len(store.published) == 1  # 예전 것은 빠지고 새 것 하나만
+    now_public = store.published[0]
+    assert now_public["source"]["title"] == "고친 제목"
+    assert [c["content"] for c in now_public["chunks"]][0] == "고친 조각 내용이에요."
+    assert all(c.get("embedding") for c in now_public["chunks"])  # 임베딩을 다시 만들었다
+    if embeds is not None:
+        assert env["embedder"].calls == embeds + 1
+
+    detail = client.get(f"/admin/imports/{import_id}", headers=headers).json()
+    assert detail["item"]["status"] == "published"
+    assert detail["draft"]["source"]["title"] == "고친 제목" and len(detail["draft"]["chunks"]) == 2
+
+
+def test_republish_keeps_new_person_as_new(env, headers):
+    """이 파일이 지난 공개 때 새로 만든 인물은, 지금 DB에 있어도 '이미 있는 ID' 문제로 막지 않는다."""
+    import_id = _published(env, headers)
+    store = env["store"]
+    new_people = [p for p in store.published[0]["people"] if p["is_new"]]
+    assert new_people  # 준비: 새 인물이 하나는 있어야 이 테스트가 뜻이 있다
+    for p in new_people:  # 공개했으니 이제 DB에 있다
+        store.people.append({"id": p["id"], "nickname": p["nickname"], "path_summary": "", "career_paths": [], "career_fields": [], "organizations": []})
+    draft = client.get(f"/admin/imports/{import_id}", headers=headers).json()["draft"]
+    res = client.post(f"/admin/imports/{import_id}/republish", json=draft, headers=headers)
+    assert res.status_code == 200, res.text
+    assert {p["id"] for p in store.published[0]["people"] if p["is_new"]} == {p["id"] for p in new_people}
+
+
+def test_republish_blocked_keeps_old_content(env, headers):
+    """검사에 걸리거나 DB가 실패하면 예전에 공개한 내용이 그대로 남는다."""
+    import_id = _published(env, headers)
+    store = env["store"]
+    before = [dict(p) for p in store.published]
+    draft = client.get(f"/admin/imports/{import_id}", headers=headers).json()["draft"]
+
+    bad = {**draft, "pii_checked": False}  # 개인정보 확인을 풀면 공개 전 검사에 걸린다
+    assert client.post(f"/admin/imports/{import_id}/republish", json=bad, headers=headers).status_code == 422
+    assert store.published == before
+
+    store.republish_error = StoreError("Supabase 오류 404 PGRST202 (POST rpc/republish_import)", "PGRST202")
+    res = client.post(f"/admin/imports/{import_id}/republish", json=draft, headers=headers)
+    assert res.status_code == 503 and "0014" in res.json()["detail"]
+    assert store.published == before
+    assert client.get(f"/admin/imports/{import_id}", headers=headers).json()["item"]["status"] == "published"
+
+
+def test_republish_only_published_files(env, headers):
+    [import_id] = upload(headers)  # 검토 필요 상태
+    draft = confirmed_draft(headers, import_id)
+    assert client.post(f"/admin/imports/{import_id}/republish", json=draft, headers=headers).status_code == 409
+    assert client.post(f"/admin/imports/{import_id}/republish", json=draft).status_code == 401
+    assert env["store"].published == []
 
 
 def test_unpublish_only_published_files(env, headers):

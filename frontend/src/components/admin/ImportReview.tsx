@@ -3,6 +3,7 @@
 // 왼쪽: 원문 (줄 번호, 개인정보 의심 줄은 노란색, 고른 조각의 줄은 하늘색)
 // 오른쪽: 남은 할 일 → 글 정보 → 개인정보 확인 → 사람 → 조각
 // AI 가 만든 값은 초안이다. 'AI 추천' 표시가 붙은 태그도 관리자가 확인해야 공개할 수 있다.
+// 공개한 파일: 칸이 잠겨 있다. '수정'을 누르면 열리고, '수정한 내용 공개'를 누르면 내리지 않고 고친 내용으로 바로 바뀐다 (그 전까지는 공개된 내용 그대로).
 // 저장 버튼으로 초안을 저장하고, 공개 버튼은 저장한 뒤 backend 에서 한 번 더 검사하고 sources·people·chunks 에 넣는다.
 "use client";
 
@@ -18,6 +19,7 @@ import {
   fetchImportPeople,
   formatDateTime,
   publishImport,
+  republishImport,
   reanalyzeImport,
   saveImportDraft,
   unpublishImport,
@@ -56,9 +58,11 @@ export default function ImportReview({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [people, setPeople] = useState<PersonOption[] | null>(null);
-  const [busy, setBusy] = useState<"save" | "publish" | "analyze" | "unpublish" | null>(null);
+  const [busy, setBusy] = useState<"save" | "publish" | "analyze" | "unpublish" | "republish" | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const [confirm, setConfirm] = useState<"publish" | "analyze" | "unpublish" | null>(null);
+  const [confirm, setConfirm] = useState<"publish" | "analyze" | "unpublish" | "republish" | null>(null);
+  // 공개한 파일을 고치는 중 ('수정'을 누른 뒤). 저장은 '수정한 내용 공개'를 눌러야만 된다 (그 전에는 공개된 내용이 그대로다)
+  const [editing, setEditing] = useState(false);
   const [activeChunk, setActiveChunk] = useState<string | null>(null);
   const rawRef = useRef<HTMLDivElement>(null);
 
@@ -96,8 +100,19 @@ export default function ImportReview({ id }: { id: string }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  const existingIds = useMemo(() => new Set((people ?? []).map((p) => p.id)), [people]);
-  const problems = useMemo(() => (draft ? importProblems(draft, existingIds, people ?? []) : []), [draft, existingIds, people]);
+  // 공개한 파일: 이 파일이 새로 만든 인물은 이미 DB에 있다. 고칠 때 '이미 있는 ID' 문제로 잡히지 않게 목록에서 뺀다
+  const ownNewIds = useMemo(
+    () =>
+      new Set(
+        detail?.item.status === "published"
+          ? (detail.draft?.people ?? []).filter((p) => p.role === "alumni" && p.link === "new" && p.person_id).map((p) => p.person_id)
+          : [],
+      ),
+    [detail],
+  );
+  const personOptions = useMemo(() => (people ?? []).filter((p) => !ownNewIds.has(p.id)), [people, ownNewIds]);
+  const existingIds = useMemo(() => new Set(personOptions.map((p) => p.id)), [personOptions]);
+  const problems = useMemo(() => (draft ? importProblems(draft, existingIds, personOptions) : []), [draft, existingIds, personOptions]);
   const lines = useMemo(() => (detail?.raw_text ? detail.raw_text.split("\n") : []), [detail]);
   const piiLines = useMemo(() => new Set(draft?.pii.map((f) => f.line) ?? []), [draft]);
   const activeRange = draft?.chunks.find((c) => c.key === activeChunk)?.lines;
@@ -208,6 +223,36 @@ export default function ImportReview({ id }: { id: string }) {
     }
   }
 
+  // 수정 시작: 공개된 내용은 그대로 둔 채 화면의 초안만 고칠 수 있게 연다. 개인정보 확인은 풀어서 한 번 더 보게 한다
+  function startEditing() {
+    setDraft((d) => (d ? { ...d, pii_checked: false } : d));
+    setEditing(true);
+    setDirty(false);
+    setMessage(null);
+  }
+  function cancelEditing() {
+    setDraft(detail?.draft ?? null);
+    setEditing(false);
+    setDirty(false);
+    setMessage(null);
+  }
+  // 수정한 내용 공개: 내리지 않고 고친 내용으로 바로 바꾼다 (실패하면 예전에 공개한 내용이 그대로 남는다)
+  async function republish() {
+    setConfirm(null);
+    if (!draft) return;
+    setBusy("republish");
+    try {
+      const result = await republishImport(id, draft);
+      setEditing(false);
+      setMessage({ text: `수정한 내용으로 다시 공개했어요. 조각 ${result.chunks}개가 이제 학생 답변에 쓰여요.`, error: false });
+      load();
+    } catch (err) {
+      setMessage({ text: err instanceof AdminApiError ? err.message : "수정한 내용을 공개하지 못했어요. 공개된 내용은 그대로예요.", error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   // 공개 취소: 공개한 조각·글을 지우고 '검토 필요'로 되돌린다 (고쳐서 다시 공개하거나 파일을 지울 수 있다)
   async function unpublish() {
     setConfirm(null);
@@ -258,6 +303,7 @@ export default function ImportReview({ id }: { id: string }) {
   const { item } = detail;
   if (item.status === "cleaning") return <ImportScanReview id={id} detail={detail} onChanged={load} />;
   const published = item.status === "published";
+  const locked = published && !editing; // 공개한 채 보기만 하는 상태 (칸이 잠긴다)
   // 공개한 글의 졸업생 인물 → '멘토로 추가하기' 링크 (멘토 참여 동의는 인터뷰 공개 동의와 따로다)
   const mentorCandidates = published ? (draft?.people ?? []).filter((p) => p.role === "alumni" && p.person_id) : [];
   const noRaw = !detail.raw_text.trim(); // 공개했다가 취소한 파일: 원문은 공개할 때 지워서 없다
@@ -275,7 +321,28 @@ export default function ImportReview({ id }: { id: string }) {
               {busy === "analyze" ? "요청하는 중…" : "다시 분석"}
             </button>
           )}
-          {published && (
+          {published && editing && (
+            <>
+              <button type="button" onClick={cancelEditing} disabled={busy !== null} className={smallBtn}>
+                수정 취소
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirm("republish")}
+                disabled={!dirty || problems.length > 0 || busy !== null}
+                title={problems.length > 0 ? "남은 할 일을 먼저 끝내 주세요" : !dirty ? "바꾼 내용이 없어요" : undefined}
+                className={mainBtn}
+              >
+                {busy === "republish" ? "공개하는 중…" : "수정한 내용 공개"}
+              </button>
+            </>
+          )}
+          {locked && (
+            <button type="button" onClick={startEditing} disabled={busy !== null || !draft} className={smallBtn}>
+              수정
+            </button>
+          )}
+          {locked && (
             <button
               type="button"
               onClick={() => setConfirm("unpublish")}
@@ -335,7 +402,10 @@ export default function ImportReview({ id }: { id: string }) {
       )}
       {published && (
         <div className="mb-6 rounded-2xl bg-sky px-5 py-4 text-[13px] leading-6 text-ink">
-          {formatDateTime(item.published_at)}에 공개했어요 (글 번호 <b>{item.source_id}</b>). 올린 원문은 지웠고, 아래는 공개한 내용이에요. 고치거나 내리려면 위의 &apos;공개 취소&apos;를 누른 뒤 고쳐서 다시 공개해 주세요.
+          {formatDateTime(item.published_at)}에 공개했어요 (글 번호 <b>{item.source_id}</b>). 올린 원문은 지웠고, 아래는 공개한 내용이에요.{" "}
+          {editing
+            ? "지금 고치는 중이에요. '수정한 내용 공개'를 누르기 전까지는 학생에게 예전 내용이 그대로 보여요. 그만두려면 '수정 취소'."
+            : "고치려면 위의 '수정'을 눌러 주세요 (내리지 않고 바로 바꿔요). 아예 내리려면 '공개 취소'."}
           {mentorCandidates.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
               <span>멘토 참여에도 동의한 분이면:</span>
@@ -381,9 +451,13 @@ export default function ImportReview({ id }: { id: string }) {
           )}
 
           {/* 오른쪽: 편집 */}
-          <fieldset disabled={published || busy !== null} className="flex min-w-0 flex-col gap-8">
-            {!published && (
-              <ProblemsBox problems={problems} doneText="모두 확인했어요. 공개할 수 있어요." todoTitle="공개 전에 남은 할 일" />
+          <fieldset disabled={locked || busy !== null} className="flex min-w-0 flex-col gap-8">
+            {!locked && (
+              <ProblemsBox
+                problems={problems}
+                doneText={editing ? "모두 확인했어요. 수정한 내용을 공개할 수 있어요." : "모두 확인했어요. 공개할 수 있어요."}
+                todoTitle={editing ? "수정한 내용을 공개하기 전에 남은 할 일" : "공개 전에 남은 할 일"}
+              />
             )}
 
             {/* 글 정보 */}
@@ -465,7 +539,7 @@ export default function ImportReview({ id }: { id: string }) {
             <Section title={`말한 사람 ${draft.people.length}명`} hint="졸업생의 말만 조각이 돼요. 인터뷰어·그 밖의 사람의 말은 공개되지 않아요.">
               <div className="flex flex-col gap-4">
                 {draft.people.map((p) => (
-                  <PersonCard key={p.ref} draft={draft} person={p} options={people ?? []} existingIds={existingIds} onChange={(patch) => updatePerson(p.ref, patch)} />
+                  <PersonCard key={p.ref} draft={draft} person={p} options={personOptions} existingIds={existingIds} onChange={(patch) => updatePerson(p.ref, patch)} />
                 ))}
               </div>
             </Section>
@@ -475,7 +549,7 @@ export default function ImportReview({ id }: { id: string }) {
               title={`조각 ${alumniChunks.length}개 (확인 ${alumniChunks.filter((c) => c.confirmed).length})`}
               hint="AI가 원문에서 잘라 온 그대로예요. 학생에게 보이면 안 되는 부분은 내용에서 지워 주세요."
               action={
-                !published && (
+                !locked && (
                   <button type="button" onClick={confirmAllChunks} className={smallBtn} title="태그가 있는 졸업생 조각을 모두 확인으로 바꿔요">
                     태그 있는 조각 모두 확인
                   </button>
@@ -501,7 +575,7 @@ export default function ImportReview({ id }: { id: string }) {
                     onRemove={() => removeChunk(c.key)}
                   />
                 ))}
-                {!published && (
+                {!locked && (
                   <button type="button" onClick={addChunk} className="h-11 rounded-2xl border-2 border-dashed border-line text-[13px] text-body hover:border-brand hover:text-brand">
                     + 조각 직접 추가
                   </button>
@@ -520,6 +594,17 @@ export default function ImportReview({ id }: { id: string }) {
           confirmLabel="공개"
           onCancel={() => setConfirm(null)}
           onConfirm={publish}
+        />
+      )}
+      {confirm === "republish" && draft && (
+        <ConfirmDialog
+          title="수정한 내용으로 다시 공개할까요?"
+          body={`지금 공개된 내용을 내리지 않고, 고친 내용(졸업생 조각 ${alumniChunks.length}개)으로 바로 바꿔요. 학생 답변에 곧바로 반영돼요. 임베딩을 다시 만들어서 비용이 조금 들어요 (1센트 미만).`}
+          warning="이미 학생에게 나간 답변(학생 화면의 대화, 질문 기록)은 바뀌지 않아요."
+          cancelLabel="취소"
+          confirmLabel="수정한 내용 공개"
+          onCancel={() => setConfirm(null)}
+          onConfirm={republish}
         />
       )}
       {confirm === "unpublish" && (

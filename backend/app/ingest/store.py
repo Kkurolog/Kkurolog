@@ -119,6 +119,12 @@ class SupabaseImportStore:
         return self._request("POST", "rpc/publish_import", json={
             "p_import_id": import_id, "p_source": source, "p_people": people, "p_chunks": chunks}) or {}
 
+    def republish(self, import_id: str, source: dict, people: list[dict], chunks: list[dict], draft: dict, summary: dict) -> dict:
+        """수정 공개 (supabase/migrations/0014_import_republish.sql). 내리기 → 고친 내용으로 공개 → 초안 저장을 한 트랜잭션으로."""
+        return self._request("POST", "rpc/republish_import", json={
+            "p_import_id": import_id, "p_source": source, "p_people": people, "p_chunks": chunks,
+            "p_draft": draft, "p_summary": summary}) or {}
+
     def unpublish(self, import_id: str) -> dict:
         """공개 취소 (supabase/migrations/0010_import_unpublish.sql). 조각·글을 지우고 파일을 '검토 필요'로 되돌린다."""
         return self._request("POST", "rpc/unpublish_import", json={"p_import_id": import_id}) or {}
