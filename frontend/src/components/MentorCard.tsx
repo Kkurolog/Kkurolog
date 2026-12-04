@@ -5,13 +5,13 @@
 // - order: 1부터 센 카드 순번. 아바타 원 색과 꾸라미 얼굴을 순서대로 돌려 쓰는 데 쓴다
 // 연락이 불가능한 멘토(available=false)는 메일 버튼이 흐리게 보이고 누를 수 없다.
 import type { Mentor } from "@/lib/api";
-import { avatarSrc, kkuramiSrc } from "@/lib/avatar";
+import { kkuramiSrc } from "@/lib/avatar";
 import { MailIcon } from "./icons";
 import { mentorInterviewNote, mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
-  onContact: (mentor: Mentor) => void; // 메일 버튼을 눌렀을 때 (부모가 메일 작성 창을 연다)
+  onContact: (mentor: Mentor, order: number) => void; // 메일 버튼을 눌렀을 때 (부모가 메일 작성 창을 연다. order 는 창에 같은 얼굴을 보여 주려고 넘긴다)
   reason?: string;
   order?: number;
 };
@@ -21,43 +21,24 @@ function toKeyword(path: string) {
   return `#${path.replace(/\s*진학$/, "")}`;
 }
 
-// 멘토 아바타 (예전 모양: 사람 일러스트). 지금은 메일 쓰기 창(ContactModal)에서만 쓴다.
-// avatarId("avatar-1"~"avatar-7")에 맞는 그림(public/avatars)을 보여주고, 번호를 모르면 이름 첫 글자를 보여준다.
-export function MentorPhoto({ name, avatarId, size = "lg" }: { name: string; avatarId?: string | null; size?: "lg" | "md" }) {
-  const src = avatarSrc(avatarId);
-  const box = size === "lg" ? "size-[72px]" : "size-14";
-  if (src) {
-    // 작은 SVG 파일이라 next/image 의 최적화가 필요 없다 → 일반 img 를 쓴다
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" aria-hidden="true" width={72} height={72} className={`${box} shrink-0 rounded-full`} />;
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-full border-2 border-brand bg-sky font-display text-brand ${box} ${
-        size === "lg" ? "text-[28px]" : "text-2xl"
-      }`}
-    >
-      {name.charAt(0)}
-    </span>
-  );
-}
-
-// 멘토 카드 아바타 (C안). 지름 72px 파스텔 원 안에 꾸라미 얼굴(원의 78% 크기)을 가운데 둔다.
-// 원 색은 카드 순서대로 분홍 → 하늘 → 민트, 얼굴은 kkuramiSrc 가 순서대로 골라서 한 화면에서 겹치지 않는다.
-// 이름이 바로 아래에 있으니 화면 읽기 프로그램에는 읽히지 않게 한다 (alt="", aria-hidden).
+// 멘토 아바타 (C안). 파스텔 원 안에 꾸라미 얼굴(원의 78% 크기)을 가운데 둔다. 사람 일러스트는 쓰지 않는다.
+// 추천 카드는 지름 72px(lg), 메일 쓰기 창 머리는 56px(md).
+// order: 원 색(분홍 → 하늘 → 민트)과 얼굴(kkuramiSrc)을 고르는 순번.
+//   추천 카드는 카드 순서(한 화면에서 겹치지 않게), 멘토 찾아보기에서 연 메일 창은 멘토 고유 순번(mentorFaceOrder)을 넘긴다.
+// 이름이 바로 곁에 있으니 화면 읽기 프로그램에는 읽히지 않게 한다 (alt="", aria-hidden).
 const MENTOR_CIRCLE = ["bg-pastel-pink", "bg-pastel-sky", "bg-pastel-mint"];
 
-function KkuramiPhoto({ order }: { order: number }) {
+export function KkuramiPhoto({ order, size = "lg" }: { order: number; size?: "lg" | "md" }) {
   const circle = MENTOR_CIRCLE[(Math.max(1, order) - 1) % MENTOR_CIRCLE.length];
+  const face = size === "lg" ? 56 : 44; // 원 지름의 78%
   return (
     <span
       aria-hidden="true"
-      className={`flex size-[72px] shrink-0 items-center justify-center rounded-full ${circle}`}
+      className={`flex shrink-0 items-center justify-center rounded-full ${size === "lg" ? "size-[72px]" : "size-14"} ${circle}`}
     >
       {/* 작은 SVG 파일이라 next/image 의 최적화가 필요 없다 → 일반 img 를 쓴다 */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={kkuramiSrc(order)} alt="" aria-hidden="true" width={56} height={56} className="size-[56px]" />
+      <img src={kkuramiSrc(order)} alt="" aria-hidden="true" width={face} height={face} className={size === "lg" ? "size-[56px]" : "size-11"} />
     </span>
   );
 }
@@ -91,7 +72,7 @@ export default function MentorCard({ mentor, onContact, reason, order = 1 }: Pro
       {/* '메일 보내기': 흰 알약 버튼 + 1.5px 파란 테두리. 누르면 부모가 메일 쓰기 창을 연다 */}
       <button
         type="button"
-        onClick={() => onContact(mentor)}
+        onClick={() => onContact(mentor, order)}
         disabled={!mentor.available}
         aria-label={mentor.available ? `${mentor.name}에게 메일 보내기` : `${mentor.name}은(는) 지금 연락을 받지 않아요`}
         title={mentor.available ? "메일 보내기" : "지금은 연락을 받지 않아요"}

@@ -18,7 +18,8 @@ import MentorCard from "./MentorCard";
 type Props = {
   message: ChatMessage;
   onOpenSource: (source: Source) => void; // 출처 링크를 눌렀을 때
-  onContact: (mentor: Mentor) => void; // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다)
+  // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다). order: 그 카드의 순번 (메일 창에 카드와 같은 얼굴을 보여 준다)
+  onContact: (mentor: Mentor, order: number) => void;
   isLatest?: boolean; // 가장 최근 메시지인지 (방금 도착한 답변에는 '찾았다!' 꾸로록이 빼꼼 나온다)
   onAsk?: (question: string) => void; // 예시 질문 버튼을 눌렀을 때 (그 질문을 바로 보낸다)
   askDisabled?: boolean; // 답변을 기다리는 동안에는 예시 질문 버튼을 누를 수 없다

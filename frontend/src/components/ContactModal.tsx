@@ -10,13 +10,17 @@
 import { useEffect, useState } from "react";
 import { sendContactRequest, type Mentor } from "@/lib/api";
 import ConfirmDialog from "./ConfirmDialog";
-import { MentorPhoto } from "./MentorCard";
+import { KkuramiPhoto } from "./MentorCard";
+import { mentorFaceOrder } from "@/lib/avatar";
 import { CloseIcon, PlaneIcon } from "./icons";
 import { mentorInterviewNote, mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
   onClose: () => void;
+  // 머리의 꾸라미 얼굴 순번. 채팅 추천 카드에서 열면 그 카드의 순번을 넘겨 같은 얼굴을 보여 준다.
+  // 안 넘기면(멘토 찾아보기) 멘토마다 정해진 얼굴을 쓴다 (lib/avatar.ts mentorFaceOrder)
+  faceOrder?: number;
 };
 
 type Status = "editing" | "sending" | "done";
@@ -24,7 +28,7 @@ type Status = "editing" | "sending" | "done";
 const fieldClass =
   "w-full bg-transparent px-5 py-4 text-base text-ink placeholder:text-placeholder focus:bg-sky/40 focus:outline-none sm:px-8 sm:py-5";
 
-export default function ContactModal({ mentor, onClose }: Props) {
+export default function ContactModal({ mentor, onClose, faceOrder }: Props) {
   const [senderName, setSenderName] = useState("");
   const [replyEmail, setReplyEmail] = useState("");
   const [subject, setSubject] = useState("");
@@ -136,7 +140,7 @@ export default function ContactModal({ mentor, onClose }: Props) {
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4 sm:gap-4 sm:px-8 sm:pt-7 sm:pb-6">
               <div className="flex min-w-0 items-center gap-3">
-                <MentorPhoto name={mentor.name} avatarId={mentor.avatar_id} size="md" />
+                <KkuramiPhoto order={faceOrder ?? mentorFaceOrder(mentor)} size="md" />
                 <h2 id="contact-title" className="shrink-0 text-lg font-bold text-ink sm:text-xl">
                   {mentor.name}
                 </h2>
