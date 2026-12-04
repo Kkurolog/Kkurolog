@@ -61,3 +61,42 @@ def test_shipped_terms_file():
     assert len(names) == len(set(names))  # 같은 말이 두 용어에 걸리지 않는다
     assert all(t.definition for t in terms if t.confirmed)  # 확인했다고 표시한 용어에는 설명이 있다
     assert {t.term for t in glossary.load_terms() if t.usable} >= {"거캠", "엑시트"}
+
+
+# ---- 일상어와 겹치는 용어 (docs_only): 근거 글에 나올 때만 뜻을 준다 ----
+COMMON = parse_terms({"terms": [
+    {"term": "코치", "aliases": ["코칭 교사"], "definition": "거캠 교사.", "confirmed": True, "docs_only": True},
+    {"term": "학생자치회", "aliases": ["학생회", "총회"], "definition": "학생 자치 조직.", "confirmed": True, "docs_only": True},
+    {"term": "알파랩", "definition": "랩 과정 묶음.", "confirmed": True},
+    {"term": "엑시트", "aliases": ["Exit"], "definition": "졸업.", "confirmed": True},
+]})
+
+
+def test_docs_only_terms_need_the_interview_text():
+    assert COMMON[0].docs_only and not COMMON[2].docs_only
+    # 학생 질문에만 있는 일상어에는 붙지 않는다
+    assert terms_in(["축구 코치가 되고 싶어요"], COMMON, docs=["대학 이야기"]) == []
+    assert terms_in(["아파트 총회 같은 거 해 본 선배"], COMMON) == []
+    # 근거 글(인터뷰)에 나오면 붙는다
+    assert [t.term for t in terms_in(["학생회 해 본 선배 있어요?"], COMMON, docs=["학생회 활동을 하면서 알게 됐어요"])] == ["학생자치회"]
+    assert [t.term for t in terms_in(["진로 고민"], COMMON, docs=["코칭 교사께서 추천해 주셨어요"])] == ["코치"]
+    # 일반 용어는 질문에만 있어도 붙는다 (예전과 같음)
+    assert [t.term for t in terms_in(["알파랩 어때요?"], COMMON, docs=[])] == ["알파랩"]
+
+
+def test_english_names_match_whole_words_only():
+    assert [t.term for t in terms_in(["Exit 준비 중"], COMMON)] == ["엑시트"]
+    assert [t.term for t in terms_in(["exit하고 뭐 했어요?"], COMMON)] == ["엑시트"]  # 뒤에 한글 조사는 괜찮다
+    assert terms_in(["exiting the program"], COMMON) == []
+
+
+def test_generator_glossary_uses_docs_only_rule():
+    common_doc = doc("학생회 활동을 오래 했어요.")
+    assert "학생자치회" in format_glossary("학생회 해 본 선배?", [common_doc], COMMON)
+    assert format_glossary("축구 코치가 되고 싶어요", [doc("대학 이야기")], COMMON) == ""
+
+
+def test_real_dictionary_marks_common_words():
+    real = {t.term: t for t in glossary.load_terms()}
+    assert all(real[n].docs_only for n in ["코치", "모듈", "학생자치회"])
+    assert "캡스톤" not in real and "몰라 코치" not in real

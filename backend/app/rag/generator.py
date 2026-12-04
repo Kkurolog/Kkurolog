@@ -352,8 +352,8 @@ def format_documents(docs: list[ContextDoc]) -> str:
 
 def format_glossary(question: str, docs: list[ContextDoc], terms=None) -> str:
     """질문·근거 글에 나온 용어의 설명 (확인된 것만, app/glossary.py). 없으면 아무것도 붙이지 않는다."""
-    texts = [question, *(f"{c.question}\n{c.content}" for doc in docs for c in doc.chunks)]
-    found = glossary.terms_in(texts, terms)
+    written = [f"{c.question}\n{c.content}" for doc in docs for c in doc.chunks]
+    found = glossary.terms_in([question], terms, docs=written)  # 일상어와 겹치는 용어(docs_only)는 근거 글에서만 찾는다
     if not found:
         return ""
     lines = "\n".join(f'<term name="{_escape(t.term)}">{_escape(t.definition)}</term>' for t in found)
