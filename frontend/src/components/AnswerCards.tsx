@@ -1,6 +1,6 @@
 // 선배별 답변: 선배 한 명당 묶음 하나. (backend 응답의 structured 를 그린다)
-//   result_line — 맨 위, 작은 회색 알약 ("선배 이야기 2개를 찾았어요". 카드가 있을 때만)
-//   headline  — 그 아래 큰 글씨, 굵기 600 (질문에 대한 한 문장 답)
+//   headline  — 맨 위 큰 글씨, 굵기 600 (질문에 대한 한 문장 답). 아래쪽 절반에 노란 형광펜 띠
+//               (result_line "선배 이야기 2개를 찾았어요" 칩은 디자인팀 확정안(C안)에서 뺐다. backend 는 그대로 보낸다)
 //   compare   — 그 아래 회색 한 줄 (선배들이 무엇에서 갈리는지)
 //   선배 묶음  — 바탕·상자 없이 글로. 묶음 사이는 구분선 하나 + 선배 아바타로 구분한다
 //               (선배 사이에는 얇은 구분선 → Divider)
@@ -10,7 +10,7 @@
 "use client";
 
 import type { AnswerCard, Source, StructuredAnswer } from "@/lib/api";
-import { avatarSrc } from "@/lib/avatar";
+import { SENIOR_EYES_SRC } from "@/lib/avatar";
 
 type Props = {
   answer: StructuredAnswer;
@@ -34,25 +34,31 @@ function cardSourceLabel(source: Source) {
   return source.senior_label ? `${source.senior_label} · ${what}` : what;
 }
 
-// 선배 아바타. card.avatar_id("avatar-1"~"avatar-7")에 맞는 그림(public/avatars)을 48px 동그라미로 보여준다.
-// 같은 선배는 어느 답변에서든 같은 그림이다 (번호는 backend 가 정한다).
-// 번호를 모르면(그림이 없으면) 예전처럼 카드 순번을 동그란 배지로 보여준다.
+// 선배 아바타 (C안). 48px 파스텔 민무늬 원 안에 꾸로록 눈(senior-eyes.svg)을 꽉 차게 넣는다.
+// 바탕색은 선배 순서대로 연노랑 → 민트 → 연보라를 돌려 쓴다. 사람 일러스트(avatar-0X.svg)는 쓰지 않는다.
 // 바로 옆 제목에 내용이 있으니 화면 읽기 프로그램에는 읽히지 않게 한다 (alt="", aria-hidden).
-function CardAvatar({ card, order }: { card: AnswerCard; order: number }) {
-  const src = avatarSrc(card.avatar_id);
-  if (src) {
-    // 작은 SVG 파일이라 next/image 의 최적화가 필요 없다 → 일반 img 를 쓴다
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" aria-hidden="true" width={48} height={48} className="size-12 shrink-0 rounded-full" />;
-  }
+const SENIOR_CIRCLE = ["bg-pastel-yellow", "bg-pastel-mint", "bg-pastel-purple"];
+
+function CardAvatar({ order }: { order: number }) {
+  const circle = SENIOR_CIRCLE[(Math.max(1, order) - 1) % SENIOR_CIRCLE.length];
   return (
-    <span
-      aria-hidden="true"
-      className="inline-flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-brand bg-sky font-display text-lg text-brand"
-    >
-      {order}
+    <span aria-hidden="true" className={`flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full ${circle}`}>
+      {/* 작은 SVG 파일이라 next/image 의 최적화가 필요 없다 → 일반 img 를 쓴다 */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={SENIOR_EYES_SRC} alt="" aria-hidden="true" width={48} height={48} className="size-full" />
     </span>
   );
+}
+
+// 인터뷰 당시의 상태(status_short, 예: "대학생 · 프로젝트 활동")를 해시태그로 바꾼다 → ["#대학생", "#프로젝트 활동"].
+// 예전에 저장된 대화의 one_liner 처럼 긴 문장이면 # 를 붙이지 않고 그대로 한 줄로 둔다.
+function statusTags(status: string): string[] {
+  const parts = status
+    .split(/\s*[·,]\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.some((part) => part.length > 14)) return [status];
+  return parts.map((part) => `#${part}`);
 }
 
 // 선배와 선배 사이의 구분선.
@@ -149,7 +155,7 @@ function Card({ card, order, onOpenSource }: { card: AnswerCard; order: number; 
       {order > 1 && <Divider />}
       <article>
         <header className="flex items-center gap-3.5">
-          <CardAvatar card={card} order={order} />
+          <CardAvatar order={order} />
           <div className="min-w-0">
             {/* 첫 줄: "선배 A · 창업을 꿈으로 키운 길". 라벨은 굵게, 길 이름은 보통 굵기 */}
             <h3 className="text-[17px] leading-7 break-keep text-ink">
@@ -161,15 +167,14 @@ function Card({ card, order, onOpenSource }: { card: AnswerCard; order: number; 
               )}
               <span className={name ? "text-body" : "font-bold"}>{card.label}</span>
             </h3>
-            {/* 둘째 줄: [2022년 인터뷰] 배지 + 그때의 상태. 둘 다 없으면 줄 자체를 그리지 않는다 */}
-            {(card.interview_year || status) && (
-              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-6 text-muted">
-                {card.interview_year && (
-                  <span className="shrink-0 rounded-md bg-sky px-2 text-xs leading-6 font-bold whitespace-nowrap text-brand">
-                    {card.interview_year}년 인터뷰
+            {/* 둘째 줄: 그때의 상태를 회색 해시태그로 (C안). 인터뷰한 해는 '원문 보기' 칩에 이미 있어서 따로 쓰지 않는다 */}
+            {status && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] leading-6 text-c-gray">
+                {statusTags(status).map((tag) => (
+                  <span key={tag} className="break-keep">
+                    {tag}
                   </span>
-                )}
-                {status && <span className="break-keep">{status}</span>}
+                ))}
               </p>
             )}
           </div>
@@ -188,13 +193,16 @@ function Card({ card, order, onOpenSource }: { card: AnswerCard; order: number; 
   );
 }
 
-// 머리말 위의 결과 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있는 답변에만 온다.
-// 둥근 알약(pill) 모양: 잉크 색을 아주 옅게(3.5%) 깐 바탕 + 보조 글자색. 글자 길이만큼만 차지한다 (self-start)
-// (꾸로록 이름 옆에도 놓아 봤지만, 머리말 위에 따로 두는 쪽이 읽기 좋아서 이 자리로 정했다)
-function ResultLine({ text }: { text?: string | null }) {
-  if (!text) return null;
+// 답변 제목 (C안). 글자 아래쪽 절반에 노란 형광펜 띠를 깐다.
+// 띠는 글자 높이의 50%~90% 구간이고 좌우로 5px 더 나온다. 여러 줄로 넘어가도 줄마다 띠가 붙는다
+// (box-decoration-clone = box-decoration-break: clone → 줄마다 바탕·여백을 따로 그린다).
+function Headline({ text }: { text: string }) {
   return (
-    <p className="mb-4 self-start rounded-full bg-ink/[0.035] px-3 py-1 text-sm leading-6 font-medium text-body">{text}</p>
+    <h2 className="mb-1 text-[22px] leading-8 font-semibold break-keep">
+      <span className="-mx-[5px] box-decoration-clone bg-[linear-gradient(transparent_50%,var(--color-c-highlight)_50%,var(--color-c-highlight)_90%,transparent_90%)] px-[5px]">
+        {text}
+      </span>
+    </h2>
   );
 }
 
@@ -211,8 +219,7 @@ export default function AnswerCards({ answer, onOpenSource, sources = [] }: Prop
   if (summary.length > 0 && answer.cards.length === 0) {
     return (
       <section className="flex flex-col text-ink">
-        <ResultLine text={answer.result_line} />
-        {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-semibold">{answer.headline}</h2>}
+        {answer.headline && <Headline text={answer.headline} />}
         <SubHeadline text={answer.sub_headline} />
         <div className="mt-4 flex flex-col gap-3 text-[15px] leading-[1.7] break-keep">
           {summary.map((paragraph, i) => (
@@ -227,8 +234,7 @@ export default function AnswerCards({ answer, onOpenSource, sources = [] }: Prop
 
   return (
     <section className="flex flex-col text-ink">
-      <ResultLine text={answer.result_line} />
-      {answer.headline && <h2 className="mb-1 text-[22px] leading-8 font-semibold">{answer.headline}</h2>}
+      {answer.headline && <Headline text={answer.headline} />}
       <SubHeadline text={answer.sub_headline} />
       {answer.compare && <p className="text-[15px] leading-6 text-muted">{answer.compare}</p>}
 

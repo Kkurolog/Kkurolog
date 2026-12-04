@@ -45,7 +45,7 @@ frontend/src/
    ├─ importChecks.ts     # 인터뷰 넣기: 공개 전 남은 할 일(backend draft.publish_problems 와 같은 규칙), txt 읽기(UTF-8/EUC-KR)
    ├─ tags.ts             # 태그 code → 한글 이름 (docs/TAGS.md 와 같게)
    ├─ mentor.ts           # 멘토를 학생 화면에 소개하는 한 줄 (mentorStatusLine: 연결된 인터뷰 인물의 근황이 있으면 그것, 없으면 경로 요약). 편지봉투·추천 카드·연락하기 창이 같이 쓴다
-   ├─ avatar.ts           # 선배 아바타 번호(avatar-1~7) → 그림 주소 (public/avatars/avatar-01~07.svg)
+   ├─ avatar.ts           # 아바타 그림 주소 (public/avatars). 선배 = 파스텔 원 + senior-eyes.svg, 멘토 = 파스텔 원 + kkurami-*.svg 7개(카드 순번·멘토 고유 순번으로 고른다). 예전 사람 일러스트 avatar-01~07.svg 는 이제 쓰지 않는다
    ├─ types.ts            # 채팅 메시지 타입 (ChatMessage)
    └─ useChat.ts          # 대화 상태 (ChatProvider + useChat 훅). 대화 목록은 이 브라우저 localStorage 에만 저장(최대 30개). 질문·답변 자체는 backend 가 이름 없이 저장한다(사용 가이드와 "내 질문 저장돼?"의 답으로 안내). 자기소개·인사는 온보딩 답변
 ```

@@ -40,7 +40,9 @@ export type AnswerCard = {
 
 // [추가] 카드형 답변. components/AnswerCards.tsx 가 그린다
 export type StructuredAnswer = {
-  result_line?: string | null; // [추가] 머리말 위 작은 회색 한 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있을 때만
+  // [추가] 머리말 위 작은 회색 한 줄 ("선배 이야기 2개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요"). 카드가 있을 때만 온다.
+  // 디자인팀 확정안(C안)부터 화면에는 그리지 않는다 (AnswerCards). backend 는 그대로 보내므로 값은 남겨 둔다
+  result_line?: string | null;
   headline: string; // 질문에 대한 한 문장 답
   sub_headline?: string | null; // [추가] 머리말 바로 아래 작은 제목 ("대신 ~ 이야기가 있어요."). 머리말보다 작고 덜 굵게 그린다
   compare: string | null; // 선배들의 길이 어떻게 다른지 한 줄 (카드 2장 이상일 때만)

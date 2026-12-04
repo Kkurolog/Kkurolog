@@ -122,7 +122,8 @@ export default function Home() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [openSource, setOpenSource] = useState<Source | null>(null); // 오른쪽 출처 패널 (null 이면 닫힘)
   // 메일 쓰기 창: 누구에게 보낼지. null 이면 닫힘 (내용 칸은 비워 두고 안내 문구만 보여준다)
-  const [contact, setContact] = useState<{ mentor: Mentor } | null>(null);
+  // faceOrder: 누른 추천 카드의 순번. 메일 창 머리에 카드와 같은 꾸라미 얼굴을 보여 준다
+  const [contact, setContact] = useState<{ mentor: Mentor; faceOrder: number } | null>(null);
   const [draft, setDraft] = useState(""); // 입력창에 쓰고 있는 질문
   // 다른 대화(최근 대화·새 채팅)로 옮기면 입력창을 비운다. 쓰던 질문이 다른 대화에 남지 않게
   // (effect 대신 그리는 중에 바꾸는 React 권장 방식: 대화가 바뀐 것을 기억해 두고 비교한다)
@@ -268,7 +269,7 @@ export default function Home() {
               message={message}
               isLatest={i === messages.length - 1}
               onOpenSource={setOpenSource}
-              onContact={(mentor) => setContact({ mentor })}
+              onContact={(mentor, faceOrder) => setContact({ mentor, faceOrder })}
               onAsk={ask} // 예시 질문 버튼: 입력창에서 보낸 것과 똑같이 바로 보낸다
               askDisabled={loading}
               onRate={rate} // 답변 아래 좋아요·싫어요
@@ -300,6 +301,7 @@ export default function Home() {
         <ContactModal
           key={contact.mentor.id} // 다른 멘토를 열면 입력칸을 새로 시작
           mentor={contact.mentor}
+          faceOrder={contact.faceOrder}
           onClose={() => setContact(null)}
         />
       )}

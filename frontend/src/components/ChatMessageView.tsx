@@ -18,7 +18,8 @@ import MentorCard from "./MentorCard";
 type Props = {
   message: ChatMessage;
   onOpenSource: (source: Source) => void; // 출처 링크를 눌렀을 때
-  onContact: (mentor: Mentor) => void; // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다)
+  // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다). order: 그 카드의 순번 (메일 창에 카드와 같은 얼굴을 보여 준다)
+  onContact: (mentor: Mentor, order: number) => void;
   isLatest?: boolean; // 가장 최근 메시지인지 (방금 도착한 답변에는 '찾았다!' 꾸로록이 빼꼼 나온다)
   onAsk?: (question: string) => void; // 예시 질문 버튼을 눌렀을 때 (그 질문을 바로 보낸다)
   askDisabled?: boolean; // 답변을 기다리는 동안에는 예시 질문 버튼을 누를 수 없다
@@ -65,12 +66,15 @@ export function sourceLabel(source: Source) {
 }
 
 // 추천 멘토 카드 묶음 (최대 3명). 근거 부족일 때와, 학생이 멘토·프로필을 찾았을 때(showMentors) 쓴다.
+// 디자인팀 확정안(C안): 큰 테두리 상자 하나에 3명을 담지 않고, 멘토마다 따로 된 카드 하나로 나눈다.
+// 넓은 화면은 가로로 균등하게 3칸, 휴대폰처럼 좁은 화면은 세로로 쌓인다. 카드 사이 간격은 12px.
+// items-stretch: 글 길이가 달라도 카드 높이를 맞춘다 ('메일 보내기' 버튼이 카드마다 같은 줄에 온다)
 function MentorGrid({ mentors, onContact }: { mentors: MentorRecommendation[]; onContact: Props["onContact"] }) {
   if (mentors.length === 0) return null;
   return (
-    <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-8 rounded-3xl border-2 border-brand bg-surface px-6 py-7 sm:grid-cols-3">
-      {mentors.map((rec) => (
-        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} onContact={onContact} />
+    <div className="mt-2 grid grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
+      {mentors.map((rec, i) => (
+        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} onContact={onContact} order={i + 1} />
       ))}
     </div>
   );
@@ -202,14 +206,14 @@ export default function ChatMessageView({
 
       {/* 다음에 물어볼 예시 질문: 누르면 그 질문을 바로 보낸다 */}
       {followUps.length > 0 && onAsk && (
-        <ul className="flex flex-wrap gap-2">
+        <ul className="flex flex-wrap gap-[9px]">
           {followUps.map((question) => (
             <li key={question} className="max-w-full">
               <button
                 type="button"
                 onClick={() => onAsk(question)}
                 disabled={askDisabled}
-                className="max-w-full rounded-full border-2 border-brand px-4 py-1.5 text-left text-sm leading-6 font-bold text-brand hover:bg-sky focus-visible:bg-sky disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex max-w-full min-h-10 items-center rounded-full border-[1.5px] border-c-blue bg-surface px-4 py-1.5 text-left text-sm leading-6 font-bold text-c-blue hover:bg-sky focus-visible:bg-sky disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {question}
               </button>

@@ -34,6 +34,25 @@
   --color-mail: #4a78e8; /* 편지지의 '메일 보내기' 버튼 */
   --color-mail-dark: #2f5fd0; /* '메일 보내기' 버튼에 마우스를 올렸을 때 */
 
+  /*
+    채팅 답변 화면 디자인팀 확정안(C안) 색. Figma '꾸로록 채팅 레이아웃 정리 시안' 기준.
+    기존 색(brand·muted·butter 등)과 값이 조금씩 달라서, 사이트 전체 색이 바뀌지 않게 따로 두었다.
+    채팅 답변(AnswerCards·MentorCard·ChatMessageView)에서만 쓴다.
+  */
+  --color-c-navy: #14245a; /* C안 남색 */
+  --color-c-blue: #0055cc; /* C안 포인트 파랑: 멘토 이름·메일 버튼·빠른 답변 칩 */
+  --color-c-gray: #7a8194; /* C안 회색: 선배 해시태그 같은 작은 글자 */
+  --color-c-highlight: #f9de5e; /* 답변 제목 형광펜 띠 */
+  --color-c-card-line: #2b3f8c; /* 멘토 카드 테두리 */
+  --color-c-card-body: #39415f; /* 멘토 카드 소개 한 줄 */
+
+  /* 아바타 파스텔 원 바탕. 선배는 노랑→민트→보라, 멘토는 분홍→하늘→민트 순서로 돌려 쓴다 */
+  --color-pastel-yellow: #fdefb2;
+  --color-pastel-mint: #cfedef;
+  --color-pastel-purple: #e8e0fa;
+  --color-pastel-pink: #ffd6e0;
+  --color-pastel-sky: #d6e6fb;
+
   --font-sans: "Noto Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --font-display: "Jua", "Noto Sans KR", sans-serif; /* 큰 제목용 둥근 글꼴 */
 
