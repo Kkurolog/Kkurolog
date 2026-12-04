@@ -1,6 +1,7 @@
 # 데이터 구조
 
 > 실제 데이터를 받아 보면서 계속 고친다. 태그 값의 기준은 [TAGS.md](./TAGS.md)다.
+> DB의 표·칸이 어디에 쓰이는지 한눈에 보려면, 그리고 지금 데이터가 얼마나 들어 있는지 보려면 [DB_TABLES.md](./DB_TABLES.md)를 본다.
 > 인터뷰 원문과 개인정보는 **절대 git에 올리지 않는다** (`data/` 폴더 전체가 .gitignore에 포함됨).
 
 ## 1. Experience DB (Supabase)
