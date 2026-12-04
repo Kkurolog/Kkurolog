@@ -19,6 +19,7 @@
 - [ ] 졸업생 실명·인터뷰 원문·연락처가 커밋에 없다 (`data/` 폴더 파일 없음)
 - [ ] API 요청·응답 형식을 바꿨다면 `backend/app/schemas.py`와 `frontend/src/lib/api.ts`를 둘 다 고쳤다 (안 바꿨으면 체크)
 - [ ] backend를 바꿨다면 `pytest`, frontend를 바꿨다면 `npm run lint && npm run build`가 통과한다 (해당 없으면 체크)
+- [ ] DB의 표·칸·함수나 그 쓰임새를 바꿨다면 `docs/DB_TABLES.md`를 같이 고쳤다 (안 바꿨으면 체크)
 - [ ] 관련 문서(`docs/DECISIONS.md`, `README.md` 등)를 갱신했다 (해당 없으면 체크)
 
 ## 함께 작업한 사람

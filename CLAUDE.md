@@ -7,7 +7,7 @@
 - `frontend/`: Next.js(App Router) + TypeScript + Tailwind. 학생이 보는 화면 (Vercel 배포 예정)
 - `backend/`: Python + FastAPI (Render 배포 예정). `/health`, `/ask`(demo 답변), `/mentors`, `/mentors/recommend`, `/contact-requests`(멘토 문의 메일), `/admin/*`(관리자 API). `MAIL_ENABLED=true`(운영)면 멘토·문의는 Supabase + 메일 웹앱(`apps-script/`)으로 실제 메일을 보내고, 꺼져 있으면(로컬 기본) `backend/app/data/mentors_demo.json` 가짜 멘토 + 로그만
 - `apps-script/`: 멘토 문의 메일 자동화 (중계 Gmail 쪽 Apps Script 코드 + 운영·인수인계 문서). 안내: `apps-script/README.md`
-- `docs/`: CONTEXT(맥락), DECISIONS(결정 기록), DATA(데이터·테이블 구조), TAGS(태그 기준), WORKFLOW(브랜치·PR 작업 방법), RAG_SETUP(실제 RAG 켜기·키 연결·측정 결과)
+- `docs/`: CONTEXT(맥락), DECISIONS(결정 기록), DATA(데이터·테이블 구조), DB_TABLES(DB 표·칸이 어디에 쓰이는지 + 지금 들어 있는 데이터), TAGS(태그 기준), WORKFLOW(브랜치·PR 작업 방법), RAG_SETUP(실제 RAG 켜기·키 연결·측정 결과)
 - `scripts/`: 데이터 수집·청킹·태그 검사·Supabase 적재 스크립트 (Python 환경은 `scripts/.venv`로 backend와 따로). 사용법은 `scripts/README.md`
 - `supabase/migrations/`: Supabase 테이블·함수 SQL. `python scripts/run_sql.py <파일>`로 실행
 - `data/`: 수집·가공한 데이터 (git에 올리지 않음)
@@ -33,6 +33,10 @@ cd frontend && npm run dev
 ## 작업 습관
 - 처음 개발하는 팀원도 읽을 수 있게 변경 내용을 쉽게 설명한다.
 - 중요한 결정이 생기면 `docs/DECISIONS.md`에 한 줄 추가를 제안한다.
+- DB를 바꾸면 `docs/DB_TABLES.md`도 같은 PR에서 고친다. DB를 직접 볼 수 없는 팀원이 이 문서로 구조를 파악하기 때문이다.
+  - 해당하는 것: 표·칸·함수를 더하거나 빼거나 이름을 바꾸는 migration(`supabase/migrations/`), 칸의 뜻이나 쓰이는 곳이 바뀌는 코드 변경 (예: 어느 값을 먼저 보여 줄지).
+  - 데이터를 많이 넣거나 지웠으면(글·인물·멘토) 1장 '지금 들어 있는 데이터'의 숫자와 날짜도 고친다. 몇 줄 바뀐 정도면 그대로 둔다.
+  - 실제 값(실명·메일 주소·학생 질문 글)은 이 문서에 적지 않는다.
 - API 키, 인터뷰 원문, 개인정보는 커밋하지 않는다 (`.env`, `data/` 폴더 전체가 .gitignore에 있다).
 - 학생의 질문과 답변은 이름 없이 Supabase `ask_logs`에 저장하고 서비스 품질을 높이는 데에만 쓴다 (`backend/app/asklog/`, `docs/DATA.md` 7장). 실제 학생 질문 글은 DB에만 둔다. 서버 로그·테스트 파일·문서·PR 설명에 옮기지 않는다. IP·이름·메일처럼 누구인지 알 수 있는 정보는 기록에 넣지 않는다.
 - API 요청·응답 형식을 바꾸면 `backend/app/schemas.py`와 `frontend/src/lib/api.ts`를 함께 바꾼다.

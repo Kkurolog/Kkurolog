@@ -7,7 +7,7 @@
 import type { Mentor } from "@/lib/api";
 import { kkuramiSrc } from "@/lib/avatar";
 import { MailIcon } from "./icons";
-import { mentorInterviewNote, mentorStatusLine } from "@/lib/mentor";
+import { mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -45,7 +45,6 @@ export function KkuramiPhoto({ order, size = "lg" }: { order: number; size?: "lg
 
 export default function MentorCard({ mentor, onContact, reason, order = 1 }: Props) {
   const keywords = mentor.career_paths.slice(0, 3).map(toKeyword);
-  const interviewNote = mentorInterviewNote(mentor);
 
   return (
     // 카드 하나: 흰 바탕 + 2px 남색 테두리 + 모서리 14px, 안쪽 여백 위아래 24px·좌우 16px, 가운데 정렬
@@ -53,11 +52,7 @@ export default function MentorCard({ mentor, onContact, reason, order = 1 }: Pro
       <KkuramiPhoto order={order} />
       <div className="flex w-full flex-col items-center gap-1.5">
         <h3 className="text-base font-black text-c-blue sm:text-lg">{mentor.name}</h3>
-        <p className="text-[13px] leading-snug font-normal text-c-card-body sm:text-sm">
-          {mentorStatusLine(mentor)}
-          {/* 인터뷰한 해는 근황 아래 작은 글씨로 (근황 한 줄이 끝까지 보이게) */}
-          {interviewNote && <span className="block pt-0.5 text-[11px] text-c-gray sm:text-xs">{interviewNote}</span>}
-        </p>
+        <p className="text-[13px] leading-snug font-normal text-c-card-body sm:text-sm">{mentorStatusLine(mentor)}</p>
         {keywords.length > 0 && (
           <ul className="flex flex-wrap justify-center gap-1.5 pt-1 sm:gap-2">
             {keywords.map((keyword) => (

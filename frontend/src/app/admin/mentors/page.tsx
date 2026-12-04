@@ -5,6 +5,7 @@
 // 화면에는 멘토 삭제 버튼을 두지 않는다 (쉬게 하려면 수정 창에서 연락 가능·참여 동의를 끈다).
 // 주소에 ?person=<인물 ID> 가 있으면(인터뷰 공개 화면의 '멘토로 추가하기') 그 인물이 골라진 추가 창을 바로 연다.
 // 그 인물에 이미 연결된 멘토가 있으면 그 멘토의 수정 창을 연다.
+// 순서: 최근에 추가하거나 고친 멘토가 위 (updated_at). 검색창은 이름·멘토 ID·메일 주소·근황·태그·주제·진로 경로에서 찾는다.
 // backend 는 멘토 전체를 한 번에 주므로, 쪽 나누기(10명씩)는 화면에서만 한다.
 "use client";
 
@@ -38,6 +39,7 @@ function MentorsPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     fetchAdminMentors()
@@ -76,10 +78,25 @@ function MentorsPage() {
     setEditing(null);
   }
 
+  // 최근에 추가하거나 고친 멘토가 위로 (시각이 없으면 맨 아래, 같으면 ID 순) → 검색어로 거른다
+  const listed = useMemo(() => {
+    if (!mentors) return null;
+    const time = (m: AdminMentor) => Date.parse(m.updated_at ?? m.created_at ?? "") || 0;
+    const sorted = [...mentors].sort((a, b) => time(b) - time(a) || a.id.localeCompare(b.id));
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return sorted;
+    return sorted.filter((m) => {
+      const text = [m.name, m.id, m.email ?? "", m.status_short ?? "", m.path_summary, ...m.tags, ...m.topics, ...m.career_paths, String(m.exit_year ?? "")]
+        .join(" ")
+        .toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }, [mentors, query]);
+
   // 지금 쪽에 보일 멘토 (쪽이 범위를 넘으면 마지막 쪽으로)
-  const lastPage = Math.max(1, Math.ceil((mentors?.length ?? 0) / PAGE_SIZE));
+  const lastPage = Math.max(1, Math.ceil((listed?.length ?? 0) / PAGE_SIZE));
   const shownPage = Math.min(page, lastPage);
-  const shown = mentors?.slice((shownPage - 1) * PAGE_SIZE, shownPage * PAGE_SIZE);
+  const shown = listed?.slice((shownPage - 1) * PAGE_SIZE, shownPage * PAGE_SIZE);
 
   function openEditor(target: Editing) {
     setNotice(null);
@@ -99,14 +116,35 @@ function MentorsPage() {
         </p>
       )}
 
+      {!error && (
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder="이름·ID·메일·근황·태그로 찾기"
+            aria-label="멘토 찾기"
+            className="h-10 w-full max-w-[320px] rounded-full border border-line bg-surface px-4 text-[14px] text-ink placeholder:text-placeholder focus:border-brand focus:outline-none"
+          />
+          {mentors && (
+            <span className="text-[12px] text-muted">
+              {query.trim() ? `${listed?.length ?? 0}명 찾음 (전체 ${mentors.length}명)` : `전체 ${mentors.length}명 · 최근에 추가·수정한 순`}
+            </span>
+          )}
+        </div>
+      )}
+
       {error ? (
         <ErrorNotice message={error} />
       ) : (
         <div className={tableWrap}>
           <table className="w-full min-w-[760px] table-fixed">
             <colgroup>
-              <col className="w-[110px]" />
               <col className="w-[180px]" />
+              <col className="w-[130px]" />
               <col className="w-[100px]" />
               <col />
               <col className="w-[90px]" />
@@ -114,8 +152,8 @@ function MentorsPage() {
             </colgroup>
             <thead>
               <tr>
-                <th scope="col" className={th}>멘토 ID</th>
                 <th scope="col" className={th}>이름</th>
+                <th scope="col" className={th}>멘토 ID</th>
                 <th scope="col" className={th}>엑시트 연도</th>
                 <th scope="col" className={th}>메일 주소</th>
                 <th scope="col" className={`${th} text-center`}>연락 가능</th>
@@ -135,13 +173,17 @@ function MentorsPage() {
                   <td colSpan={6} className={`${td} text-center text-muted`}>아직 등록된 멘토가 없어요.</td>
                 </tr>
               )}
+              {mentors && mentors.length > 0 && listed?.length === 0 && (
+                <tr className="border-t border-line">
+                  <td colSpan={6} className={`${td} text-center text-muted`}>찾는 멘토가 없어요. 검색어를 바꿔 보세요.</td>
+                </tr>
+              )}
               {shown?.map((m) => {
                 return (
                   <tr key={m.id} className="border-t border-line">
-                    <td className={`${td} font-medium`}>{m.id}</td>
                     <td className={td}>
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate">{m.name}</span>
+                        <span className="truncate font-medium">{m.name}</span>
                         {!m.consent && (
                           <span className="shrink-0 rounded-full border border-line px-2 text-[11px] leading-5 text-muted" title="참여 동의를 하지 않아 학생 화면에 보이지 않아요">
                             동의 안 함
@@ -149,6 +191,7 @@ function MentorsPage() {
                         )}
                       </span>
                     </td>
+                    <td className={`${td} truncate text-body`} title={m.id}>{m.id}</td>
                     <td className={`${td} text-body`}>{m.exit_year ?? "—"}</td>
                     <td className={`${td} truncate ${m.email ? "text-body" : "text-muted"}`} title={m.email ?? undefined}>
                       {m.email ?? "—"}
@@ -187,7 +230,7 @@ function MentorsPage() {
       <div className="mt-4 flex flex-col gap-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center">
         <span />
         {/* 쪽이 하나뿐이면 Pagination 이 아무것도 그리지 않으므로, 칸 자리를 늘 남겨 둬야 버튼이 오른쪽 칸에 머문다 */}
-        <div>{mentors && <Pagination page={shownPage} total={mentors.length} pageSize={PAGE_SIZE} onChange={setPage} className="" />}</div>
+        <div>{mentors && <Pagination page={shownPage} total={listed?.length ?? 0} pageSize={PAGE_SIZE} onChange={setPage} className="" />}</div>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => openEditor({ mode: "new" })} disabled={!mentors} className={pillButton}>
             멘토 추가

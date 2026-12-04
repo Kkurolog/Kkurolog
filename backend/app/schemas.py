@@ -139,7 +139,7 @@ class AnswerCard(BaseModel):
     label: str = Field(..., description="그 선배가 택한 길 = 어떻게 갔나 (예: '작게 바로 시작한 길')")
     one_liner: str | None = Field(None, description="status_short 와 같은 값. 예전 화면용이라 새 화면은 쓰지 않는다")
     status_short: str | None = Field(
-        None, description="인터뷰 당시의 상태. 명사형 12자 이내, 회사·학교 이름 없음 (예: '대학생 · 프로젝트 활동'). 모르면 null"
+        None, description="인터뷰 당시의 상태. 명사형 15자 이내, 회사·학교 이름 없음 (예: '대학생 · 프로젝트 활동'). 모르면 null"
     )
     interview_year: int | None = Field(None, description="그 글이 쓰인 해 (예: 2022). 화면이 '2022년 인터뷰' 배지로 보여 준다")
     body: list[str] = Field(..., description="본문 문단 1~2개. 근거가 확인된 것만 남는다. 선배 1인칭 해요체('~했어요')로 쓴 글이다")

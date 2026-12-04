@@ -13,7 +13,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import { KkuramiPhoto } from "./MentorCard";
 import { mentorFaceOrder } from "@/lib/avatar";
 import { CloseIcon, PlaneIcon } from "./icons";
-import { mentorInterviewNote, mentorStatusLine } from "@/lib/mentor";
+import { mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -144,11 +144,8 @@ export default function ContactModal({ mentor, onClose, faceOrder }: Props) {
                 <h2 id="contact-title" className="shrink-0 text-lg font-bold text-ink sm:text-xl">
                   {mentor.name}
                 </h2>
-                {/* 근황은 자르지 않는다: 좁은 화면에서는 두 줄까지 보여 준다. 인터뷰한 해는 그 아래 작은 글씨로 따로 둔다 */}
-                <div className="min-w-0">
-                  <p className="line-clamp-2 text-[15px] leading-snug break-keep text-muted">{mentorStatusLine(mentor)}</p>
-                  {mentorInterviewNote(mentor) && <p className="text-[12px] leading-snug text-muted">{mentorInterviewNote(mentor)}</p>}
-                </div>
+                {/* 근황은 "…"로 자르지 않는다: 좁은 화면에서는 두 줄까지 보여 준다 */}
+                <p className="line-clamp-2 min-w-0 text-[15px] leading-snug break-keep text-muted">{mentorStatusLine(mentor)}</p>
               </div>
               {closeButton}
             </div>

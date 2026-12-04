@@ -109,7 +109,9 @@ class AdminMentor(BaseModel):
     available: bool                 # 지금 문의를 받는지
     email: str | None
     person_id: str | None = None    # 연결된 인터뷰 인물 (people.id). 없으면 null
-    status_short: str | None = None  # 멘토에 직접 적은 근황 (연결한 인물에 인터뷰 근황이 있으면 그쪽이 먼저 보인다)
+    status_short: str | None = None  # 멘토에 직접 적은 근황. 적혀 있으면 학생 화면에 이 값이 보인다 (비어 있으면 연결한 인물의 인터뷰 근황)
+    created_at: KstDatetime | None = None  # 추가한 시각
+    updated_at: KstDatetime | None = None  # 마지막으로 고친 시각 (관리자 목록의 기본 정렬)
 
 
 class MentorCreate(BaseModel):
@@ -134,7 +136,7 @@ class MentorCreate(BaseModel):
     def _blank_person_is_none(cls, value):
         return None if isinstance(value, str) and not value.strip() else value
 
-    # 근황 (학생 화면 소개 줄, 12자 이내 명사형). 연결한 인물에 인터뷰 근황이 있으면 그 값이 먼저 보이고, 없을 때 이 값이 보인다
+    # 근황 (학생 화면 소개 줄, 15자 이내 명사형). 적으면 이 값이 보이고, 비우면 연결한 인물의 인터뷰 근황이 보인다
     status_short: str | None = Field(default=None, max_length=STATUS_MAX_CHARS)
 
     @field_validator("status_short", mode="before")
@@ -171,7 +173,7 @@ class MentorUpdate(BaseModel):
     def _blank_person_is_none(cls, value):
         return None if isinstance(value, str) and not value.strip() else value
 
-    # 근황 (학생 화면 소개 줄, 12자 이내 명사형). 연결한 인물에 인터뷰 근황이 있으면 그 값이 먼저 보이고, 없을 때 이 값이 보인다
+    # 근황 (학생 화면 소개 줄, 15자 이내 명사형). 적으면 이 값이 보이고, 비우면 연결한 인물의 인터뷰 근황이 보인다
     status_short: str | None = Field(default=None, max_length=STATUS_MAX_CHARS)
 
     @field_validator("status_short", mode="before")
