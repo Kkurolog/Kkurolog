@@ -46,6 +46,8 @@ export default function GuidePage() {
   const areaRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const cornerRef = useRef<HTMLButtonElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const fitRef = useRef<HTMLDivElement>(null);
   const frame = useRef<number | null>(null);
   const dragging = useRef(false);
   const moved = useRef(false); // 끌었는지(=클릭이 아닌지)
@@ -162,6 +164,30 @@ export default function GuidePage() {
     return () => window.removeEventListener("keydown", handleKey);
   });
 
+  // 넓은 화면(가이드 영역 1008px 이상)에서 화면 높이가 모자라면 가이드 전체(←·종이·시작하기)를 같은 비율로 조금 줄여
+  // 스크롤 없이 한 화면에 들어가게 한다. 노트북마다(특히 윈도우 배율 125%·150%) 화면 높이가 달라서, 그때그때 재서 맞춘다.
+  // 너무 작아지면 글이 읽기 어려우니 MIN_FIT 까지만 줄이고, 그보다 낮은 화면은 스크롤한다. 좁은 화면(세로로 쌓는 모양)은 그대로 스크롤
+  useEffect(() => {
+    const section = sectionRef.current;
+    const box = fitRef.current;
+    if (!section || !box) return;
+    const MIN_FIT = 0.7;
+    const EDGE = 32; // 위아래 최소 여백 (12px + 12px, 바깥 div 의 clamp 최솟값) + 줄일 때 생기는 반올림 오차 여유 8px
+    function fit() {
+      if (!section || !box) return;
+      box.style.zoom = ""; // 원래 크기로 재기
+      if (section.clientWidth < 1008) return;
+      const need = box.offsetHeight + EDGE;
+      const scale = Math.max(MIN_FIT, Math.min(1, section.clientHeight / need));
+      if (scale < 1) box.style.zoom = String(scale);
+    }
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(section);
+    document.fonts?.ready.then(fit); // 글꼴이 늦게 오면 높이가 바뀔 수 있다
+    return () => ro.disconnect();
+  }, []);
+
   // 화면을 떠날 때 진행 중인 애니메이션 정리
   useEffect(() => {
     return () => {
@@ -212,6 +238,7 @@ export default function GuidePage() {
     <div ref={areaRef} data-intro-hide className="pointer-events-none absolute inset-0 z-30">
       {/* 뒷장: 꾸로록 사용 가이드 (블루 바탕 위 찢은 노트 종이 + 포스트잇) */}
       <section
+        ref={sectionRef}
         aria-labelledby="guide-title"
         aria-hidden={!open}
         inert={!open}
@@ -223,6 +250,8 @@ export default function GuidePage() {
             그보다 좁으면(휴대폰·태블릿·사이드바를 연 화면) 포스트잇을 세로로 쌓고 스크롤한다.
             화면이 Figma(832px)보다 낮으면 위아래 여백부터 줄인다 (종이·버튼 높이 734px 를 뺀 나머지를 6:4 로 나눔) */}
         <div className="mx-auto flex min-h-full w-full max-w-[1008px] flex-col justify-center px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] @min-[1008px]:px-6 @min-[1008px]:pt-[clamp(12px,calc((100dvh_-_734px)*0.6125),60px)] @min-[1008px]:pb-[clamp(12px,calc((100dvh_-_734px)*0.3875),38px)]">
+          {/* 화면 높이에 맞춰 줄이는 상자 (위 fit()). 넓은 화면에서는 종이 폭 960px 로 두고 가운데에 놓는다 */}
+          <div ref={fitRef} className="flex flex-col @min-[1008px]:w-[960px] @min-[1008px]:self-center">
           {/* 뒤로가기(←) + 배지. 종이 위쪽 가장자리에 살짝 걸쳐 있다 */}
           <div className="relative z-10 flex h-11 items-center text-white @min-[1008px]:-mb-3 @min-[1008px]:ml-[34px] @min-[1008px]:h-[30px]">
             <button
@@ -330,6 +359,7 @@ export default function GuidePage() {
             >
               시작하기
             </button>
+          </div>
           </div>
         </div>
       </section>
