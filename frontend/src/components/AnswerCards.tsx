@@ -3,13 +3,12 @@
 //   headline  — 그 아래 큰 글씨, 굵기 600 (질문에 대한 한 문장 답)
 //   compare   — 그 아래 회색 한 줄 (선배들이 무엇에서 갈리는지)
 //   선배 묶음  — 바탕·상자 없이 글로. 묶음 사이는 구분선 하나 + 선배 아바타로 구분한다
-//               (구분선은 노트 바탕의 줄 하나를 굵게 만든 것처럼, 바탕 줄과 같은 자리에 놓인다 → RuledDivider)
+//               (선배 사이에는 얇은 구분선 → Divider)
 //   closing   — 맨 아래 (다음에 해 볼 것)
 // 흰 상자나 색 바탕을 두지 않는다. 다른 답변처럼 노트 줄 바탕 위에 글만 올린다 (디자인 통일).
 // 출처는 카드마다 그 카드 아래쪽에만 둔다. 답변 맨 아래에 따로 모으지 않는다 (같은 정보가 두 번 나오지 않게).
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
 import type { AnswerCard, Source, StructuredAnswer } from "@/lib/api";
 import { avatarSrc } from "@/lib/avatar";
 
@@ -56,43 +55,11 @@ function CardAvatar({ card, order }: { card: AnswerCard; order: number }) {
   );
 }
 
-// 노트 줄 바탕(globals.css 의 paper-lines)은 64px 마다 1px 줄을 긋는다: 각 칸의 63~64px 자리.
-const RULE_GAP = 64;
-const DIVIDER_HEIGHT = 3; // 구분선 굵기. 바탕 줄(1px)을 가운데에 두고 위아래로 1px 씩 더 굵다
-const DIVIDER_OFFSET = RULE_GAP - 1 - (DIVIDER_HEIGHT - 1) / 2; // 구분선의 윗변이 놓일 자리 (칸 안에서 62px)
-
-// 선배와 선배 사이의 구분선. 새 줄을 따로 긋는 게 아니라, **노트 바탕의 줄 하나를 굵게 만든 것처럼** 보이게 한다.
-// 글의 높이는 64px 단위로 떨어지지 않아서 CSS 만으로는 줄 위치를 맞출 수 없다.
-// 그래서 화면에 그려진 뒤 자기 위치를 재고, 바로 아래에 있는 바탕 줄까지 위쪽 여백을 늘려 내려앉는다.
-// 창 크기가 바뀌거나 글이 다시 줄바꿈되면(ResizeObserver) 다시 맞춘다. 노트 바탕 밖에서는 그냥 보통 구분선이다.
-function RuledDivider() {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const paper = el?.closest<HTMLElement>(".paper-lines");
-    if (!el || !paper) return;
-
-    const snap = () => {
-      el.style.marginTop = "0px";
-      const y = el.getBoundingClientRect().top - paper.getBoundingClientRect().top; // 노트 바탕 맨 위에서부터의 거리
-      const target = Math.ceil((y - DIVIDER_OFFSET) / RULE_GAP) * RULE_GAP + DIVIDER_OFFSET;
-      el.style.marginTop = `${target - y}px`;
-    };
-    snap();
-    // 위쪽 구분선이 먼저 등록되므로, 다시 맞출 때도 위에서 아래 순서로 맞춰진다
-    const observer = new ResizeObserver(snap);
-    observer.observe(paper);
-    // 새 답변은 아래에서 살짝 올라오는 움직임(rise-in)과 함께 나타난다. 움직이는 동안 잰 위치는 몇 px 어긋나므로
-    // 움직임이 끝나면 한 번 더 맞춘다
-    paper.addEventListener("animationend", snap);
-    return () => {
-      observer.disconnect();
-      paper.removeEventListener("animationend", snap);
-    };
-  }, []);
-
-  return <div ref={ref} aria-hidden="true" className="bg-line" style={{ height: DIVIDER_HEIGHT }} />;
+// 선배와 선배 사이의 구분선.
+// 예전에는 노트 바탕 줄 하나를 굵게 만든 것처럼 바탕 줄 자리에 맞춰 앉혔는데,
+// 이제 바탕 줄은 화면에 고정되고 글만 스크롤되므로(components/PaperLines.tsx) 맞출 수 없다. 보통 구분선으로 둔다.
+function Divider() {
+  return <div aria-hidden="true" className="h-0.5 bg-line" />;
 }
 
 // 출처 칩에 들어갈 글 정보. 예: "2024년 10월 「다음 선택을 하는 힘」". 날짜나 제목이 없으면 있는 것만 쓴다.
@@ -179,7 +146,7 @@ function Card({ card, order, onOpenSource }: { card: AnswerCard; order: number; 
     // 바탕·상자 없이 그린다 (흰 상자는 노트 줄 바탕을 가려서 다른 답변과 어울리지 않는다).
     // 선배와 선배 사이에만 구분선을 둔다 (첫 번째 선배 위에는 두지 않는다).
     <li className="flex flex-col gap-5">
-      {order > 1 && <RuledDivider />}
+      {order > 1 && <Divider />}
       <article>
         <header className="flex items-center gap-3.5">
           <CardAvatar card={card} order={order} />
@@ -282,7 +249,7 @@ export default function AnswerCards({ answer, onOpenSource, sources = [] }: Prop
 
       {answer.closing && (
         <div className="mt-5 flex flex-col gap-5">
-          <RuledDivider />
+          <Divider />
           <p className="text-[15px] leading-[1.7] text-ink">{answer.closing}</p>
         </div>
       )}
