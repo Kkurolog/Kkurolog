@@ -71,6 +71,7 @@ export type AdminMentor = {
   available: boolean; // 지금 문의를 받는지
   email: string | null;
   person_id?: string | null; // 연결된 인터뷰 인물 (people.id). 연결하면 학생 화면에 그 인물의 최근 인터뷰 근황이 보인다
+  status_short?: string | null; // 멘토에 직접 적은 근황 (12자 이내). 연결한 인물에 인터뷰 근황이 있으면 그쪽이 먼저 보인다
 };
 
 export type MentorCreate = Omit<AdminMentor, "email"> & { email: string | null };
@@ -327,7 +328,7 @@ export type DraftPerson = {
   path_label: string; // 택한 길 (선배 카드 제목, 8~16자 명사구)
   // '있는 인물에 연결'일 때: 이 인터뷰 내용으로 인물 정보를 갱신한다 (택한 길·경로 한 줄은 바꾸고, 태그·상세·기관은 합친다. 별명·실명은 그대로)
   update_person?: boolean;
-  status_at_interview: string; // 인터뷰 당시 근황 (선배 카드, 15자 이내). 이 글에서 이 사람의 값
+  status_at_interview: string; // 인터뷰 당시 근황 (선배 카드, 12자 이내). 이 글에서 이 사람의 값
   career_paths: string[];
   path_detail: string[];
   career_fields: string[];

@@ -31,6 +31,7 @@ import {
   type PersonOption,
 } from "@/lib/adminApi";
 import { formatUsd } from "./importUi";
+import { STATUS_MAX_CHARS } from "@/lib/importChecks";
 import ConfirmDialog from "../ConfirmDialog";
 import { CloseIcon } from "../icons";
 
@@ -48,6 +49,7 @@ type Form = {
   email: string;
   careerPaths: string[];
   pathSummary: string;
+  statusShort: string; // 멘토에 직접 적는 근황 (연결한 인물에 인터뷰 근황이 없을 때 학생 화면 소개 줄)
   personId: string; // 연결할 인터뷰 인물 (people.id). 빈 값 = 연결 안 함
   summary: string;
   tags: string; // 쉼표로 구분
@@ -64,6 +66,7 @@ function toForm(m?: AdminMentor): Form {
     email: m?.email ?? "",
     careerPaths: m?.career_paths ?? [],
     pathSummary: m?.path_summary ?? "",
+    statusShort: m?.status_short ?? "",
     personId: m?.person_id ?? "",
     summary: m?.summary ?? "",
     tags: (m?.tags ?? []).join(", "),
@@ -296,6 +299,7 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
     if (email !== (mentor.email ?? "")) out.email = email || null; // 비우면 메일 주소를 지운다
     if (!sameList(form.careerPaths, mentor.career_paths)) out.career_paths = form.careerPaths;
     if (form.pathSummary.trim() !== mentor.path_summary) out.path_summary = form.pathSummary.trim();
+    if (form.statusShort.trim() !== (mentor.status_short ?? "")) out.status_short = form.statusShort.trim() || null; // 비우면 지운다
     if ((form.personId || null) !== (mentor.person_id ?? null)) out.person_id = form.personId || null;
     if (form.summary.trim() !== mentor.summary) out.summary = form.summary.trim();
     const tags = splitList(form.tags);
@@ -344,6 +348,7 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
             email: email || null,
             career_paths: form.careerPaths,
             path_summary: form.pathSummary.trim(),
+            status_short: form.statusShort.trim() || null,
             person_id: form.personId || null,
             summary: form.summary.trim(),
             tags: splitList(form.tags),
@@ -538,7 +543,26 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
             </div>
           </fieldset>
 
-          <Field id={`${uid}-path`} label="경로 요약 (추천·검색용 긴 설명)" hint="멘토 추천 점수와 검색에 쓰여요. 연결한 인물의 근황이 있으면 학생 화면에는 보이지 않아요.">
+          <Field
+            id={`${uid}-status`}
+            label={`근황 (학생 화면 소개 줄, ${STATUS_MAX_CHARS}자 이내)`}
+            hint={
+              personHints?.status_short
+                ? `연결한 인물의 인터뷰 근황 "${personHints.status_short}"이 먼저 보여요. 이 칸은 그 인물에 근황이 없을 때만 쓰여요.`
+                : `${form.statusShort.trim().length}/${STATUS_MAX_CHARS}자 · 명사로 짧게, 학교·회사 이름 없이 (예: 디자인 대학 재학). 비우면 아래 경로 요약이 보여요.`
+            }
+          >
+            <input
+              id={`${uid}-status`}
+              value={form.statusShort}
+              onChange={(e) => set("statusShort", e.target.value)}
+              placeholder="예: 창업 후 대학 진학"
+              maxLength={STATUS_MAX_CHARS}
+              className={input(false)}
+            />
+          </Field>
+
+          <Field id={`${uid}-path`} label="경로 요약 (추천·검색용 긴 설명)" hint="멘토 추천 점수와 검색에 쓰여요. 근황이 있으면 학생 화면에는 보이지 않아요.">
             <input
               id={`${uid}-path`}
               value={form.pathSummary}

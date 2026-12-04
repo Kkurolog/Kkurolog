@@ -345,3 +345,58 @@ def test_mentor_can_be_linked_to_an_interview_person(env, headers):
     res = client.patch("/admin/mentors/mt-01", json={"person_id": ""}, headers=headers)
     assert res.status_code == 200 and res.json()["person_id"] is None
     assert "person_id" not in client.get("/mentors").text  # 학생용 응답에는 없다
+
+
+def test_mentor_own_status_line(env, headers):
+    """인터뷰 인물과 연결되지 않은 멘토는 직접 적은 근황(12자 이내)이 학생 화면 소개 줄에 보인다. 빈 값을 보내면 지운다."""
+    res = client.patch("/admin/mentors/mt-02", json={"status_short": " 개발자 · 해외 유학 "}, headers=headers)
+    assert res.status_code == 200 and res.json()["status_short"] == "개발자 · 해외 유학"
+    public = {m["id"]: m for m in client.get("/mentors").json()}
+    assert (public["mt-02"]["status_short"], public["mt-02"]["status_year"]) == ("개발자 · 해외 유학", None)  # 인터뷰가 아니라 해는 없다
+    assert client.patch("/admin/mentors/mt-02", json={"status_short": "가" * 13}, headers=headers).status_code == 422
+    res = client.patch("/admin/mentors/mt-02", json={"status_short": ""}, headers=headers)
+    assert res.status_code == 200 and res.json()["status_short"] is None
+    assert {m["id"]: m for m in client.get("/mentors").json()}["mt-02"]["status_short"] == ""
+
+
+def test_linked_interview_status_wins_over_own_status(env, headers):
+    """연결한 인물에 인터뷰 근황이 있으면 그 값이 먼저다. 그 인물에 근황이 없으면 멘토에 적은 값이 보인다."""
+    store = env["store"] if isinstance(env, dict) and "store" in env else env
+    client.patch("/admin/mentors/mt-01", json={"person_id": "p-gamja", "status_short": "직접 적은 근황"}, headers=headers)
+    store.latest_interview_statuses = lambda ids: {"p-gamja": ("대학 졸업 준비", 2025)}
+    mentor = {m["id"]: m for m in client.get("/mentors").json()}["mt-01"]
+    assert (mentor["status_short"], mentor["status_year"]) == ("대학 졸업 준비", 2025)
+    store.latest_interview_statuses = lambda ids: {}
+    client.patch("/admin/mentors/mt-01", json={"name": "캐시 비우기용"}, headers=headers)
+    mentor = {m["id"]: m for m in client.get("/mentors").json()}["mt-01"]
+    assert (mentor["status_short"], mentor["status_year"]) == ("직접 적은 근황", None)
+
+
+def test_mentor_status_column_missing(env, headers, monkeypatch):
+    """0015 를 실행하기 전 DB: 근황 없이 추가하면 그 칸을 보내지 않아 그대로 되고, 근황을 적으면 503 으로 알려 준다."""
+    store = env["store"] if isinstance(env, dict) and "store" in env else env
+    sent = []
+    original = store.insert_mentor
+    monkeypatch.setattr(store, "insert_mentor", lambda row: (sent.append(dict(row)), original(row))[1])
+    body = {"id": "mt-21", "name": "새 멘토", "exit_year": 2022}
+    assert client.post("/admin/mentors", json=body, headers=headers).status_code == 201
+    assert "status_short" not in sent[-1]
+
+    def no_column(mentor_id, values):
+        raise StoreError("Supabase 오류 400 PGRST204 (PATCH mentors)", "PGRST204")
+
+    monkeypatch.setattr(store, "update_mentor", no_column)
+    res = client.patch("/admin/mentors/mt-21", json={"status_short": "대학 재학"}, headers=headers)
+    assert res.status_code == 503 and "0015" in res.json()["detail"]
+
+
+def test_recommended_mentor_carries_status_line(env, headers):
+    """채팅 멘토 추천 카드도 근황을 받는다 (빠지면 추천 카드만 긴 경로 요약으로 보인다)."""
+    store = env["store"] if isinstance(env, dict) and "store" in env else env
+    for m in store.mentors:
+        if m.get("consent") and m.get("available"):
+            client.patch(f"/admin/mentors/{m['id']}", json={"status_short": "대학 재학"}, headers=headers)
+    res = client.post("/mentors/recommend", json={"question": "선배에게 직접 물어보고 싶어요"})
+    assert res.status_code == 200 and res.json()["recommendations"]
+    assert all(r["mentor"]["status_short"] == "대학 재학" and r["mentor"]["status_year"] is None for r in res.json()["recommendations"])
+    assert "email" not in res.text and "person_id" not in res.text

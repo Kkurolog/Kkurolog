@@ -12,7 +12,7 @@ import { sendContactRequest, type Mentor } from "@/lib/api";
 import ConfirmDialog from "./ConfirmDialog";
 import { MentorPhoto } from "./MentorCard";
 import { CloseIcon, PlaneIcon } from "./icons";
-import { mentorStatusLine } from "@/lib/mentor";
+import { mentorInterviewNote, mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -140,7 +140,11 @@ export default function ContactModal({ mentor, onClose }: Props) {
                 <h2 id="contact-title" className="shrink-0 text-lg font-bold text-ink sm:text-xl">
                   {mentor.name}
                 </h2>
-                <p className="truncate text-[15px] text-muted">{mentorStatusLine(mentor)}</p>
+                {/* 근황은 자르지 않는다: 좁은 화면에서는 두 줄까지 보여 준다. 인터뷰한 해는 그 아래 작은 글씨로 따로 둔다 */}
+                <div className="min-w-0">
+                  <p className="line-clamp-2 text-[15px] leading-snug break-keep text-muted">{mentorStatusLine(mentor)}</p>
+                  {mentorInterviewNote(mentor) && <p className="text-[12px] leading-snug text-muted">{mentorInterviewNote(mentor)}</p>}
+                </div>
               </div>
               {closeButton}
             </div>

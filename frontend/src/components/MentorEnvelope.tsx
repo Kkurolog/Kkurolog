@@ -9,7 +9,7 @@
 // - 편지지의 태그 2개는 멘토마다 자유롭게 적은 '경험 태그'(tags)의 앞 2개다. 보여주고 싶은 단어를 앞에 적는다.
 //   (카테고리 필은 정해진 보기인 '진로 경로'(career_paths)로 거른다: mentors/page.tsx)
 import type { Mentor } from "@/lib/api";
-import { mentorStatusLine } from "@/lib/mentor";
+import { mentorInterviewNote, mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -22,6 +22,7 @@ const MOVE = "transition-transform duration-[250ms] ease-out motion-reduce:trans
 export default function MentorEnvelope({ mentor, onContact }: Props) {
   // 소개 한 줄: 근황이 있으면 그것, 없으면 경로 요약 (세 화면이 같은 규칙: lib/mentor.ts)
   const intro = mentorStatusLine(mentor);
+  const interviewNote = mentorInterviewNote(mentor); // "2026년 인터뷰". 근황 줄에 붙이지 않고 졸업 연도 줄에 둔다 (근황이 잘리지 않게)
   const tags = mentor.tags.slice(0, 2).map((tag) => `#${tag}`);
 
   // 마우스 커서가 봉투 밖으로 나가면, 클릭으로 생긴 선택(포커스)을 풀어 봉투를 닫는다.
@@ -82,7 +83,9 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
             <p title={intro} className="truncate border-b border-line text-[13px] leading-[28px] font-bold text-navy">
               {intro}
             </p>
-            <p className="border-b border-line text-xs leading-[28px] font-medium text-muted">{mentor.exit_year} 졸업</p>
+            <p className="truncate border-b border-line text-xs leading-[28px] font-medium text-muted">
+              {mentor.exit_year} 졸업{interviewNote && ` · ${interviewNote}`}
+            </p>
             <button
               type="button"
               onClick={() => onContact(mentor)}

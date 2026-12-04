@@ -139,7 +139,7 @@ class AnswerCard(BaseModel):
     label: str = Field(..., description="그 선배가 택한 길 = 어떻게 갔나 (예: '작게 바로 시작한 길')")
     one_liner: str | None = Field(None, description="status_short 와 같은 값. 예전 화면용이라 새 화면은 쓰지 않는다")
     status_short: str | None = Field(
-        None, description="인터뷰 당시의 상태. 명사형 15자 이내, 회사·학교 이름 없음 (예: '대학 재학 · 프로젝트 활동'). 모르면 null"
+        None, description="인터뷰 당시의 상태. 명사형 12자 이내, 회사·학교 이름 없음 (예: '대학생 · 프로젝트 활동'). 모르면 null"
     )
     interview_year: int | None = Field(None, description="그 글이 쓰인 해 (예: 2022). 화면이 '2022년 인터뷰' 배지로 보여 준다")
     body: list[str] = Field(..., description="본문 문단 1~2개. 근거가 확인된 것만 남는다. 선배 1인칭 해요체('~했어요')로 쓴 글이다")
@@ -352,7 +352,10 @@ class RecommendedMentor(BaseModel):
     name: str = Field(..., description="화면에 보여줄 이름 또는 별명")
     exit_year: int = Field(..., description="엑시트(졸업) 연도")
     career_paths: list[str] = Field(..., description="진로 경로")
-    path_summary: str = Field(..., description="진로 경로 한 줄 요약")
+    path_summary: str = Field(..., description="진로 경로 한 줄 요약 (근황이 없을 때만 화면에 보인다)")
+    # 근황이 빠지면 채팅 추천 카드만 긴 경로 요약으로 보인다 (멘토 찾아보기·연락하기 창과 달라진다)
+    status_short: str = Field(default="", description="근황 한 줄 (Mentor 와 같다). 없으면 빈 글자")
+    status_year: int | None = Field(default=None, description="그 근황이 쓰인 인터뷰의 해 (Mentor 와 같다)")
     tags: list[str] = Field(default_factory=list, description="주요 경험 태그")
     topics: list[str] = Field(default_factory=list, description="답변 가능 주제")
     available: bool = Field(..., description="지금 연락을 받을 수 있는지")
