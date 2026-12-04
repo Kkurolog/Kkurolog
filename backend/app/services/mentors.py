@@ -43,6 +43,7 @@ _DB_FIELDS = ("id", "name", "exit_year", "career_paths", "path_summary", "summar
 def _from_db(row: dict) -> dict | None:
     """DB 한 줄을 JSON 과 같은 모양으로. 화면에 꼭 필요한 값(엑시트 연도)이 비어 있으면 건너뛴다."""
     mentor = {field: row.get(field) for field in _DB_FIELDS}
+    mentor["created_at"] = row.get("created_at") or ""  # 목록 순서용 (학생용 응답에는 나가지 않는다: Mentor 에 없는 칸)
     if mentor["exit_year"] is None:
         logger.warning("mentors 테이블의 %s 에 exit_year 가 없어 목록에서 뺌", mentor["id"])
         return None
@@ -57,7 +58,11 @@ def _load_all_mentors() -> list[dict]:
         except (mail_store.StoreError, MailNotConfigured) as err:
             logger.error("멘토 목록 읽기 실패: %s", err)
             raise HTTPException(status_code=502, detail="멘토 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.") from None
-        return _with_statuses([m for m in (_from_db(row) for row in rows) if m is not None])
+        mentors = [m for m in (_from_db(row) for row in rows) if m is not None]
+        # 학생 화면 순서: 최근에 추가한 멘토가 위 (같으면 ID 순). 고친 시각이 아니라 추가한 시각이라, 정보를 고쳐도 순서가 바뀌지 않는다
+        mentors.sort(key=lambda m: m["id"])
+        mentors.sort(key=lambda m: m["created_at"], reverse=True)
+        return _with_statuses(mentors)
     with DATA_FILE.open(encoding="utf-8") as f:
         return json.load(f)
 

@@ -402,3 +402,18 @@ def test_recommended_mentor_carries_status_line(env, headers):
     assert res.status_code == 200 and res.json()["recommendations"]
     assert all(r["mentor"]["status_short"] == "대학 재학" and r["mentor"]["status_year"] is None for r in res.json()["recommendations"])
     assert "email" not in res.text and "person_id" not in res.text
+
+
+def test_student_list_shows_recently_added_mentors_first(env, headers):
+    """학생 화면 멘토 목록: 최근에 추가한 멘토가 위. 고친 시각은 순서에 쓰지 않고, 추가한 시각은 응답에 나가지 않는다."""
+    store = env["store"] if isinstance(env, dict) and "store" in env else env
+    for i, m in enumerate(store.mentors):
+        m["created_at"] = "2026-11-17T13:25:30+00:00"
+        m["updated_at"] = f"2026-12-04T02:{i:02d}:00+00:00"  # 예전 멘토를 나중에 고쳤다
+    newest = next(m for m in store.mentors if m.get("consent"))
+    newest["created_at"] = "2026-12-04T01:55:00+00:00"
+    client.patch(f"/admin/mentors/{newest['id']}", json={"name": "새로 온 멘토"}, headers=headers)  # 캐시 비우기
+    res = client.get("/mentors")
+    listed = [m["id"] for m in res.json()]
+    assert listed[0] == newest["id"] and listed[1:] == sorted(listed[1:])
+    assert "created_at" not in res.text and "updated_at" not in res.text

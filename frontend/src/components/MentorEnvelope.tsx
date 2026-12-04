@@ -1,7 +1,7 @@
 // 멘토 봉투 하나. 멘토 찾아보기 화면에서 멘토 1명을 편지봉투로 보여준다. (Figma '멘토리스트 – 개발 전달 (A안 확정)')
 // - 처음에는 편지지 위쪽의 이름 + 태그 2개만 보인다.
 // - 마우스를 올리면(또는 Tab 으로 고르면) 봉투가 살짝 기울고 편지지가 84px 올라오면서 (버튼이 봉투 앞면 선에 닿지 않게 약 4px 여유)
-//   경력 → 졸업 연도 → '메일 보내기' 버튼이 나타난다.
+//   경력 → 엑시트 연도 → '메일 보내기' 버튼이 나타난다.
 // 봉투 색(파랑·노랑)은 globals.css 의 .envelope-grid 가 순서에 따라 정해 준다 (--env-front / --env-flap / --env-back).
 // 연락이 불가능한 멘토(available=false)는 버튼이 흐리게 보이고 누를 수 없다.
 // - 마우스로 봉투를 클릭했다가 커서를 봉투 밖으로 옮기면 봉투가 닫힌다 (클릭으로 남은 선택을 푼다).
@@ -82,7 +82,7 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
             <p title={intro} className="truncate border-b border-line text-[13px] leading-[28px] font-bold text-navy">
               {intro}
             </p>
-            <p className="border-b border-line text-xs leading-[28px] font-medium text-muted">{mentor.exit_year} 졸업</p>
+            <p className="border-b border-line text-xs leading-[28px] font-medium text-muted">{mentor.exit_year} 엑시트</p>
             <button
               type="button"
               onClick={() => onContact(mentor)}
