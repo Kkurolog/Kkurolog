@@ -1,7 +1,7 @@
 // 멘토 봉투 하나. 멘토 찾아보기 화면에서 멘토 1명을 편지봉투로 보여준다. (Figma '멘토리스트 – 개발 전달 (A안 확정)')
 // - 처음에는 편지지 위쪽의 이름 + 태그 2개만 보인다.
 // - 마우스를 올리면(또는 Tab 으로 고르면) 봉투가 살짝 기울고 편지지가 84px 올라오면서 (버튼이 봉투 앞면 선에 닿지 않게 약 4px 여유)
-//   경력 → 졸업 연도 → '메일 보내기' 버튼이 나타난다.
+//   경력 → 엑시트 연도 → '메일 보내기' 버튼이 나타난다.
 // 봉투 색(파랑·노랑)은 globals.css 의 .envelope-grid 가 순서에 따라 정해 준다 (--env-front / --env-flap / --env-back).
 // 연락이 불가능한 멘토(available=false)는 버튼이 흐리게 보이고 누를 수 없다.
 // - 마우스로 봉투를 클릭했다가 커서를 봉투 밖으로 옮기면 봉투가 닫힌다 (클릭으로 남은 선택을 푼다).
@@ -22,7 +22,7 @@ const MOVE = "transition-transform duration-[250ms] ease-out motion-reduce:trans
 export default function MentorEnvelope({ mentor, onContact }: Props) {
   // 소개 한 줄: 근황이 있으면 그것, 없으면 경로 요약 (세 화면이 같은 규칙: lib/mentor.ts)
   const intro = mentorStatusLine(mentor);
-  const interviewNote = mentorInterviewNote(mentor); // "2026년 인터뷰". 근황 줄에 붙이지 않고 졸업 연도 줄에 둔다 (근황이 잘리지 않게)
+  const interviewNote = mentorInterviewNote(mentor); // "2026년 인터뷰". 근황 줄에 붙이지 않고 엑시트 연도 줄에 둔다 (근황이 잘리지 않게)
   const tags = mentor.tags.slice(0, 2).map((tag) => `#${tag}`);
 
   // 마우스 커서가 봉투 밖으로 나가면, 클릭으로 생긴 선택(포커스)을 풀어 봉투를 닫는다.
@@ -84,7 +84,7 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
               {intro}
             </p>
             <p className="truncate border-b border-line text-xs leading-[28px] font-medium text-muted">
-              {mentor.exit_year} 졸업{interviewNote && ` · ${interviewNote}`}
+              {mentor.exit_year} 엑시트{interviewNote && ` · ${interviewNote}`}
             </p>
             <button
               type="button"
