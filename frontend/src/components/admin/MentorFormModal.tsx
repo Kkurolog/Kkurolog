@@ -10,7 +10,7 @@
 //   주요 경험 태그·답변 가능 주제도 그 인물의 태그와 조각 주제에서 가져와 채운다 (AI 없음).
 //   메일 주소·참여 동의는 인터뷰 정보에 없으므로 늘 직접 넣는다. 다른 멘토에 이미 연결된 인물은 고를 수 없다.
 //   값을 못 읽으면 칸 아래에 알리고 '다시 불러오기'를 준다. 칸의 값이 인터뷰 값과 다르면 '태그·주제를 인터뷰 값으로 채우기' 단추가 보인다 (수정 창에서도).
-// - 근황은 멘토에 따로 저장하지 않는다. 연결한 인물의 가장 최근 인터뷰 근황이 학생 화면 소개 줄에 보인다 → 칸 아래에 미리 보여 준다.
+// - 근황: '근황' 칸에 적으면 그 값이, 비우면 연결한 인물의 가장 최근 인터뷰 근황이 학생 화면 소개 줄에 보인다 (인물 칸 아래에 그 값을 미리 보여 준다).
 // - 경험 요약 아래 'AI로 초안 만들기': 연결한 인물의 인터뷰를 읽고 요약·주제를 제안한다 (유료, 누를 때마다 1번).
 //   제안은 상자에 보여 주기만 하고, '넣기'를 눌러야 칸에 들어간다.
 // - 화면에서 멘토 삭제는 하지 않는다. 쉬게 하려면 연락 가능·참여 동의를 끈다.
@@ -446,13 +446,13 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
               <p className="rounded-xl bg-sky px-3 py-2 text-[12px] leading-5 text-ink">
                 {personHints.status_short ? (
                   <>
-                    학생 화면의 멘토 소개 줄(근황):{" "}
+                    이 인물의 가장 최근 인터뷰 근황:{" "}
                     <b>
                       {personHints.status_short}
                       {personHints.status_year ? ` (${personHints.status_year}년 인터뷰)` : ""}
                     </b>
                     <br />
-                    근황은 멘토에 따로 적지 않아요. 이 인물의 가장 최근 인터뷰 근황이 자동으로 보여요 (바꾸려면 인터뷰 넣기에서).
+                    아래 &apos;근황&apos; 칸을 비워 두면 이 값이 보여요. 멘토 화면에서만 다르게 보이게 하려면 &apos;근황&apos; 칸에 적어 주세요.
                   </>
                 ) : (
                   "이 인물은 인터뷰 근황이 없어요. 학생 화면의 멘토 소개 줄에는 아래 경로 요약이 보여요."
@@ -548,7 +548,7 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
             label={`근황 (학생 화면 소개 줄, ${STATUS_MAX_CHARS}자 이내)`}
             hint={
               personHints?.status_short
-                ? `연결한 인물의 인터뷰 근황 "${personHints.status_short}"이 먼저 보여요. 이 칸은 그 인물에 근황이 없을 때만 쓰여요.`
+                ? `${form.statusShort.trim().length}/${STATUS_MAX_CHARS}자 · 적으면 이 값이 보여요. 비우면 연결한 인물의 인터뷰 근황 "${personHints.status_short}"이 보여요.`
                 : `${form.statusShort.trim().length}/${STATUS_MAX_CHARS}자 · 명사로 짧게, 학교·회사 이름 없이 (예: 디자인 대학 재학). 비우면 아래 경로 요약이 보여요.`
             }
           >

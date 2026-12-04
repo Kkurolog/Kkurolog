@@ -3,7 +3,7 @@
 import type { DraftPerson, ImportDraft, PersonOption, UploadMeta } from "./adminApi";
 
 // ---------------------------------------------------------------- 선배 카드에 보이는 말: 근황·택한 길 (backend/app/ingest/card_labels.py 와 같은 규칙)
-export const STATUS_MAX_CHARS = 12; // backend/app/ingest/card_labels.py 와 같게 (휴대폰 폭 연락하기 창 한 줄)
+export const STATUS_MAX_CHARS = 15; // backend/app/ingest/card_labels.py 와 같게 (편지봉투 한 줄에 한글 15자)
 export const PATH_LABEL_MIN_CHARS = 8;
 export const PATH_LABEL_MAX_CHARS = 16;
 const ALLOWED_NAMES = ["거꾸로캠퍼스", "거꾸로 캠퍼스", "거캠"];

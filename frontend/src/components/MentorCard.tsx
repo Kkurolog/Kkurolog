@@ -6,7 +6,7 @@
 import type { Mentor } from "@/lib/api";
 import { avatarSrc } from "@/lib/avatar";
 import { MailIcon } from "./icons";
-import { mentorInterviewNote, mentorStatusLine } from "@/lib/mentor";
+import { mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
@@ -44,7 +44,6 @@ export function MentorPhoto({ name, avatarId, size = "lg" }: { name: string; ava
 
 export default function MentorCard({ mentor, onContact, reason }: Props) {
   const keywords = mentor.career_paths.slice(0, 3).map(toKeyword);
-  const interviewNote = mentorInterviewNote(mentor);
 
   return (
     <article className="flex w-full flex-col items-center gap-3 text-center sm:gap-4">
@@ -64,11 +63,7 @@ export default function MentorCard({ mentor, onContact, reason }: Props) {
             <MailIcon className="size-[18px]" />
           </button>
         </div>
-        <p className="text-[13px] leading-snug text-body sm:text-sm">
-          {mentorStatusLine(mentor)}
-          {/* 인터뷰한 해는 근황 아래 작은 글씨로 (근황 한 줄이 끝까지 보이게) */}
-          {interviewNote && <span className="block pt-0.5 text-[11px] text-muted sm:text-xs">{interviewNote}</span>}
-        </p>
+        <p className="text-[13px] leading-snug text-body sm:text-sm">{mentorStatusLine(mentor)}</p>
         {keywords.length > 0 && (
           <ul className="flex flex-wrap justify-center gap-1.5 pt-1 sm:gap-2 sm:pt-1.5">
             {keywords.map((keyword) => (
