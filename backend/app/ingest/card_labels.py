@@ -1,7 +1,7 @@
 """
 선배 카드에 그대로 보이는 두 말의 규칙 검사 (AI·DB 없이 항상 같은 결과).
 
-  근황 (status_at_interview)  인터뷰 당시 무엇을 하고 있었는지. 15자 이내 명사형. 예: "대학 졸업 준비"
+  근황 (status_at_interview)  인터뷰 당시 무엇을 하고 있었는지. 12자 이내 명사형. 예: "대학 졸업 준비"
   택한 길 (path_label)        그 선배가 택한 길. 8~16자 명사구. 예: "검정고시로 대학에 간 길"
 
 둘 다
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 
-STATUS_MAX_CHARS = 15
+STATUS_MAX_CHARS = 12  # 휴대폰 폭의 멘토 연락하기 창 한 줄에 들어가는 글자 수 (화면에서 잰 값, 2026-12-04)
 PATH_LABEL_MIN_CHARS = 8
 PATH_LABEL_MAX_CHARS = 16
 ALLOWED_NAMES = ("거꾸로캠퍼스", "거꾸로 캠퍼스", "거캠")  # 학교 자체는 누구인지 드러내지 않는다

@@ -37,7 +37,7 @@ DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "mentors_demo.json
 
 # Supabase mentors 테이블의 칸 → 이 파일이 쓰는 이름 (JSON 과 같음)
 _DB_FIELDS = ("id", "name", "exit_year", "career_paths", "path_summary", "summary", "tags", "topics",
-              "consent", "available", "email", "person_id")
+              "consent", "available", "email", "person_id", "status_short")
 
 
 def _from_db(row: dict) -> dict | None:
@@ -64,18 +64,21 @@ def _load_all_mentors() -> list[dict]:
 
 def _with_statuses(mentors: list[dict]) -> list[dict]:
     """인터뷰 인물과 연결된 멘토에 근황을 붙인다: 그 인물의 가장 최근 인터뷰 당시 근황 (선배 카드의 근황과 같은 값).
-    읽지 못하면(표가 아직 없음 등) 근황 없이 간다 → 화면은 경로 요약을 보여 준다. 멘토 목록을 막지 않는다."""
+    연결이 없거나 그 인물에 근황이 없으면 멘토에 직접 적어 둔 근황(mentors.status_short)을 쓴다. 둘 다 없으면 빈 값 → 화면은 경로 요약을 보여 준다.
+    인터뷰 근황을 읽지 못해도(표가 아직 없음 등) 멘토 목록을 막지 않는다."""
     person_ids = sorted({m["person_id"] for m in mentors if m.get("person_id")})
-    if not person_ids:
-        return mentors
-    try:
-        statuses = mail_store.get_store().latest_interview_statuses(person_ids)
-    except Exception as err:
-        logger.warning("멘토 근황을 읽지 못해 경로 요약으로 보여 줌: %s", type(err).__name__)
-        return mentors
+    statuses: dict[str, tuple[str, int | None]] = {}
+    if person_ids:
+        try:
+            statuses = mail_store.get_store().latest_interview_statuses(person_ids)
+        except Exception as err:
+            logger.warning("멘토 근황(인터뷰)을 읽지 못함: %s", type(err).__name__)
     for m in mentors:
-        status, year = statuses.get(m.get("person_id") or "", ("", None))
-        m["status_short"], m["status_year"] = status, year
+        linked, year = statuses.get(m.get("person_id") or "", ("", None))
+        if linked:  # 인터뷰 근황이 먼저다 (선배 카드와 같은 말 + 인터뷰한 해)
+            m["status_short"], m["status_year"] = linked, year
+        else:  # 연결이 없거나 근황이 없는 멘토: 멘토에 직접 적어 둔 근황 (mentors.status_short, 0015). 해는 없다
+            m["status_short"], m["status_year"] = (m.get("status_short") or "").strip(), None
     return mentors
 
 

@@ -30,7 +30,7 @@ MAX_PARAGRAPHS = 2  # 카드 한 장의 본문 문단 수. 문단이 길어진 �
 # 근황(status_short)과 길 이름(label)은 데이터에 정해 둔 값을 먼저 쓴다 (Chunk.status_at_interview, Chunk.path_label).
 # 같은 선배가 질문마다 다르게 보이지 않고, 학교·회사 이름이 섞이지 않게 사람이 확인한 값이다 (docs/DATA.md 1장).
 # 값이 없는 글(아직 채우지 않은 글)만 답변 모델이 쓴 label·one_liner 를 쓴다.
-STATUS_SHORT_MAX_CHARS = 15
+STATUS_SHORT_MAX_CHARS = 12  # app/ingest/card_labels.py 의 STATUS_MAX_CHARS 와 같게
 
 
 # 인터뷰 글은 그 시점의 이야기다. "지금은 ~"처럼 현재로 단정하면 몇 년 전 이야기가 오늘 일처럼 읽힌다.

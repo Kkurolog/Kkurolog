@@ -163,15 +163,24 @@ def admin_mentors() -> list[AdminMentor]:
 def create_mentor(body: MentorCreate) -> AdminMentor:
     store = _store()
     try:
-        created = AdminMentor(**store.insert_mentor(body.model_dump()))
+        row = body.model_dump()
+        if row.get("status_short") is None:
+            row.pop("status_short", None)  # 0015 를 실행하기 전 DB(근황 칸 없음)에서도 멘토 추가가 되게
+        created = AdminMentor(**store.insert_mentor(row))
     except StoreError as err:
-        raise _store_error(err) from None
+        raise _mentor_error(err) from None
     mentor_service.clear_cache()  # 학생 화면 멘토 목록에 바로 보이게
     return created
 
 
 # 비워도(null) 되는 칸. 나머지 칸에 null 을 보내면 "안 바꿈"으로 본다
-_NULLABLE_MENTOR_FIELDS = {"email", "exit_year", "person_id"}
+_NULLABLE_MENTOR_FIELDS = {"email", "exit_year", "person_id", "status_short"}
+
+
+def _mentor_error(err: StoreError) -> HTTPException:
+    if err.code in ("PGRST204", "42703"):  # 없는 칸 = 0015_mentor_status_short.sql 을 아직 실행하지 않았다
+        return HTTPException(status_code=503, detail="멘토 근황 칸이 아직 준비되지 않았어요 (DB 설정 0015 필요). 근황을 비우면 저장할 수 있어요.")
+    return _store_error(err)
 
 
 @router.patch("/mentors/{mentor_id}", response_model=AdminMentor, dependencies=[Depends(require_admin)])
@@ -184,7 +193,7 @@ def update_mentor(mentor_id: str, body: MentorUpdate) -> AdminMentor:
     try:
         row = store.update_mentor(mentor_id, values)
     except StoreError as err:
-        raise _store_error(err) from None
+        raise _mentor_error(err) from None
     if not row:
         raise HTTPException(status_code=404, detail="멘토를 찾을 수 없어요.")
     mentor_service.clear_cache()  # 동의·연락 가능을 끄면 학생 화면에서 바로 빠지게

@@ -9,9 +9,10 @@ from app.ingest import text as textlib
 
 def test_status_rules():
     assert status_problems("대학 졸업 준비") == []
-    assert status_problems("대학 재학 · 개발 인턴") == []
+    assert status_problems("대학생 · 개발 인턴") == []
+    assert status_problems("가" * 12) == [] and any("12자" in m for m in status_problems("가" * 13))  # 상한은 12자
     assert any("적어 주세요" in m for m in status_problems(""))
-    assert any("15자" in m for m in status_problems("대학에서 경영학을 배우면서 아르바이트"))
+    assert any("12자" in m for m in status_problems("대학에서 경영학을 배우면서 아르바이트"))
     assert any("명사" in m for m in status_problems("대학에 다니고 있어요"))
     assert any("명사" in m for m in status_problems("졸업을 준비한다."))
     assert any("이름" in m for m in status_problems("별빛대 재학", ["별빛대"]))
@@ -62,7 +63,7 @@ def test_ai_draft_values_reach_the_draft_and_the_rows():
 def test_publish_is_blocked_until_both_are_valid():
     assert any("근황을 적어" in m for m in publish_problems(_ready_draft(status_at_interview=""), set()))
     assert any("택한 길을 적어" in m for m in publish_problems(_ready_draft(path_label=""), set()))
-    assert any("15자" in m for m in publish_problems(_ready_draft(status_at_interview="스타트업에서 개발자로 일하는 중인 상태"), set()))
+    assert any("12자" in m for m in publish_problems(_ready_draft(status_at_interview="스타트업에서 개발자로 일하는 중인 상태"), set()))
     # 기관 이름: 그 인물의 organizations
     problems = publish_problems(_ready_draft(organizations=["별빛상사"], status_at_interview="별빛상사 개발자"), set())
     assert any("이름·학교·회사" in m for m in problems) and not any("별빛상사" in m for m in problems)  # 메시지에 글자를 옮기지 않는다
