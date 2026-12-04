@@ -211,9 +211,7 @@ html[data-tour-open] [data-guide-hint] {
 /* 노트 줄무늬 바탕 (메인·채팅 화면). 64px 간격의 연한 블루 줄 */
 @utility paper-lines {
   /* 64px 마다 1px 줄 (각 칸의 63~64px 자리). Figma '꾸로록 답변창 (줄 간격 수정안)'.
-     줄은 화면(창)에 고정한다: 스크롤해도 글만 움직이고 줄은 그 자리에 있다 (background-attachment: fixed).
-     아이폰 사파리는 fixed 를 지원하지 않아 예전처럼 글과 함께 움직인다 */
-  background-attachment: fixed;
+     화면에서는 components/PaperLines.tsx 의 고정 층에만 붙여서, 스크롤해도 줄은 그 자리에 있게 한다 */
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0,

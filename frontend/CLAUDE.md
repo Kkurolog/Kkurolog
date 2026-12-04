@@ -37,6 +37,7 @@ frontend/src/
 │  ├─ ContactModal.tsx    # 멘토에게 메일 쓰기 창 (작성 → 전송 중 → 완료, 닫기 확인)
 │  ├─ ConfirmDialog.tsx   # 확인 창 ("새 채팅을 시작할까요?", "작성을 그만둘까요?")
 │  ├─ icons.tsx           # 선 아이콘 모음 (이모지 대신 사용)
+│  ├─ PaperLines.tsx      # 노트 줄 바탕. 화면에 고정된 층(position: fixed)이라 스크롤해도 줄은 그대로. 학생 화면 공통 틀·없는 주소·관리자 로그인에서 쓴다
 │  └─ admin/              # 관리자 화면 조각: AdminShell(틀·사이드바), AdminLogin, InquiryDetailModal(문의 상세 창, 메일 쓰기 창과 같은 톤), QuestionDetailModal(학생 질문 상세 창: 답변·평가·전달된 글·시간·토큰), ReviewTable(확인 필요 표), MentorFormModal, MailPreview(메일 설정 저장 전 미리보기: backend/app/mail/templates.py 와 같은 메일 모양), ImportReview(인터뷰 검토), ImportScanReview(인터뷰 원문 확인: 상태 cleaning 일 때 검토 화면 대신. 찾은 곳마다 빼기·가리기·고쳐 쓰기·그대로), importUi(인터뷰 화면 공용: 상태 pill·화면 틀·Section·Field·버튼 모양), ui(표·pill·쪽 번호)
 └─ lib/
    ├─ api.ts              # backend 호출 함수 + 응답 타입 (backend/app/schemas.py와 맞춤)

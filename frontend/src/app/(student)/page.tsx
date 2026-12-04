@@ -192,7 +192,7 @@ export default function Home() {
     // 질문을 입력하려 하면(입력창에 초점, 추천 질문을 쓰는 중, 쓴 글이 있음) 스티커가 아래로 떨어져 숨는다
     const stickersTucked = inputFocused || typing || draft.length > 0;
     return (
-      <main className="paper-lines relative flex min-h-[480px] flex-1 flex-col items-center overflow-hidden px-5">
+      <main className="relative flex min-h-[480px] flex-1 flex-col items-center overflow-hidden px-5">
         {/* section 에는 z-index 를 주지 않는다: 그래야 스티커(z-0)가 꾸로록 돔(z-10) 뒤로 숨을 수 있다. 글·입력창은 z-20
             넓은 화면 윗여백: Figma(832px 높이)처럼 33vh. 키가 낮은 화면에서는 스티커가 돔에 가리지 않게 더 줄인다 (화면 높이 - 540px) */}
         <section data-intro="rise" className="relative flex w-full max-w-[680px] flex-col items-center gap-6 pt-[14dvh] text-center sm:pt-[22vh] lg:pt-[max(24px,min(33vh,calc(100dvh_-_540px)))]">
@@ -260,7 +260,7 @@ export default function Home() {
   // 대화 중
   return (
     <div className="flex min-w-0 flex-1">
-      <main className="paper-lines flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col">
         <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col gap-8 px-4 pt-6 pb-6 sm:px-5 sm:pt-12">
           {messages.map((message, i) => (
             <ChatMessageView

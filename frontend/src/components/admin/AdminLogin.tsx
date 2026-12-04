@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { AdminApiError, getLogoutReason, login } from "@/lib/adminApi";
 import Logo from "../Logo";
+import PaperLines from "../PaperLines";
 
 export default function AdminLogin() {
   const [password, setPassword] = useState("");
@@ -31,7 +32,8 @@ export default function AdminLogin() {
   }
 
   return (
-    <main className="paper-lines flex min-h-dvh w-full items-center justify-center px-5 py-10">
+    <main className="flex min-h-dvh w-full items-center justify-center px-5 py-10">
+      <PaperLines />
       <form onSubmit={handleSubmit} className="flex w-full max-w-[400px] flex-col items-center" noValidate>
         <Logo className="size-12" />
         <h1 className="mt-4 font-display text-[28px] leading-9 text-brand">관리자 로그인</h1>

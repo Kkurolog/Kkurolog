@@ -57,7 +57,7 @@ function CardAvatar({ card, order }: { card: AnswerCard; order: number }) {
 
 // 선배와 선배 사이의 구분선.
 // 예전에는 노트 바탕 줄 하나를 굵게 만든 것처럼 바탕 줄 자리에 맞춰 앉혔는데,
-// 이제 바탕 줄은 화면에 고정되고 글만 스크롤되므로(globals.css paper-lines) 맞출 수 없다. 보통 구분선으로 둔다.
+// 이제 바탕 줄은 화면에 고정되고 글만 스크롤되므로(components/PaperLines.tsx) 맞출 수 없다. 보통 구분선으로 둔다.
 function Divider() {
   return <div aria-hidden="true" className="h-0.5 bg-line" />;
 }
