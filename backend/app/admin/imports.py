@@ -13,6 +13,7 @@
 | PUT    /admin/imports/{id}/scan      | (원문 확인) 찾은 곳마다 고른 처리 저장                                 |
 | POST   /admin/imports/{id}/scan/confirm | (원문 확인) 확정: 처리한 대로 원문을 고치고 조각 나누기 시작          |
 | POST   /admin/imports/{id}/scan/rerun | (원문 확인) 다시 훑기 (고른 처리는 버려진다)                          |
+| POST   /admin/imports/{id}/republish | 수정: 공개한 글을 내리지 않고 고친 초안으로 바로 바꿔 공개 (한 트랜잭션, 임베딩 다시)   |
 | POST   /admin/imports/{id}/publish   | 공개: 검사 → 임베딩 → sources·people·chunks 에 한 번에 넣기, 원문 지움     |
 | POST   /admin/imports/{id}/unpublish | 공개 취소: 공개한 조각·글을 지우고 '검토 필요'로 되돌림 (이미 나간 답변은 못 되돌림)     |
 | DELETE /admin/imports/{id}           | 파일 지우기 (공개한 데이터는 그대로)                                    |
@@ -575,15 +576,11 @@ def reanalyze(import_id: str, background: BackgroundTasks) -> ImportItem:
     return _item(saved or {**row, "status": "analyzing"})
 
 
-@router.post("/{import_id}/publish", response_model=PublishResult)
-def publish(import_id: str) -> PublishResult:
-    store = _store()
-    row = _get_row(store, import_id)
-    if row["status"] != "review" or not row.get("draft"):
-        raise HTTPException(status_code=409, detail="검토 중인 파일만 공개할 수 있어요.")
-    draft = ImportDraft.model_validate(row["draft"])
+def _rows_to_publish(store, import_id: str, draft: ImportDraft, own_new_ids: set[str] | None = None) -> tuple[dict, list[dict], list[dict]]:
+    """공개 전 검사 → 공개할 행 만들기 → 임베딩. 문제가 있으면 HTTPException (아무것도 저장하지 않는다).
+    own_new_ids: 이 파일이 지난 공개 때 새로 만든 인물 ID ('수정'할 때). 그 인물은 '이미 있는 ID'로 보지 않는다."""
     try:
-        existing = {p["id"]: p for p in store.list_people()}
+        existing = {p["id"]: p for p in store.list_people() if p["id"] not in (own_new_ids or set())}
     except StoreError as err:
         raise _store_error(err) from None
     problems = publish_problems(draft, set(existing), existing)
@@ -609,18 +606,64 @@ def publish(import_id: str) -> PublishResult:
     for chunk, vector in zip(chunk_rows, vectors):
         chunk["embedding"] = "[" + ",".join(repr(float(x)) for x in vector) + "]"
         chunk["embedding_model"] = model
+    return source, people_rows, chunk_rows
 
+
+def _publish_error(err: StoreError) -> HTTPException:
+    if err.code == "23505":
+        return HTTPException(status_code=409, detail="같은 ID가 이미 있어요. 인물 ID를 바꾸거나 '있는 인물에 연결'을 골라 주세요.")
+    if err.code == "KK001":
+        return HTTPException(status_code=409, detail="이미 공개했거나 분석 중인 파일이에요. 새로고침해 주세요.")
+    if err.code == "KK002":
+        return HTTPException(status_code=409, detail="연결할 인물을 찾을 수 없어요. 인물을 다시 골라 주세요.")
+    return _store_error(err)
+
+
+@router.post("/{import_id}/publish", response_model=PublishResult)
+def publish(import_id: str) -> PublishResult:
+    store = _store()
+    row = _get_row(store, import_id)
+    if row["status"] != "review" or not row.get("draft"):
+        raise HTTPException(status_code=409, detail="검토 중인 파일만 공개할 수 있어요.")
+    draft = ImportDraft.model_validate(row["draft"])
+    source, people_rows, chunk_rows = _rows_to_publish(store, import_id, draft)
     try:
         result = store.publish(import_id, source, people_rows, chunk_rows)
     except StoreError as err:
-        if err.code == "23505":
-            raise HTTPException(status_code=409, detail="같은 ID가 이미 있어요. 인물 ID를 바꾸거나 '있는 인물에 연결'을 골라 주세요.") from None
-        if err.code == "KK001":
-            raise HTTPException(status_code=409, detail="이미 공개했거나 분석 중인 파일이에요. 새로고침해 주세요.") from None
-        if err.code == "KK002":
-            raise HTTPException(status_code=409, detail="연결할 인물을 찾을 수 없어요. 인물을 다시 골라 주세요.") from None
-        raise _store_error(err) from None
-    return PublishResult(source_id=result.get("source_id", source_id), people=result.get("people", len(people_rows)),
+        raise _publish_error(err) from None
+    return PublishResult(source_id=result.get("source_id", source["id"]), people=result.get("people", len(people_rows)),
+                         chunks=result.get("chunks", len(chunk_rows)))
+
+
+@router.post("/{import_id}/republish", response_model=PublishResult)
+def republish(import_id: str, body: ImportDraft) -> PublishResult:
+    """수정: 공개한 글을 내리지 않고, 고친 초안으로 바로 바꿔 공개한다 (DB 함수 republish_import, 한 트랜잭션).
+    검사나 임베딩에서 막히면 아무것도 바뀌지 않고 예전에 공개한 내용이 그대로 남는다. 임베딩을 다시 만든다 (유료, 조각 수만큼)."""
+    store = _store()
+    row = _get_row(store, import_id)
+    if row["status"] != "published" or not row.get("draft"):
+        raise HTTPException(status_code=409, detail="공개한 파일만 수정해서 다시 공개할 수 있어요. 새로고침해 주세요.")
+    refs = [p.ref for p in body.people]
+    keys = [c.key for c in body.chunks]
+    if len(set(refs)) != len(refs) or len(set(keys)) != len(keys):
+        raise HTTPException(status_code=422, detail="사람이나 조각 이름표가 겹쳐요. 새로고침한 뒤 다시 고쳐 주세요.")
+    if any(c.speaker not in refs for c in body.chunks):
+        raise HTTPException(status_code=422, detail="말한 사람이 없는 조각이 있어요.")
+    body.prep = _prep_of(row)  # 정리 기록은 서버 것만 믿는다
+    # 지난 공개 때 이 파일이 새로 만든 인물: 다시 공개할 때도 '새 인물'로 보낸다 (DB 함수가 줄이 남아 있으면 갱신으로 바꾼다)
+    published = ImportDraft.model_validate(row["draft"])
+    own_new_ids = {p.person_id for p in published.people if p.role == "alumni" and p.link == "new" and p.person_id}
+    source, people_rows, chunk_rows = _rows_to_publish(store, import_id, body, own_new_ids)
+    try:
+        result = store.republish(import_id, source, people_rows, chunk_rows, body.model_dump(mode="json"), body.summary())
+    except StoreError as err:
+        if err.code == "PGRST202":  # 함수가 없다 = 0014_import_republish.sql 을 아직 실행하지 않았다
+            raise HTTPException(status_code=503, detail="수정 기능이 아직 준비되지 않았어요 (DB 설정 0014 필요). 아무것도 바뀌지 않았어요.") from None
+        if err.code == "KK003":
+            raise HTTPException(status_code=409, detail="공개한 파일만 수정할 수 있어요. 새로고침해 주세요.") from None
+        raise _publish_error(err) from None
+    logger.info("인터뷰 수정 공개: %s (조각 %s개 → %s개)", import_id, result.get("removed_chunks", "?"), result.get("chunks", len(chunk_rows)))
+    return PublishResult(source_id=result.get("source_id", source["id"]), people=result.get("people", len(people_rows)),
                          chunks=result.get("chunks", len(chunk_rows)))
 
 

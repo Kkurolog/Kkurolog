@@ -153,6 +153,7 @@
 | `PUT /admin/imports/{id}/draft` | 초안 저장 (`review`일 때만, 아니면 409) |
 | `POST /admin/imports/{id}/analyze` | 다시 분석 (`failed`·`review`, 또는 15분 넘게 `analyzing`인 것) |
 | `POST /admin/imports/{id}/publish` | 200 `{source_id, people, chunks}` / 422 남은 할 일 / 409 같은 ID·이미 공개 / 502 임베딩·DB 실패 (아무것도 저장 안 됨) |
+| `POST /admin/imports/{id}/republish` | 수정: 본문에 고친 초안(`PUT …/draft`와 같은 모양). 공개한 글을 내리지 않고 고친 내용으로 바꾼다 (임베딩 다시 = 유료). 200 `{source_id, people, chunks}` / 409 공개한 파일이 아님 / 422 공개 전 검사에 걸림 / 502 임베딩 실패 / 503 DB 설정 0014 필요. 실패하면 아무것도 바뀌지 않는다 |
 | `POST /admin/imports/{id}/unpublish` | 공개 취소. 200 `{source_id, chunks, people, sources}`(지운 개수) → 파일은 `review`로, `draft.pii_checked`는 false로 / 409 공개한 파일이 아님 / 503 DB 함수 없음(`0010_import_unpublish.sql` 실행 전). 이미 학생에게 나간 답변은 되돌리지 못함. 취소한 파일은 원문이 없어 `…/analyze`가 409 |
 | `DELETE /admin/imports/{id}` | 204. 공개한 데이터는 그대로 (내리려면 먼저 공개 취소) |
 
