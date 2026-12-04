@@ -42,7 +42,7 @@ class AiSpeaker(BaseModel):
     id_hint: str | None = None  # 별명을 로마자 소문자로 (예: "chashu") → person_id 후보
     path_summary: str | None = None
     path_label: str | None = None  # 택한 길 초안 (8~16자 명사구)
-    status_at_interview: str | None = None  # 인터뷰 당시 근황 초안 (12자 이내)
+    status_at_interview: str | None = None  # 인터뷰 당시 근황 초안 (15자 이내)
     career_paths: list[str] = Field(default_factory=list)
     path_detail: list[str] = Field(default_factory=list)
     career_fields: list[str] = Field(default_factory=list)

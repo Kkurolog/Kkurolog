@@ -348,28 +348,30 @@ def test_mentor_can_be_linked_to_an_interview_person(env, headers):
 
 
 def test_mentor_own_status_line(env, headers):
-    """인터뷰 인물과 연결되지 않은 멘토는 직접 적은 근황(12자 이내)이 학생 화면 소개 줄에 보인다. 빈 값을 보내면 지운다."""
+    """인터뷰 인물과 연결되지 않은 멘토는 직접 적은 근황(15자 이내)이 학생 화면 소개 줄에 보인다. 빈 값을 보내면 지운다."""
     res = client.patch("/admin/mentors/mt-02", json={"status_short": " 개발자 · 해외 유학 "}, headers=headers)
     assert res.status_code == 200 and res.json()["status_short"] == "개발자 · 해외 유학"
     public = {m["id"]: m for m in client.get("/mentors").json()}
     assert (public["mt-02"]["status_short"], public["mt-02"]["status_year"]) == ("개발자 · 해외 유학", None)  # 인터뷰가 아니라 해는 없다
-    assert client.patch("/admin/mentors/mt-02", json={"status_short": "가" * 13}, headers=headers).status_code == 422
+    assert client.patch("/admin/mentors/mt-02", json={"status_short": "가" * 16}, headers=headers).status_code == 422
     res = client.patch("/admin/mentors/mt-02", json={"status_short": ""}, headers=headers)
     assert res.status_code == 200 and res.json()["status_short"] is None
     assert {m["id"]: m for m in client.get("/mentors").json()}["mt-02"]["status_short"] == ""
 
 
-def test_linked_interview_status_wins_over_own_status(env, headers):
-    """연결한 인물에 인터뷰 근황이 있으면 그 값이 먼저다. 그 인물에 근황이 없으면 멘토에 적은 값이 보인다."""
+def test_own_status_wins_over_linked_interview_status(env, headers):
+    """멘토에 직접 적은 근황이 먼저다 (멘토 수정 창에서 고칠 수 있게). 비우면 연결한 인물의 인터뷰 근황이 보인다."""
     store = env["store"] if isinstance(env, dict) and "store" in env else env
-    client.patch("/admin/mentors/mt-01", json={"person_id": "p-gamja", "status_short": "직접 적은 근황"}, headers=headers)
     store.latest_interview_statuses = lambda ids: {"p-gamja": ("대학 졸업 준비", 2025)}
+    client.patch("/admin/mentors/mt-01", json={"person_id": "p-gamja"}, headers=headers)
     mentor = {m["id"]: m for m in client.get("/mentors").json()}["mt-01"]
-    assert (mentor["status_short"], mentor["status_year"]) == ("대학 졸업 준비", 2025)
-    store.latest_interview_statuses = lambda ids: {}
-    client.patch("/admin/mentors/mt-01", json={"name": "캐시 비우기용"}, headers=headers)
+    assert (mentor["status_short"], mentor["status_year"]) == ("대학 졸업 준비", 2025)  # 적은 값이 없으면 인터뷰 근황
+    client.patch("/admin/mentors/mt-01", json={"status_short": "직접 적은 근황"}, headers=headers)
     mentor = {m["id"]: m for m in client.get("/mentors").json()}["mt-01"]
     assert (mentor["status_short"], mentor["status_year"]) == ("직접 적은 근황", None)
+    client.patch("/admin/mentors/mt-01", json={"status_short": ""}, headers=headers)
+    mentor = {m["id"]: m for m in client.get("/mentors").json()}["mt-01"]
+    assert (mentor["status_short"], mentor["status_year"]) == ("대학 졸업 준비", 2025)
 
 
 def test_mentor_status_column_missing(env, headers, monkeypatch):

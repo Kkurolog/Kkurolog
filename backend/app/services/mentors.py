@@ -63,8 +63,10 @@ def _load_all_mentors() -> list[dict]:
 
 
 def _with_statuses(mentors: list[dict]) -> list[dict]:
-    """인터뷰 인물과 연결된 멘토에 근황을 붙인다: 그 인물의 가장 최근 인터뷰 당시 근황 (선배 카드의 근황과 같은 값).
-    연결이 없거나 그 인물에 근황이 없으면 멘토에 직접 적어 둔 근황(mentors.status_short)을 쓴다. 둘 다 없으면 빈 값 → 화면은 경로 요약을 보여 준다.
+    """멘토마다 학생 화면 소개 줄에 보일 근황을 정한다.
+    1. 멘토에 직접 적은 근황(mentors.status_short, 관리자 멘토 수정 창)이 있으면 그 값
+    2. 없으면 연결한 인터뷰 인물의 가장 최근 인터뷰 당시 근황 (선배 카드의 근황과 같은 값)
+    3. 둘 다 없으면 빈 값 → 화면은 경로 요약을 보여 준다
     인터뷰 근황을 읽지 못해도(표가 아직 없음 등) 멘토 목록을 막지 않는다."""
     person_ids = sorted({m["person_id"] for m in mentors if m.get("person_id")})
     statuses: dict[str, tuple[str, int | None]] = {}
@@ -74,11 +76,12 @@ def _with_statuses(mentors: list[dict]) -> list[dict]:
         except Exception as err:
             logger.warning("멘토 근황(인터뷰)을 읽지 못함: %s", type(err).__name__)
     for m in mentors:
+        own = (m.get("status_short") or "").strip()
         linked, year = statuses.get(m.get("person_id") or "", ("", None))
-        if linked:  # 인터뷰 근황이 먼저다 (선배 카드와 같은 말 + 인터뷰한 해)
-            m["status_short"], m["status_year"] = linked, year
-        else:  # 연결이 없거나 근황이 없는 멘토: 멘토에 직접 적어 둔 근황 (mentors.status_short, 0015). 해는 없다
-            m["status_short"], m["status_year"] = (m.get("status_short") or "").strip(), None
+        if own:  # 멘토에 직접 적은 근황이 먼저다 (관리자 멘토 수정 창에서 고친 값 = 연락받는 지금의 모습). 인터뷰가 아니라 해는 없다
+            m["status_short"], m["status_year"] = own, None
+        else:  # 비어 있으면 연결한 인물의 가장 최근 인터뷰 근황 (선배 카드와 같은 말 + 인터뷰한 해)
+            m["status_short"], m["status_year"] = linked, year if linked else None
     return mentors
 
 
