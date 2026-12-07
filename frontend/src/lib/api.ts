@@ -291,7 +291,7 @@ export type MentorRecommendation = {
   mentor: Mentor;
   reason: string;
   // 이번 질문과 실제로 맞은 경험 태그 (최대 2개). 맞는 멘토가 없어 대신 보여 줄 때는 빈 목록.
-  // 예전에 저장된 대화에는 이 칸이 없을 수 있다
+  // 지금 채팅 카드(C안)는 태그 칩이 없어 쓰지 않는다. 예전에 저장된 대화에는 이 칸이 없을 수 있다
   matched_tags?: string[];
 };
 
