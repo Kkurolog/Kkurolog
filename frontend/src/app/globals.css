@@ -248,14 +248,6 @@ html[data-tour-open] [data-guide-hint] {
   visibility: hidden !important;
 }
 
-/* 스크롤은 되지만 막대는 숨긴다 (휴대폰 멘토 화면의 좌우로 넘기는 카테고리 줄) */
-@utility no-scrollbar {
-  scrollbar-width: none;
-  &::-webkit-scrollbar {
-    display: none;
-  }
-}
-
 /* 노트 줄무늬 바탕 (메인·멘토 찾아보기 화면. 채팅 화면은 C안부터 이 줄을 가린다). 64px 간격의 연한 블루 줄 */
 @utility paper-lines {
   /* 64px 마다 1px 줄 (각 칸의 63~64px 자리). Figma '꾸로록 답변창 (줄 간격 수정안)'.
