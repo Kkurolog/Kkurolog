@@ -122,8 +122,8 @@ export default function Home() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [openSource, setOpenSource] = useState<Source | null>(null); // 오른쪽 출처 패널 (null 이면 닫힘)
   // 메일 쓰기 창: 누구에게 보낼지. null 이면 닫힘 (내용 칸은 비워 두고 안내 문구만 보여준다)
-  // faceOrder: 누른 추천 카드의 순번. 메일 창 머리에 카드와 같은 꾸라미 얼굴을 보여 준다
-  const [contact, setContact] = useState<{ mentor: Mentor; faceOrder: number } | null>(null);
+  // order·face: 누른 추천 카드의 순번(원 색)과 꾸라미 얼굴 번호. 메일 창 머리에 카드와 같은 아바타를 보여 준다
+  const [contact, setContact] = useState<{ mentor: Mentor; order: number; face: number } | null>(null);
   const [draft, setDraft] = useState(""); // 입력창에 쓰고 있는 질문
   // 다른 대화(최근 대화·새 채팅)로 옮기면 입력창을 비운다. 쓰던 질문이 다른 대화에 남지 않게
   // (effect 대신 그리는 중에 바꾸는 React 권장 방식: 대화가 바뀐 것을 기억해 두고 비교한다)
@@ -261,7 +261,8 @@ export default function Home() {
   // 대화 중
   return (
     <div className="flex min-w-0 flex-1">
-      <main className="flex min-w-0 flex-1 flex-col">
+      {/* bg-canvas: 채팅 화면에서는 화면 전체에 깔린 노트 줄(PaperLines)을 가린다 (C안). 줄은 선배 이야기 본문에만 긋는다 → AnswerCards 의 note-lines */}
+      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
         <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col gap-8 px-4 pt-6 pb-6 sm:px-5 sm:pt-12">
           {messages.map((message, i) => (
             <ChatMessageView
@@ -269,7 +270,7 @@ export default function Home() {
               message={message}
               isLatest={i === messages.length - 1}
               onOpenSource={setOpenSource}
-              onContact={(mentor, faceOrder) => setContact({ mentor, faceOrder })}
+              onContact={(mentor, order, face) => setContact({ mentor, order, face })}
               onAsk={ask} // 예시 질문 버튼: 입력창에서 보낸 것과 똑같이 바로 보낸다
               askDisabled={loading}
               onRate={rate} // 답변 아래 좋아요·싫어요
@@ -301,7 +302,8 @@ export default function Home() {
         <ContactModal
           key={contact.mentor.id} // 다른 멘토를 열면 입력칸을 새로 시작
           mentor={contact.mentor}
-          faceOrder={contact.faceOrder}
+          toneOrder={contact.order}
+          faceOrder={contact.face}
           onClose={() => setContact(null)}
         />
       )}

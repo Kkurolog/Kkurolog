@@ -22,7 +22,7 @@ export function avatarSrc(avatarId: string | null | undefined): string | null {
 // 답변 머리의 '빼꼼 꾸로록'(components/Kkuro.tsx)과는 다른 그림이다. 서로 바꿔 쓰지 않는다.
 export const SENIOR_EYES_SRC = "/avatars/senior-eyes.svg";
 
-// 멘토 카드 아바타에 넣는 꾸라미 얼굴. 카드 순서대로 돌려 써서 한 화면에서 겹치지 않게 한다.
+// 멘토 아바타에 넣는 꾸라미 얼굴 7가지. 번호(1~7)로 고른다.
 const KKURAMI_FACES = ["happy", "hands", "sparkle", "basic", "smile", "surprised", "curious"] as const;
 
 // order: 1부터 센 카드 순번. 얼굴 수(7개)를 넘으면 처음 얼굴로 돌아간다.
@@ -40,4 +40,17 @@ export function mentorFaceOrder(mentor: { id: string; avatar_id?: string | null 
   let sum = 0;
   for (const ch of mentor.id) sum += ch.charCodeAt(0);
   return (sum % KKURAMI_FACES.length) + 1;
+}
+
+// 추천 카드 묶음(최대 3명)에 쓸 꾸라미 얼굴 번호를 고른다. 7가지 얼굴이 골고루 나오게 하려는 것이다.
+// 멘토마다 정해진 얼굴(mentorFaceOrder)을 먼저 쓰고, 앞 카드와 겹치면 다음 번호의 안 쓴 얼굴로 넘어간다.
+// 같은 멘토는 보통 같은 얼굴로 나오고, 한 화면의 카드끼리는 얼굴이 겹치지 않는다.
+export function pickMentorFaces(mentors: { id: string; avatar_id?: string | null }[]): number[] {
+  const used = new Set<number>();
+  return mentors.map((mentor) => {
+    let face = ((mentorFaceOrder(mentor) - 1) % KKURAMI_FACES.length) + 1;
+    for (let tries = 0; used.has(face) && tries < KKURAMI_FACES.length; tries++) face = (face % KKURAMI_FACES.length) + 1;
+    used.add(face);
+    return face;
+  });
 }

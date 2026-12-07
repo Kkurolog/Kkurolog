@@ -13,13 +13,15 @@ import type { ChatMessage } from "@/lib/types";
 import AnswerCards, { SourceLinks, formatSourceDate } from "./AnswerCards";
 import AnswerFeedback from "./AnswerFeedback";
 import { MiniKkuro } from "./Kkuro";
+import { ChevronRightIcon } from "./icons";
 import MentorCard from "./MentorCard";
+import { pickMentorFaces } from "@/lib/avatar";
 
 type Props = {
   message: ChatMessage;
   onOpenSource: (source: Source) => void; // 출처 링크를 눌렀을 때
-  // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다). order: 그 카드의 순번 (메일 창에 카드와 같은 얼굴을 보여 준다)
-  onContact: (mentor: Mentor, order: number) => void;
+  // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다). order·face: 그 카드의 순번과 꾸라미 얼굴 번호 (메일 창에 카드와 같은 아바타를 보여 준다)
+  onContact: (mentor: Mentor, order: number, face: number) => void;
   isLatest?: boolean; // 가장 최근 메시지인지 (방금 도착한 답변에는 '찾았다!' 꾸로록이 빼꼼 나온다)
   onAsk?: (question: string) => void; // 예시 질문 버튼을 눌렀을 때 (그 질문을 바로 보낸다)
   askDisabled?: boolean; // 답변을 기다리는 동안에는 예시 질문 버튼을 누를 수 없다
@@ -66,15 +68,15 @@ export function sourceLabel(source: Source) {
 }
 
 // 추천 멘토 카드 묶음 (최대 3명). 근거 부족일 때와, 학생이 멘토·프로필을 찾았을 때(showMentors) 쓴다.
-// 디자인팀 확정안(C안): 큰 테두리 상자 하나에 3명을 담지 않고, 멘토마다 따로 된 카드 하나로 나눈다.
-// 넓은 화면은 가로로 균등하게 3칸, 휴대폰처럼 좁은 화면은 세로로 쌓인다. 카드 사이 간격은 12px.
-// items-stretch: 글 길이가 달라도 카드 높이를 맞춘다 ('메일 보내기' 버튼이 카드마다 같은 줄에 온다)
+// 디자인팀 확정안('C안 · 가로형 카드'): 멘토마다 가로로 긴 카드 하나, 카드 3개를 세로로 쌓는다 (카드 사이 10px).
 function MentorGrid({ mentors, onContact }: { mentors: MentorRecommendation[]; onContact: Props["onContact"] }) {
   if (mentors.length === 0) return null;
+  // 꾸라미 얼굴 7가지를 멘토마다 다르게: 멘토마다 정해진 얼굴을 쓰되, 같은 화면의 카드끼리는 겹치지 않게 고른다
+  const faces = pickMentorFaces(mentors.map((rec) => rec.mentor));
   return (
-    <div className="mt-2 grid grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
+    <div className="mt-2 flex flex-col gap-2.5">
       {mentors.map((rec, i) => (
-        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} onContact={onContact} order={i + 1} />
+        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} onContact={onContact} order={i + 1} face={faces[i]} />
       ))}
     </div>
   );
@@ -196,9 +198,13 @@ export default function ChatMessageView({
           {!cards && <SourceLinks sources={message.sources} onOpenSource={onOpenSource} />}
           {message.mentors.length === 0 && <p>지금은 연락할 수 있는 멘토를 찾지 못했어요.</p>}
           <MentorGrid mentors={message.mentors} onContact={onContact} />
-          <p className="text-sm leading-6">
-            <Link href="/mentors" className="font-bold text-brand underline-offset-4 hover:underline focus-visible:underline">
+          <p className="mt-1 text-[15px] leading-[22px]">
+            <Link
+              href="/mentors"
+              className="inline-flex items-center gap-[3px] font-bold text-c-blue underline-offset-4 hover:underline focus-visible:underline"
+            >
               멘토 리스트에서 더 찾아보기
+              <ChevronRightIcon className="size-[15px]" />
             </Link>
           </p>
         </>
