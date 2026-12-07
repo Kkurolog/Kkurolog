@@ -12,7 +12,7 @@ import { AdminPage, ErrorNotice, PageTitle, Pagination, tableWrap, td, th } from
 import { ImportStatusPill } from "@/components/admin/ImportReview";
 import { formatUsd, usageTitle } from "@/components/admin/importUi";
 import {
-  ADMIN_DEMO_ENABLED,
+  isAdminDemo,
   AdminApiError,
   deleteImport,
   fetchImports,
@@ -142,7 +142,7 @@ export default function ImportsPage() {
         })),
       );
       setStaged([]);
-      setMessage({ text: ADMIN_DEMO_ENABLED
+      setMessage({ text: isAdminDemo()
         ? `예시 파일 ${saved.length}개를 올렸어요. 목록에서 원문을 확인해 보세요.`
         : `${saved.length}개 파일을 올렸어요. AI가 분석하는 중이에요 (파일마다 1분 안팎).`, error: false });
       setPage(1);
@@ -177,7 +177,7 @@ export default function ImportsPage() {
 
   return (
     <AdminPage>
-      <PageTitle sub={ADMIN_DEMO_ENABLED
+      <PageTitle sub={isAdminDemo()
         ? "목록에 준비된 예시로 원문 확인과 인터뷰 검토를 체험할 수 있어요."
         : "졸업생 인터뷰·에세이 txt를 올리면 AI가 말한 사람·조각·태그·개인정보 의심 부분 초안을 만들어요. 검토하고 공개해야 학생 답변에 쓰여요."}>
         인터뷰 넣기
@@ -202,7 +202,7 @@ export default function ImportsPage() {
         <UploadIcon className="size-8 text-brand" />
         <p className="text-[15px] font-bold text-ink">txt 파일을 여기에 끌어다 놓으세요</p>
         <p className="text-[12px] text-muted">
-          {ADMIN_DEMO_ENABLED ? "아래의 예시 인터뷰로 파일 올리기를 체험할 수 있어요."
+          {isAdminDemo() ? "아래의 예시 인터뷰로 파일 올리기를 체험할 수 있어요."
             : `한 번에 ${MAX_IMPORT_FILES}개까지, 파일 하나에 ${MAX_IMPORT_CHARS.toLocaleString()}자까지. 한 파일에 여러 명의 인터뷰가 섞여 있어도 괜찮아요.`}
         </p>
         <input
@@ -223,7 +223,7 @@ export default function ImportsPage() {
         >
           {staged.length ? "파일 더 고르기" : "파일 고르기"}
         </label>
-        {ADMIN_DEMO_ENABLED && (
+        {isAdminDemo() && (
           <a href="/demo/sample-interview.txt" download className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-brand underline">
             예시 인터뷰 내려받기
           </a>

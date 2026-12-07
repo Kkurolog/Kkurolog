@@ -13,7 +13,8 @@
 // - 진짜 보안은 backend 가 지킨다. 이 화면은 token 이 없으면 로그인 창을 보여줄 뿐이다.
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-export const ADMIN_DEMO_ENABLED = process.env.NEXT_PUBLIC_ADMIN_DEMO === "true";
+// 로그인 화면의 '테스트 모드로 둘러보기' 버튼. 기본으로 보이고, NEXT_PUBLIC_ADMIN_DEMO=false 면 숨긴다.
+export const ADMIN_DEMO_BUTTON = process.env.NEXT_PUBLIC_ADMIN_DEMO !== "false";
 
 const TOKEN_KEY = "kkurolog-admin-token";
 const EXPIRES_KEY = "kkurolog-admin-expires";
@@ -85,15 +86,21 @@ export type SettingItem = { key: string; value: string; description: string };
 
 // ---------------------------------------------------------------- token 보관 (sessionStorage)
 let lastLogoutReason: string | null = null; // 마지막으로 로그아웃된 이유 (만료·401)
+// 테스트 모드: 이 탭의 메모리에만 있는 가짜 관리자 서버 (새로고침하면 사라진다). 있으면 모든 요청이 backend 대신 여기로 간다.
 let demo: Promise<ReturnType<typeof import("./demo/adminDemo").createAdminDemo>> | null = null;
 
 export function getAdminSession(): "demo" | "admin" | null {
-  if (ADMIN_DEMO_ENABLED) return demo ? "demo" : null;
+  if (demo) return "demo";
   return getToken() ? "admin" : null;
 }
 
+// 지금 테스트 모드인지 (화면 문구를 테스트용으로 바꿀 때)
+export function isAdminDemo(): boolean {
+  return demo !== null;
+}
+
 export function startAdminDemo() {
-  if (!ADMIN_DEMO_ENABLED || demo) return;
+  if (!ADMIN_DEMO_BUTTON || demo) return;
   demo = import("./demo/adminDemo").then(({ createAdminDemo }) => createAdminDemo());
   void demo.catch(() => {});
   window.dispatchEvent(new CustomEvent(AUTH_EVENT));
@@ -182,8 +189,7 @@ async function errorMessage(res: Response): Promise<string> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  if (ADMIN_DEMO_ENABLED) {
-    if (!demo) throw new AdminApiError(401, "테스트 모드에 먼저 들어가 주세요.");
+  if (demo) {
     const local = await demo;
     return await local(path, init) as T;
   }
@@ -220,7 +226,6 @@ function query(params: Record<string, string | number | boolean | undefined>) {
 
 // ---------------------------------------------------------------- API
 export async function login(password: string): Promise<void> {
-  if (ADMIN_DEMO_ENABLED) throw new AdminApiError(403, "테스트 모드로 들어가 주세요.");
   let res: Response;
   try {
     res = await fetch(`${API_URL}/admin/login`, {
@@ -238,7 +243,7 @@ export async function login(password: string): Promise<void> {
 }
 
 export function logout() {
-  if (ADMIN_DEMO_ENABLED) {
+  if (demo) {
     demo = null;
     window.dispatchEvent(new CustomEvent(AUTH_EVENT));
     return;

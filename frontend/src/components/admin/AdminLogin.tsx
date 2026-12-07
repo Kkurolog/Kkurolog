@@ -2,10 +2,11 @@
 // 공용 비밀번호를 입력하면 backend 가 12시간짜리 token 을 준다. (adminApi.login 이 sessionStorage 에 저장)
 // 비밀번호는 이 입력칸에서 backend 로 보내기만 하고, 어디에도 저장하거나 로그로 찍지 않는다.
 // 로그인에 성공하면 AdminShell 이 바로 원래 보던 관리자 화면(기본: 문의 목록)을 보여준다.
+// 아래 '테스트 모드로 둘러보기': 비밀번호 없이 지어낸 데이터로 관리자 기능을 체험한다 (backend 를 부르지 않음, 새로고침하면 사라짐).
 "use client";
 
 import { useState } from "react";
-import { ADMIN_DEMO_ENABLED, AdminApiError, getLogoutReason, login, startAdminDemo } from "@/lib/adminApi";
+import { ADMIN_DEMO_BUTTON, AdminApiError, getLogoutReason, login, startAdminDemo } from "@/lib/adminApi";
 import Logo from "../Logo";
 import PaperLines from "../PaperLines";
 
@@ -45,8 +46,7 @@ export default function AdminLogin() {
           id="admin-password"
           type="password"
           autoComplete="current-password"
-          autoFocus={!ADMIN_DEMO_ENABLED}
-          disabled={ADMIN_DEMO_ENABLED}
+          autoFocus
           value={password}
           onChange={(e) => {
             setPassword(e.target.value);
@@ -66,24 +66,35 @@ export default function AdminLogin() {
           role={message ? "alert" : undefined}
           className={`flex h-10 w-full items-center px-2 text-[13px] ${isError ? "text-danger" : "text-body"}`}
         >
-          {ADMIN_DEMO_ENABLED ? "가상 데이터로 관리자 기능을 둘러볼 수 있어요." : message}
+          {message}
         </p>
 
         <button
           type="submit"
-          disabled={ADMIN_DEMO_ENABLED || !password || busy}
+          disabled={!password || busy}
           className="h-14 w-full rounded-full bg-brand text-[16px] font-bold text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
         >
           {busy ? "확인하는 중…" : "로그인"}
         </button>
-        {ADMIN_DEMO_ENABLED && (
-          <button
-            type="button"
-            onClick={startAdminDemo}
-            className="mt-3 h-14 w-full rounded-full bg-brand text-[16px] font-bold text-white hover:bg-brand-dark"
-          >
-            테스트 모드로 들어가기
-          </button>
+        {ADMIN_DEMO_BUTTON && (
+          <>
+            <div className="mt-8 flex w-full items-center gap-3 text-[13px] text-muted" aria-hidden="true">
+              <span className="h-px flex-1 bg-line" />
+              또는
+              <span className="h-px flex-1 bg-line" />
+            </div>
+            <button
+              type="button"
+              onClick={startAdminDemo}
+              aria-describedby="admin-demo-note"
+              className="mt-4 h-14 w-full rounded-full border-2 border-brand bg-surface text-[16px] font-bold text-brand transition-colors hover:bg-sky"
+            >
+              테스트 모드로 둘러보기
+            </button>
+            <p id="admin-demo-note" className="mt-2 text-center text-[13px] text-muted">
+              비밀번호 없이 가상 데이터로 체험해요. 실제 데이터는 보이지 않고, 바꾼 내용은 저장되지 않아요.
+            </p>
+          </>
         )}
       </form>
     </main>
