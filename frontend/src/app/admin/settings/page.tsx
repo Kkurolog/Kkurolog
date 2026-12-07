@@ -9,7 +9,7 @@
 import { useEffect, useId, useState } from "react";
 import MailPreview, { MAIL_KEYS, type MailKind } from "@/components/admin/MailPreview";
 import { AdminPage, ErrorNotice, PageTitle } from "@/components/admin/ui";
-import { ADMIN_DEMO_ENABLED, AdminApiError, fetchSettings, updateSettings, type SettingItem } from "@/lib/adminApi";
+import { isAdminDemo, AdminApiError, fetchSettings, updateSettings, type SettingItem } from "@/lib/adminApi";
 
 type Row = { key: string; label: string; unit?: string; hint?: string; number?: boolean };
 
@@ -132,7 +132,7 @@ export default function SettingsPage() {
       const values = toValues(items);
       setSaved(values);
       setDraft(values);
-      setMessage({ text: ADMIN_DEMO_ENABLED ? "이 탭의 테스트 설정에 반영했어요." : "저장했어요. 다음 메일부터 적용돼요.", error: false });
+      setMessage({ text: isAdminDemo() ? "이 탭의 테스트 설정에 반영했어요." : "저장했어요. 다음 메일부터 적용돼요.", error: false });
       setPreviewing(false);
     } catch (err) {
       setMessage({ text: err instanceof AdminApiError ? err.message : "저장하지 못했어요. 잠시 후 다시 시도해 주세요.", error: true });
@@ -145,7 +145,7 @@ export default function SettingsPage() {
 
   return (
     <AdminPage>
-      <PageTitle sub={ADMIN_DEMO_ENABLED ? "예시 메일 문구를 미리보고 이 탭에서 설정을 바꿔 볼 수 있어요."
+      <PageTitle sub={isAdminDemo() ? "예시 메일 문구를 미리보고 이 탭에서 설정을 바꿔 볼 수 있어요."
         : "바로 다음 메일부터 적용됩니다. 글 칸을 비우면 기본값으로 동작합니다."}>메일 설정</PageTitle>
 
       {loadError ? (

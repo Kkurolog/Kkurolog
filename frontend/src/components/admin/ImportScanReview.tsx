@@ -11,7 +11,7 @@ import ConfirmDialog from "../ConfirmDialog";
 import { areaCls, Field, inputCls, mainBtn, ProblemsBox, saveBtn, Section, Shell, smallBtn, UsageNotice } from "./importUi";
 import { ErrorNotice } from "./ui";
 import {
-  ADMIN_DEMO_ENABLED,
+  isAdminDemo,
   AdminApiError,
   confirmScan,
   DEFAULT_MASK,
@@ -555,7 +555,7 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
       {confirm === "confirm" && (
         <ConfirmDialog
           title="원문 확인을 확정할까요?"
-          body={ADMIN_DEMO_ENABLED
+          body={isAdminDemo()
             ? "고른 처리를 예시 원문에 적용하고 준비된 조각을 검토 화면에서 보여줘요."
             : "고른 처리대로 원문을 고쳐 저장하고, 그 글로 AI가 조각을 나눠요 (AI 분석 1회)."}
           warning="확정은 되돌릴 수 없어요. 다시 하려면 파일을 다시 올려야 해요."
@@ -568,8 +568,8 @@ export default function ImportScanReview({ id, detail, onChanged }: { id: string
       )}
       {confirm === "rerun" && (
         <ConfirmDialog
-          title={ADMIN_DEMO_ENABLED ? "예시 탐지 결과를 다시 불러올까요?" : "AI가 다시 훑을까요?"}
-          body={ADMIN_DEMO_ENABLED ? "미리 준비한 탐지 결과를 불러와요." : "AI가 원문을 처음부터 다시 훑어요 (AI 1회, 비용이 들어요)."}
+          title={isAdminDemo() ? "예시 탐지 결과를 다시 불러올까요?" : "AI가 다시 훑을까요?"}
+          body={isAdminDemo() ? "미리 준비한 탐지 결과를 불러와요." : "AI가 원문을 처음부터 다시 훑어요 (AI 1회, 비용이 들어요)."}
           warning="지금까지 고른 처리와 직접 더한 곳은 모두 사라져요."
           cancelLabel="취소"
           confirmLabel="다시 훑기"
