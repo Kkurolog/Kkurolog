@@ -1,12 +1,14 @@
 // 멘토 리스트 화면 (주소 "/mentors", Figma '멘토리스트 – 개발 전달 (A안 확정)' 03-1)
 // backend /mentors 에서 참여에 동의한 멘토 목록을 받아와 편지봉투로 보여준다 (넓은 화면에서 한 줄에 3명).
 // 제목 아래 카테고리 필을 누르면 그 진로 경로(career_paths)의 멘토만 보인다 (기본: 전체).
+// 휴대폰에서는 필을 조금 작게 한 줄로 두고 좌우로 넘긴다 (카테고리가 늘어도 봉투가 아래로 밀리지 않게).
+// 더 있는 쪽 끝은 흐리게 해서 넘길 수 있다는 걸 알린다. 넓은 화면은 여러 줄로 다 보인다.
 // 편지지에 적힌 태그는 경험 태그(tags)라서, 필 이름과 태그가 달라도 괜찮다.
 // 멘토가 모두 예시 데이터(이름 끝에 "(demo)")면 이름에서 "(demo)"를 빼고, 대신 제목 끝에 "(demo)"를 붙인다.
 // 봉투에 마우스를 올리면 편지지가 올라오고, '메일 보내기'를 누르면 메일 작성 창(ContactModal)이 열린다.
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ContactModal from "@/components/ContactModal";
 import { MiniKkuro } from "@/components/Kkuro";
 import MentorEnvelope from "@/components/MentorEnvelope";
@@ -44,6 +46,17 @@ export default function MentorsPage() {
   const [error, setError] = useState<string | null>(null);
   const [contactMentor, setContactMentor] = useState<Mentor | null>(null); // 메일 창을 연 멘토 (null 이면 닫힘)
   const [category, setCategory] = useState(ALL); // 고른 카테고리 필
+  const filterRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ left: false, right: false }); // 좌우로 더 넘길 필이 있는지 (휴대폰 한 줄일 때만)
+
+  // 필 줄이 좌우로 넘치는지 다시 잰다 (넘기거나, 화면 크기가 바뀌거나, 필이 바뀔 때)
+  const measure = useCallback(() => {
+    const el = filterRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
 
   // 카테고리를 바꿔 멘토 수가 줄면 오른쪽 스크롤 막대가 사라져, 가운데 정렬된 제목·버튼이 옆으로 몇 px 움직였다.
   // 이 페이지에 있는 동안만 스크롤 막대 자리를 늘 비워 둔다 (다른 페이지는 그대로)
@@ -66,6 +79,25 @@ export default function MentorsPage() {
   const { list, allDemo } = withoutDemoNames(mentors);
   const categories = toCategories(list);
   const shown = category === ALL ? list : list.filter((m) => m.career_paths.includes(category));
+  const categoryKey = categories.join("|");
+
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure, categoryKey]);
+
+  // 필을 누르면 그 필이 화면 안에 다 보이게 옆으로 당긴다 (반쯤 가려진 필을 눌렀을 때)
+  function choose(name: string, button: HTMLButtonElement) {
+    setCategory(name);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    button.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }
+
+  // 휴대폰 한 줄에서 더 있는 쪽 끝 24px 을 흐리게 (넓은 화면은 넘치지 않아 둘 다 false)
+  const fade = more.left || more.right
+    ? `linear-gradient(to right, ${more.left ? "transparent, #000 24px" : "#000, #000"}, ${more.right ? "#000 calc(100% - 24px), transparent" : "#000"})`
+    : undefined;
 
   return (
     <main className="w-full flex-1 px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
@@ -102,16 +134,25 @@ export default function MentorsPage() {
 
         {mentors.length > 0 && (
           <>
-            {/* 여러 줄로 넘어가도 줄마다 바탕 줄 칸(64px) 하나씩: 버튼 44px(휴대폰)·40px + 세로 간격 20·24px */}
-            <div role="group" aria-label="카테고리" data-tour="mentor-filters" className="flex flex-wrap gap-x-2 gap-y-5 sm:gap-y-6 sm:py-3">
+            {/* 휴대폰: 한 줄, 좌우로 넘긴다. 필 36px + 위아래 4px = 44px 라 바탕 줄 칸 가운데에 온다.
+                화면 끝까지 넘어가게 본문 좌우 여백(16px)만큼 밖으로 넓히고, 안쪽에 같은 여백을 다시 준다.
+                넓은 화면: 여러 줄로 넘어가도 줄마다 바탕 줄 칸(64px) 하나씩: 버튼 40px + 세로 간격 24px */}
+            <div
+              ref={filterRef}
+              role="group"
+              aria-label="카테고리"
+              data-tour="mentor-filters"
+              onScroll={measure}
+              style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
+              className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-x-1.5 overflow-x-auto overscroll-x-contain px-4 py-1 sm:mx-0 sm:flex-wrap sm:gap-x-2 sm:gap-y-6 sm:overflow-visible sm:px-0 sm:py-3"
+            >
               {categories.map((name) => (
                 <button
                   key={name}
                   type="button"
                   aria-pressed={category === name}
-                  onClick={() => setCategory(name)}
-                  // 휴대폰에서는 손가락으로 누르기 쉽게 44px
-                  className="h-11 cursor-pointer rounded-full border-2 border-brand bg-surface px-4 text-sm font-bold text-brand aria-pressed:bg-brand aria-pressed:text-white sm:h-10"
+                  onClick={(e) => choose(name, e.currentTarget)}
+                  className="h-9 shrink-0 cursor-pointer snap-start rounded-full border-2 border-brand bg-surface px-3.5 text-[13px] font-bold whitespace-nowrap text-brand aria-pressed:bg-brand aria-pressed:text-white sm:h-10 sm:px-4 sm:text-sm"
                 >
                   {name}
                 </button>
