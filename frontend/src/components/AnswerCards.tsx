@@ -10,7 +10,7 @@
 "use client";
 
 import type { AnswerCard, Source, StructuredAnswer } from "@/lib/api";
-import { SENIOR_EYES_SRC } from "@/lib/avatar";
+import SeniorAvatar from "./SeniorAvatar";
 
 type Props = {
   answer: StructuredAnswer;
@@ -32,22 +32,6 @@ function cardSourceLabel(source: Source) {
   const what = source.title ? `${when} · “${source.title}”` : when;
   // 본문에서 "선배 A"라고 부른 선배의 글이면 같은 라벨을 앞에 붙인다 (누구의 글인지 이어 볼 수 있게)
   return source.senior_label ? `${source.senior_label} · ${what}` : what;
-}
-
-// 선배 아바타 (C안). 48px 파스텔 민무늬 원 안에 꾸로록 눈(senior-eyes.svg)을 꽉 차게 넣는다.
-// 바탕색은 선배 순서대로 연노랑 → 민트 → 연보라를 돌려 쓴다. 사람 일러스트(avatar-0X.svg)는 쓰지 않는다.
-// 바로 옆 제목에 내용이 있으니 화면 읽기 프로그램에는 읽히지 않게 한다 (alt="", aria-hidden).
-const SENIOR_CIRCLE = ["bg-pastel-yellow", "bg-pastel-mint", "bg-pastel-purple"];
-
-function CardAvatar({ order }: { order: number }) {
-  const circle = SENIOR_CIRCLE[(Math.max(1, order) - 1) % SENIOR_CIRCLE.length];
-  return (
-    <span aria-hidden="true" className={`flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full ${circle}`}>
-      {/* 작은 SVG 파일이라 next/image 의 최적화가 필요 없다 → 일반 img 를 쓴다 */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={SENIOR_EYES_SRC} alt="" aria-hidden="true" width={48} height={48} className="size-full" />
-    </span>
-  );
 }
 
 // 인터뷰 당시의 상태(status_short, 예: "대학생 · 프로젝트 활동")를 해시태그로 바꾼다 → ["#대학생", "#프로젝트 활동"].
@@ -149,7 +133,7 @@ function Card({ card, order, onOpenSource }: { card: AnswerCard; order: number; 
       {order > 1 && <Divider />}
       <article>
         <header className="flex items-center gap-3.5">
-          <CardAvatar order={order} />
+          <SeniorAvatar order={order} />
           <div className="min-w-0">
             {/* 첫 줄: "선배 A · 창업을 꿈으로 키운 길". 라벨은 굵게, 길 이름은 보통 굵기 */}
             <h3 className="text-[17px] leading-7 break-keep text-ink">
