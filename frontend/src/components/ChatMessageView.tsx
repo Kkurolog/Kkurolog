@@ -76,7 +76,7 @@ function MentorGrid({ mentors, onContact }: { mentors: MentorRecommendation[]; o
   return (
     <div className="mt-2 flex flex-col gap-2.5">
       {mentors.map((rec, i) => (
-        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} onContact={onContact} order={i + 1} face={faces[i]} />
+        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} matchedTags={rec.matched_tags} onContact={onContact} order={i + 1} face={faces[i]} />
       ))}
     </div>
   );

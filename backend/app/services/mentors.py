@@ -31,6 +31,8 @@ from app.schemas import Mentor, MentorRecommendation, RecommendedMentor, Recomme
 logger = logging.getLogger("uvicorn.error")
 
 MAX_RECOMMENDATIONS = 3
+MAX_MATCHED_TAGS = 2  # 추천 카드에 보이는 '맞은 경험 태그' 수
+FALLBACK_REASON = "딱 맞는 경험을 적어 둔 선배는 아직 없지만, 편하게 물어봐도 괜찮아요"
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "mentors_demo.json"
 
@@ -217,7 +219,8 @@ def _fallback(mentors: list[dict]) -> list[MentorRecommendation]:
         if len(picked) == MAX_RECOMMENDATIONS:
             break
     return [
-        MentorRecommendation(mentor=RecommendedMentor.from_mentor(_to_public(m)), reason="다양한 경험을 가진 선배예요. 편하게 물어봐도 괜찮아요")
+        # 질문과 맞은 경험이 없으니 태그도 보여 주지 않는다 (아무 태그나 보이면 질문과 상관있는 것처럼 보인다)
+        MentorRecommendation(mentor=RecommendedMentor.from_mentor(_to_public(m)), reason=FALLBACK_REASON, matched_tags=[])
         for m in picked
     ]
 
@@ -239,6 +242,21 @@ def _reason(asked: str, words: list[str], keyword: str) -> str:
     return f"찾는 길과 닮은 경험이 있어요 (#{keyword})"
 
 
+def _matched_tags(mentor: dict, hits: list[tuple[int, str, bool]]) -> list[str]:
+    """
+    추천 카드에 보일 '맞은 경험 태그'. 이번 질문과 실제로 맞은 멘토 키워드 가운데 경험 태그(tags)·진로 경로만 (주제 문장은 길어서 뺀다).
+    키워드 전체가 맞은 것만 쓴다. 낱말 하나만 겹친 것은 뺀다
+      (예: "해외 대학" 질문의 '대학'이 '국내 대학'과 겹쳐도 #국내 대학 을 보이지 않는다).
+    학생이 직접 쓴 말로 맞은 키워드가 있으면 그것만, 없으면 덧붙인 말(답변 속 선배의 길)로 맞은 것. 최대 2개.
+    hits: (맞은 정도 2=전체·1=낱말, 멘토 키워드, 학생의 말로 맞았는지).
+    """
+    allowed = {*mentor["tags"], *mentor["career_paths"]}
+    usable = [(point, keyword, own) for point, keyword, own in hits if keyword in allowed and point >= 2]
+    if any(own for _, _, own in usable):
+        usable = [hit for hit in usable if hit[2]]
+    return list(dict.fromkeys(keyword for _, keyword, _ in usable))[:MAX_MATCHED_TAGS]  # 멘토에 적힌 순서
+
+
 def recommend_mentors(question: str) -> RecommendResponse:
     """
     질문에 맞는 멘토를 최대 3명 추천한다. 연락 가능한 멘토만 추천한다.
@@ -251,6 +269,10 @@ def recommend_mentors(question: str) -> RecommendResponse:
     추천 이유: 학생의 질문에 실제로 있는 말만 "질문 속 'X'"라고 한다.
       화면이 다시 부를 때 넘기는 말(mentor_query)에는 백엔드가 덧붙인 말(답변 속 선배의 길, "국내 대학 제외")이
       표시(MENTOR_QUERY_SEP) 뒤에 붙어 온다. 그 말로만 맞은 멘토는 "찾는 길과 닮은 경험이 있어요"라고 한다.
+    학생의 말로 맞은 멘토가 한 명이라도 있으면, 덧붙인 말로만 맞은 멘토는 추천하지 않는다
+      (예: "창업 시행착오" 질문에 답변 속 선배가 대학에 갔다는 이유로 대학 멘토가 끼지 않게).
+    맞은 경험 태그(matched_tags): 이번 질문과 실제로 맞은 멘토의 경험 태그·진로 경로만 카드에 보인다 (_matched_tags).
+      맞는 멘토가 없어 아무나 보여 줄 때(is_fallback)는 태그를 보이지 않는다.
     나중에: 이 함수 안쪽만 임베딩 기반(질문 벡터 ↔ 멘토 프로필/인터뷰 벡터 유사도)으로 바꾸면 된다.
             (main.py, schemas.py, 프론트는 그대로 둔다)
     """
@@ -259,9 +281,10 @@ def recommend_mentors(question: str) -> RecommendResponse:
     candidates = [m for m in _consented_mentors(cached=True) if m.get("available") and not _excluded_by(cond, m)]
     text = cond.positive_text  # 동음이의어를 가리고 제외 표현을 지운 질문
 
-    scored: list[tuple[int, dict, list[str], str]] = []
+    scored: list[tuple[int, dict, list[str], str, list[tuple[int, str, bool]]]] = []
     for m in candidates:
         score = 0
+        hits: list[tuple[int, str, bool]] = []  # (맞은 정도, 맞은 멘토 키워드, 학생의 말로 맞았는지) → 카드의 맞은 경험 태그
         found_words: list[str] = []  # 질문 속에서 찾은 말 (추천 이유에 쓴다)
         best_keyword = ""  # 가장 잘 맞은 멘토 키워드 (추천 이유에 태그로 붙인다)
         best_point = 0
@@ -272,6 +295,7 @@ def recommend_mentors(question: str) -> RecommendResponse:
             if skipped and skipped & cond.excluded and not skipped & cond.included:
                 phrase = next((p for p in cond.excluded_phrases if parse_conditions(p).excluded & skipped), keyword)
                 score += 2 * _weight(asked, phrase)
+                hits.append((2, keyword, _in_question(asked, phrase)))  # '안 간' 길끼리 맞았다 = 전체가 맞은 것으로 본다
                 if phrase not in found_words:
                     found_words.append(phrase)
                 if (2 * _weight(asked, phrase)) > best_point:
@@ -284,21 +308,30 @@ def recommend_mentors(question: str) -> RecommendResponse:
                 continue
             point, word = result
             score += point * _weight(asked, word)
+            hits.append((point, keyword, _in_question(asked, word)))
             if word not in found_words:
                 found_words.append(word)
             # 태그(#…)도 학생의 말로 맞은 키워드를 먼저 고른다 (덧붙인 말로 맞은 키워드가 이유에 붙지 않게)
             if point * _weight(asked, word) > best_point:
                 best_point, best_keyword = point * _weight(asked, word), keyword
         if score > 0:
-            scored.append((score, m, found_words, best_keyword))
+            scored.append((score, m, found_words, best_keyword, hits))
 
     if not scored:
         return RecommendResponse(recommendations=_fallback(candidates), is_fallback=True)
 
+    # 학생의 말로 맞은 멘토가 있으면, 덧붙인 말로만 맞은 멘토는 뺀다
+    if any(_in_question(asked, w) for _, _, words, _, _ in scored for w in words):
+        scored = [item for item in scored if any(_in_question(asked, w) for w in item[2])]
+
     # 점수가 높은 순으로 정렬 (같으면 원래 순서 유지)
     scored.sort(key=lambda item: item[0], reverse=True)
     recommendations = [
-        MentorRecommendation(mentor=RecommendedMentor.from_mentor(_to_public(m)), reason=_reason(asked, words, keyword))
-        for _, m, words, keyword in scored[:MAX_RECOMMENDATIONS]
+        MentorRecommendation(
+            mentor=RecommendedMentor.from_mentor(_to_public(m)),
+            reason=_reason(asked, words, keyword),
+            matched_tags=_matched_tags(m, hits),
+        )
+        for _, m, words, keyword, hits in scored[:MAX_RECOMMENDATIONS]
     ]
     return RecommendResponse(recommendations=recommendations, is_fallback=False)

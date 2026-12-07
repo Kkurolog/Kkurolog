@@ -1,7 +1,9 @@
 // 멘토 추천 카드 하나 (디자인팀 확정안 'C안 · 가로형 카드'). 채팅에서 멘토를 추천할 때 쓴다.
 // 가로로 긴 흰 카드: 왼쪽 꾸라미 아바타(56px) → 글(이름 + 소개 한 줄 / 추천 이유 한 줄) → 오른쪽 끝 '메일 보내기' 버튼.
 // 카드 3개는 세로로 쌓인다 (ChatMessageView 의 MentorGrid). 휴대폰처럼 좁으면 버튼이 글 아래로 내려간다.
-// 태그 칩(#취업 등)은 이 카드에 두지 않는다 (멘토 찾아보기 봉투의 태그는 그대로다).
+// 태그 칩은 '이번 질문과 실제로 맞은 경험 태그'(matchedTags, backend 가 고름)만 이름 줄 아래에 둔다 (최대 2개).
+//   멘토의 태그를 질문과 상관없이 보여 주면 "재수 질문에 #개발"처럼 엉뚱해 보여서 바꿨다 (2026-12-07 팀 피드백).
+//   맞는 멘토가 없어 대신 보여 줄 때는 빈 목록이라 칩이 없다. 멘토 찾아보기 봉투의 태그는 그대로다.
 // - reason: backend 가 준 추천 이유. '{경험}이 있어서 추천해요.' 로 바꿔 보여 준다 (아래 reasonParts)
 // - order: 1부터 센 카드 순번. 아바타 원 색을 순서대로 돌려 쓰는 데 쓴다
 // - face: 꾸라미 얼굴 번호(1~7). 멘토마다 다르게 정해서 넘긴다 (lib/avatar.ts pickMentorFaces). 없으면 order 를 쓴다
@@ -15,6 +17,7 @@ type Props = {
   mentor: Mentor;
   onContact: (mentor: Mentor, order: number, face: number) => void; // 메일 버튼을 눌렀을 때 (부모가 메일 작성 창을 연다. order·face 는 창에 같은 아바타를 보여 주려고 넘긴다)
   reason?: string;
+  matchedTags?: string[];
   order?: number;
   face?: number;
 };
@@ -23,7 +26,7 @@ type Props = {
 // backend 가 주는 이유는 세 가지 모양이다 (backend/app/services/mentors.py). 문구는 backend 를 바꾸지 않고 화면에서만 다듬는다.
 //   "질문 속 '창업' 관련 경험이 있어요 (#창업)" → [질문 속 '창업' 관련 경험] 이 있어서 추천해요.
 //   "찾는 길과 닮은 경험이 있어요 (#취업)"      → [찾는 길과 닮은 경험] 이 있어서 추천해요.
-//   "다양한 경험을 가진 선배예요. …"            → [다양한 경험] 이 있어서 추천해요.
+//   "딱 맞는 경험을 적어 둔 선배는 아직 없지만, …" → 모양이 달라 그대로 (맞는 멘토가 없어 대신 보여 줄 때)
 // 끝의 "(#취업)" 같은 태그는 뺀다. 모르는 모양이면 강조 없이 그대로 보여 준다 (experience 가 null).
 function reasonParts(reason: string): { experience: string | null; rest: string } {
   const text = reason.replace(/\s*\(#[^)]*\)\s*$/, "").trim();
@@ -54,7 +57,7 @@ export function KkuramiPhoto({ order, face: faceOrder = order, size = "lg" }: { 
   );
 }
 
-export default function MentorCard({ mentor, onContact, reason, order = 1, face = order }: Props) {
+export default function MentorCard({ mentor, onContact, reason, matchedTags = [], order = 1, face = order }: Props) {
   const why = reason ? reasonParts(reason) : null;
 
   return (
@@ -70,6 +73,16 @@ export default function MentorCard({ mentor, onContact, reason, order = 1, face 
             <span className="text-[19px] font-black text-c-blue">{mentor.name}</span>
             <span className="text-[15px] font-normal text-c-card-body">{mentorStatusLine(mentor)}</span>
           </h3>
+          {/* 이번 질문과 맞은 경험 태그 (있을 때만). 화면 읽기 프로그램에는 "맞은 경험" 목록으로 읽힌다 */}
+          {matchedTags.length > 0 && (
+            <ul aria-label="질문과 맞은 경험" className="mt-1.5 flex flex-wrap gap-1.5">
+              {matchedTags.map((tag) => (
+                <li key={tag} className="rounded-full border border-c-chip-line px-2.5 py-0.5 text-xs leading-5 font-medium text-c-blue">
+                  #{tag}
+                </li>
+              ))}
+            </ul>
+          )}
           {/* 둘째 줄: "{경험}이 있어서 추천해요." 경험 부분만 굵게 + 답변 제목과 같은 형광펜(글자 아래쪽 절반) */}
           {why && (
             <p className="mt-1 text-sm leading-5 text-c-card-body">

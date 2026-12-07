@@ -32,7 +32,36 @@ def test_recommend_fallback_when_no_match():
     data = recommend("오늘 점심 뭐 먹지")
     assert data["is_fallback"] is True
     assert 1 <= len(data["recommendations"]) <= 3
-    assert "다양한" in data["recommendations"][0]["reason"]
+    assert "딱 맞는 경험" in data["recommendations"][0]["reason"]  # 다양한 경험이 있다고 지어내지 않는다
+    assert all(r["matched_tags"] == [] for r in data["recommendations"])  # 맞지 않은 태그는 보이지 않는다
+
+
+def test_matched_tags_are_only_tags_that_matched_the_question():
+    """카드의 태그는 그 멘토의 경험 태그·경로 가운데 이번 질문과 실제로 맞은 것만 (질문과 상관없는 앞 태그가 아니라)."""
+    data = recommend("창업을 해본 선배들은 어떤 시행착오를 겪었어?")
+    assert data["recommendations"]
+    for r in data["recommendations"]:
+        assert r["matched_tags"] and all("창업" in t for t in r["matched_tags"])
+        assert len(r["matched_tags"]) <= 2
+
+
+def test_mentor_matched_only_by_added_words_is_dropped_when_question_words_match():
+    """학생의 말로 맞은 멘토가 있으면, 답변 속 선배의 길(덧붙인 말)로만 맞은 멘토는 끼지 않는다."""
+    plain = [r["mentor"]["id"] for r in recommend("창업을 해본 선배들은 어떤 시행착오를 겪었어?")["recommendations"]]
+    data = recommend("창업을 해본 선배들은 어떤 시행착오를 겪었어? ‖ 대학 진학")
+    assert [r["mentor"]["id"] for r in data["recommendations"]] == plain
+    for r in data["recommendations"]:
+        assert all("대학" not in t for t in r["matched_tags"])  # 학생의 말로 맞은 태그가 먼저다
+
+
+def test_added_words_still_recommend_when_question_words_match_nothing():
+    """학생의 말로 맞은 멘토가 없으면, 덧붙인 말(답변 속 선배의 길)로 고르고 그 태그를 보여 준다."""
+    data = recommend("그 선배처럼 하려면 뭘 준비해야 해? ‖ 해외 대학")
+    assert data["is_fallback"] is False and data["recommendations"]
+    for r in data["recommendations"]:
+        assert "찾는 길과 닮은" in r["reason"]
+        assert all(t == "해외 대학" for t in r["matched_tags"])  # '대학' 한 낱말만 겹친 '국내 대학'·'미국 대학'은 보이지 않는다
+    assert data["recommendations"][0]["matched_tags"] == ["해외 대학"]
 
 
 def test_recommend_never_exposes_hidden_data():

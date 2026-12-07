@@ -378,6 +378,10 @@ class MentorRecommendation(BaseModel):
 
     mentor: RecommendedMentor
     reason: str = Field(..., description="이 멘토를 추천한 이유 한 줄")
+    matched_tags: list[str] = Field(
+        default_factory=list,
+        description="이번 질문과 실제로 맞은 이 멘토의 경험 태그·진로 경로 (최대 2개). 맞는 멘토가 없어 대신 보여 줄 때는 빈 목록",
+    )
 
 
 class RecommendResponse(BaseModel):
@@ -386,7 +390,7 @@ class RecommendResponse(BaseModel):
     recommendations: list[MentorRecommendation] = Field(default_factory=list, description="추천 멘토 (최대 3명)")
     is_fallback: bool = Field(
         ...,
-        description="질문과 맞는 멘토를 못 찾아서 '다양한 경험' 멘토를 대신 보여주는지",
+        description="질문과 맞는 멘토를 못 찾아서 진로 경로가 서로 다른 멘토를 대신 보여주는지 (이때 matched_tags 는 비어 있다)",
     )
 
 
