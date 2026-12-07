@@ -416,9 +416,11 @@ class RagPipeline:
           연도가 이미 관련성의 근거라 유사도 하한은 태그 검색과 같은 값(tag_similarity_floor)을 쓴다.
         - 최신순: 1등 점수에서 recent_margin 안쪽에 드는 글만 후보로 두고(주제와 먼 최신 글이 끼지 않게),
           글을 고를 때 날짜가 늦은 순으로 줄 세운다 (pick_posts by_date).
-        - 주제 없는 질문(topic_free, "최근 인터뷰 정리해줘"): 유사도를 보지 않는다. 그 기간의 모든 글이 후보이고
-          날짜가 늦은 순으로 고른다 (유사도가 글마다 고르게 퍼져서, 유사도로 거르면 최근 글이 빠진다).
+        - 주제 없는 질문(topic_free, "최근 인터뷰 정리해줘"): 유사도를 보지 않는다. 그 기간의 글을 글 목록에서
+          날짜가 늦은 순으로 바로 고른다 (유사도가 글마다 고르게 퍼져서, 유사도로 거르면 최근 글이 빠진다).
           단 '의대' 같은 분야 상세 말이 있으면 주제가 있는 것으로 보고 평소처럼 한다.
+        ⚠️ 검색 함수(match_chunks)는 조각을 50개까지만 돌려준다. 그래서 연도 범위 질문은 그 50개 안에 그 기간의 글이
+          모자라면 글 목록(period_hits)으로 채운다. 안 그러면 글이 적은 해(2025년 조각 11개)를 "없다"고 답한다.
         글 하나에서는 TIME_CHUNKS_PER_POST 개까지만 남긴다. 태그·분야 상세·뺀 조건은 평소와 같다.
         """
         s = self.settings
@@ -432,7 +434,16 @@ class RagPipeline:
             return (h.score >= floor and c.visibility in PUBLIC_VISIBILITY and c.source_id not in exclude
                     and in_years(c, *years))
 
+        wanted = s.overview_max_posts if intent.overview else s.max_posts
+        if topic_free:
+            hits = self.period_hits(years, wanted, exclude, unwanted, s.similarity_floor)
+            return Retrieval(hits=hits, by_date=True, max_posts=wanted if intent.overview else None)
         hits = [self.penalize(h, penalized) for h in self.store.search(vector, s.time_scan_k) if usable(h)]
+        if has_years and len({h.chunk.source_id for h in hits}) < wanted:
+            # 50개 안에 그 기간의 글이 모자라다 → 글 목록에서 채운다 (유사도로 찾은 글보다 뒤에 두려고 점수를 낮게)
+            have = {h.chunk.source_id for h in hits}
+            low = min((h.score for h in hits), default=s.similarity_floor) - 0.01
+            hits += [h for h in self.period_hits(years, wanted, exclude | have, unwanted, low)]
         if intent.recent and hits and not topic_free:
             top = max(h.score for h in hits)
             hits = [h for h in hits if h.score >= top - s.recent_margin]
@@ -454,9 +465,36 @@ class RagPipeline:
         return Retrieval(
             hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
             tagged_sources={h.chunk.source_id for h in tagged},
-            by_date=intent.recent or topic_free,
+            by_date=intent.recent,
             max_posts=s.overview_max_posts if intent.overview else None,
         )
+
+    def period_hits(
+        self, years: tuple[int | None, int | None], count: int, exclude: set[str], unwanted: set[str], score: float
+    ) -> list[ScoredChunk]:
+        """
+        그 기간의 글을 날짜가 늦은 순으로 count 개 골라, 글마다 앞쪽 조각 TIME_CHUNKS_PER_POST 개를 score 점으로 준다.
+        유사도를 보지 않는다. 학생이 뺀 길의 선배 글은 넣지 않는다. 저장소가 글 목록 조회를 못 하면 빈 목록.
+        """
+        find = getattr(self.store, "sources_in_period", None)
+        if find is None:
+            return []
+        found: list[ScoredChunk] = []
+        picked = 0
+        # 이미 본 글·뺀 길의 글을 건너뛰어도 count 개가 남게 넉넉히 받는다
+        for source_id in find(years[0], years[1], count + len(exclude) + EXCLUDE_SEARCH_FACTOR * count):
+            if picked >= count:
+                break
+            if source_id in exclude:
+                continue
+            chunks = [
+                c for c in self.store.get_chunks(source_id, list(range(1, TIME_CHUNKS_PER_POST + 1)))
+                if c.visibility in PUBLIC_VISIBILITY and not unwanted & {*c.career_paths, *c.career_fields}
+            ]
+            if chunks:
+                found += [ScoredChunk(chunk=c, score=score) for c in chunks]
+                picked += 1
+        return found
 
     def detail_hits(self, question: str, score: float, exclude: set[str], unwanted: set[str]) -> list[ScoredChunk]:
         """

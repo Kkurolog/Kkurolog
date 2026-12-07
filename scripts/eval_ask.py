@@ -117,6 +117,10 @@ class CachingStore:
     def get_chunks(self, source_id, indices):
         return self.inner.get_chunks(source_id, indices)
 
+    def sources_in_period(self, year_from, year_to, limit):
+        """시간 조건 질문의 글 목록 (서비스와 같게). DB 를 읽기만 한다."""
+        return self.inner.sources_in_period(year_from, year_to, limit)
+
 
 class CachingIntentAnalyzer:
     """의도 분석 결과를 파일에 저장해 두고 다시 쓴다. 분류 지시문이 바뀌면 캐시 키가 달라져 새로 부른다."""

@@ -233,3 +233,30 @@ def test_topic_free_is_cleared_without_time_condition_or_with_tags():
     r = career(recent=True, topic_free=True)
     clean_time_conditions(r)
     assert r.topic_free is True
+
+
+def test_year_range_fills_from_post_list_when_search_cap_misses_that_year():
+    """검색 함수는 50개까지만 돌려준다. 그 안에 그 해의 글이 모자라면 글 목록에서 채운다 (없다고 답하지 않게)."""
+
+    class CappedStore(InMemoryVectorStore):
+        def search(self, vector, top_k, **kw):
+            return super().search(vector, 1, **kw)  # 1등 하나만 (2022년 글)
+
+    s = RagSettings(similarity_floor=0.1, max_posts=3)
+    p = RagPipeline(FakeEmbedder(), CappedStore(list(POSTS)), FakeGenerator(answer_output([])), s)
+    found = p.retrieve("창업", career(year_from=2023, year_to=2023))
+    assert sources(found) == {"y2023a", "y2023b"}
+
+
+def test_topic_free_skips_excluded_and_seen_posts():
+    p, _ = pipeline()
+    found = p.retrieve("창업", career(recent=True, topic_free=True), exclude_sources={"y2026"})
+    assert "y2026" not in sources(found)
+    assert [d.source_id for d in p.build_context(found)][0] == "y2024"
+
+
+def test_sources_in_period_in_memory():
+    store = InMemoryVectorStore(list(POSTS))
+    assert store.sources_in_period(None, None, 3) == ["y2026", "y2024", "y2023b"]
+    assert store.sources_in_period(2023, 2023, 10) == ["y2023b", "y2023a"]
+    assert "nodate" not in store.sources_in_period(None, None, 10)

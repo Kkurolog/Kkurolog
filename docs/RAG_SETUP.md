@@ -71,7 +71,7 @@ python ../scripts/eval_ask.py ../scripts/eval/questions.json
 | `KKUROLOG_MAX_POSTS` / `KKUROLOG_TOP_K` | 3 / 8 | 정답 글이 4~6등인 질문이 있다. 5 / 15 정도를 비교해 볼 만하다 (근거가 길어져 비용 증가) |
 | `KKUROLOG_OVERVIEW_MAX_POSTS` | 4 | "정리해줘"처럼 여러 선배를 훑는 질문에 넘길 글 수. 카드 최대 장수(4)보다 크게 두지 않는다. 늘리면 그 질문의 비용이 는다 |
 | `KKUROLOG_RECENT_MARGIN` | 0.08 | "최근 선배들": 1등 점수에서 이만큼 안쪽의 글만 후보로 두고 날짜순으로 고른다. 넓히면 주제와 먼 최신 글이 낀다 |
-| `KKUROLOG_TIME_SCAN_K` | 400 | 연도를 말한 질문에서 날짜로 거르기 전에 꺼내는 조각 수. 조각이 이보다 많아지면 DB 함수에 날짜 조건을 넣는 쪽으로 바꾼다 (지금 334개) |
+| `KKUROLOG_TIME_SCAN_K` | 50 | 연도를 말한 질문에서 날짜로 거르기 전에 꺼내는 조각 수. 검색 함수 `match_chunks`가 50개까지만 돌려줘서 더 키워도 소용없다. 그 안에 그 기간의 글이 모자라면 글 목록(`sources`)에서 날짜순으로 채운다. 글이 많아지면 `match_chunks`에 날짜 조건을 넣는 것을 검토한다 |
 
 위기 단어 목록과 안내 문구(`backend/app/services/answer.py`)는 아직 초안이라 **코치진 확인이 필요**하다.
 

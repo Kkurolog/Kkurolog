@@ -76,6 +76,19 @@ class InMemoryVectorStore:
     def get_chunks(self, source_id: str, indices: list[int]) -> list[Chunk]:
         return [self._by_key[(source_id, i)] for i in indices if (source_id, i) in self._by_key]
 
+    def sources_in_period(self, year_from: int | None, year_to: int | None, limit: int) -> list[str]:
+        """
+        공개 글 번호를 날짜가 늦은 순으로 (글이 나온 연도가 범위 안인 것만, 날짜 없는 글은 빼고). 유사도는 보지 않는다.
+        시간 조건 질문에서 '그 기간의 글'을 빠짐없이 후보로 넣는 데 쓴다 (검색 함수 match_chunks 는 50개까지만 돌려준다).
+        """
+        dates: dict[str, str] = {}
+        for c in self._chunks:
+            year = int(c.published_at[:4]) if c.published_at and c.published_at[:4].isdigit() else None
+            if year is None or (year_from is not None and year < year_from) or (year_to is not None and year > year_to):
+                continue
+            dates[c.source_id] = c.published_at
+        return sorted(dates, key=lambda s: dates[s], reverse=True)[:limit]
+
 
 def _flatten_row(row: dict) -> dict:
     """chunks 테이블을 sources·people 와 함께 읽은 결과를 match_chunks 결과와 같은 모양으로 편다."""
@@ -122,6 +135,20 @@ class SupabaseVectorStore:
         """
         rows = self._client.table("people").select("source_ids").contains("field_detail", [detail]).execute().data
         return list(dict.fromkeys(sid for row in rows or [] for sid in row.get("source_ids") or []))
+
+    def sources_in_period(self, year_from: int | None, year_to: int | None, limit: int) -> list[str]:
+        """
+        공개 글 번호를 날짜가 늦은 순으로 (글이 나온 연도가 범위 안인 것만, 날짜 없는 글은 빼고). 유사도는 보지 않는다.
+        시간 조건 질문에서 '그 기간의 글'을 빠짐없이 후보로 넣는 데 쓴다 (검색 함수 match_chunks 는 50개까지만 돌려준다).
+        """
+        query = self._client.table("sources").select("id, published_at").in_("visibility", PUBLIC_VISIBILITY)
+        query = query.not_.is_("published_at", "null")
+        if year_from is not None:
+            query = query.gte("published_at", f"{year_from}-01-01")
+        if year_to is not None:
+            query = query.lte("published_at", f"{year_to}-12-31")
+        rows = query.order("published_at", desc=True).limit(limit).execute().data
+        return [row["id"] for row in rows or []]
 
     def get_chunks(self, source_id: str, indices: list[int]) -> list[Chunk]:
         """검색된 chunk 의 앞뒤 chunk. 같은 글(source)이라 글의 공개 등급은 검색 때 이미 확인됐다."""

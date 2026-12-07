@@ -37,8 +37,9 @@ class RagSettings:
     exclude_penalty: float = 0.15
 
     # ---- 시간·정리 조건 ("2023년 인터뷰", "최근 선배들", "정리해줘") → 의도 분석의 year_from·year_to·recent·overview ----
-    # 연도가 있으면 그 연도의 글 안에서만 찾는다. 글이 수백 개뿐이라 넉넉히 꺼낸 뒤 날짜로 거른다 (DB 함수를 고치지 않으려고)
-    time_scan_k: int = 400
+    # 연도가 있으면 그 연도의 글 안에서만 찾는다. 넉넉히 꺼낸 뒤 날짜로 거르고, 모자라면 글 목록에서 채운다.
+    # 검색 함수(match_chunks, supabase/migrations/0011)가 한 번에 50개까지만 돌려주므로 50보다 크게 해도 소용없다
+    time_scan_k: int = 50
     # 최신순: 1등 점수에서 이만큼 안쪽에 드는 글만 후보로 두고, 그중 날짜가 늦은 글부터 고른다
     # (너무 넓으면 주제와 먼 최신 글이, 너무 좁으면 오래된 글만 남는다)
     recent_margin: float = 0.08
