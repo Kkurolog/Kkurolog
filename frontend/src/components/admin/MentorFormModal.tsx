@@ -19,6 +19,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import {
+  ADMIN_DEMO_ENABLED,
   AdminApiError,
   createMentor,
   createMentorDraft,
@@ -586,11 +587,12 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
                 disabled={!form.personId || drafting}
                 className="h-9 shrink-0 rounded-full border border-brand bg-surface px-4 text-[13px] font-bold text-brand hover:bg-brand hover:text-white disabled:cursor-not-allowed disabled:border-line disabled:bg-surface disabled:text-muted"
               >
-                {drafting ? "초안 쓰는 중…" : shownDraft ? "AI로 다시 만들기" : "AI로 초안 만들기"}
+                {drafting ? "초안 불러오는 중…" : ADMIN_DEMO_ENABLED ? "예시 초안 불러오기" : shownDraft ? "AI로 다시 만들기" : "AI로 초안 만들기"}
               </button>
               <span className="min-w-0 flex-1 text-[12px] text-muted">
                 {form.personId
-                  ? "연결한 인물의 인터뷰를 읽고 경험 요약과 주제를 제안해요. 누를 때마다 AI를 한 번 불러요 (1센트 미만)."
+                  ? ADMIN_DEMO_ENABLED ? "연결한 인물에 미리 준비된 경험 요약과 주제를 보여줘요."
+                    : "연결한 인물의 인터뷰를 읽고 경험 요약과 주제를 제안해요. 누를 때마다 AI를 한 번 불러요 (1센트 미만)."
                   : "인터뷰 인물을 연결하면 쓸 수 있어요."}
               </span>
             </div>
@@ -604,7 +606,9 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
                 {shownDraft.summary ? (
                   <>
                     <p>
-                      <b>AI 초안</b> (확인하고 고쳐서 쓰세요. 학생 화면에 그대로 보이는 글이에요)
+                      <b>{ADMIN_DEMO_ENABLED ? "예시 초안" : "AI 초안"}</b> {ADMIN_DEMO_ENABLED
+                        ? "(확인하고 고쳐서 이 탭의 예시 멘토에게 적용해 보세요.)"
+                        : "(확인하고 고쳐서 쓰세요. 학생 화면에 그대로 보이는 글이에요)"}
                     </p>
                     <p className="rounded-xl bg-surface px-3 py-2">{shownDraft.summary}</p>
                     {shownDraft.topics.length > 0 && <p>주제 제안: {shownDraft.topics.join(", ")}</p>}

@@ -13,6 +13,7 @@
 // - 진짜 보안은 backend 가 지킨다. 이 화면은 token 이 없으면 로그인 창을 보여줄 뿐이다.
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const ADMIN_DEMO_ENABLED = process.env.NEXT_PUBLIC_ADMIN_DEMO === "true";
 
 const TOKEN_KEY = "kkurolog-admin-token";
 const EXPIRES_KEY = "kkurolog-admin-expires";
@@ -84,6 +85,19 @@ export type SettingItem = { key: string; value: string; description: string };
 
 // ---------------------------------------------------------------- token 보관 (sessionStorage)
 let lastLogoutReason: string | null = null; // 마지막으로 로그아웃된 이유 (만료·401)
+let demo: Promise<ReturnType<typeof import("./demo/adminDemo").createAdminDemo>> | null = null;
+
+export function getAdminSession(): "demo" | "admin" | null {
+  if (ADMIN_DEMO_ENABLED) return demo ? "demo" : null;
+  return getToken() ? "admin" : null;
+}
+
+export function startAdminDemo() {
+  if (!ADMIN_DEMO_ENABLED || demo) return;
+  demo = import("./demo/adminDemo").then(({ createAdminDemo }) => createAdminDemo());
+  void demo.catch(() => {});
+  window.dispatchEvent(new CustomEvent(AUTH_EVENT));
+}
 
 // 저장소를 못 쓰는 환경(사생활 보호 모드 등)에서도 화면이 깨지지 않게 try/catch 로 감싼다.
 function read(key: string): string | null {
@@ -168,6 +182,11 @@ async function errorMessage(res: Response): Promise<string> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (ADMIN_DEMO_ENABLED) {
+    if (!demo) throw new AdminApiError(401, "테스트 모드에 먼저 들어가 주세요.");
+    const local = await demo;
+    return await local(path, init) as T;
+  }
   const token = getToken();
   if (!token) {
     clearToken(RELOGIN_MESSAGE);
@@ -201,6 +220,7 @@ function query(params: Record<string, string | number | boolean | undefined>) {
 
 // ---------------------------------------------------------------- API
 export async function login(password: string): Promise<void> {
+  if (ADMIN_DEMO_ENABLED) throw new AdminApiError(403, "테스트 모드로 들어가 주세요.");
   let res: Response;
   try {
     res = await fetch(`${API_URL}/admin/login`, {
@@ -218,6 +238,11 @@ export async function login(password: string): Promise<void> {
 }
 
 export function logout() {
+  if (ADMIN_DEMO_ENABLED) {
+    demo = null;
+    window.dispatchEvent(new CustomEvent(AUTH_EVENT));
+    return;
+  }
   clearToken();
 }
 

@@ -201,3 +201,14 @@ python ../scripts/eval_ask.py --compare ../data/eval/full-이전.json ../data/ev
 - 결과는 `data/eval/`에 저장된다 (git에 올라가지 않는다). 전체 모드는 답변 문장도 저장하니 밖에 올리지 않는다.
 - **꾸로록이 권하는 질문을 바꿀 때는**(`backend/app/rag/intent.py`의 `Q_*`, `frontend/src/app/page.tsx`의 추천 질문) `probes.json`에도 넣고 검색만 측정으로 맞는 글이 전달되는지 확인한다.
 - 분류 지시문(`intent.py`)을 고친 뒤에는 2)를 돌린다. 예시 하나를 더하면 옆 문장의 분류가 바뀌는 일이 실제로 있었다.
+
+## bake_admin_demo.py — 관리자 테스트 모드의 예시 인터뷰 결과 만들기
+관리자 테스트 모드(`NEXT_PUBLIC_ADMIN_DEMO=true`)는 서버·AI 를 부르지 않는다. 그래서 지어낸 예시 인터뷰(`frontend/public/demo/sample-interview.txt`)를 실제 서버와 같은 순서(훑기 → 조각 나누기 → 멘토 초안)로 **한 번만** 돌려 `frontend/src/lib/demo/sampleImport.json` 에 남겨 둔다. DB 에는 아무것도 쓰지 않는다. 예시 인터뷰를 고쳤을 때만 다시 돌린다.
+
+```bash
+cd backend && source .venv/bin/activate
+python ../scripts/bake_admin_demo.py                 # 무료: 글 모양만 확인
+python ../scripts/bake_admin_demo.py --fake          # 무료: 가짜 AI 로 파일 모양만 (화면 개발용, 커밋하지 않는다)
+python ../scripts/bake_admin_demo.py --confirm-cost  # 유료: AI 3번 (훑기 Sonnet 1 · 분석 Sonnet 1 · 멘토 초안 Haiku 1)
+```
+- 커밋하기 전에 `sampleImport.json` 의 `"fake"` 가 `false` 인지 확인한다.

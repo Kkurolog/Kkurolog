@@ -14,6 +14,7 @@ import ImportScanReview from "./ImportScanReview";
 import { areaCls, Field, inputCls, ProblemsBox, saveBtn, mainBtn, Section, Shell, smallBtn, UsageNotice } from "./importUi";
 import { ErrorNotice } from "./ui";
 import {
+  ADMIN_DEMO_ENABLED,
   AdminApiError,
   fetchImport,
   fetchImportPeople,
@@ -589,7 +590,8 @@ export default function ImportReview({ id }: { id: string }) {
       {confirm === "publish" && draft && (
         <ConfirmDialog
           title="공개할까요?"
-          body={`졸업생 조각 ${alumniChunks.length}개가 바로 학생 답변의 근거로 쓰여요. 공개하면 올린 원문은 지워지고, 이 화면에서는 더 고칠 수 없어요.`}
+          body={ADMIN_DEMO_ENABLED ? `예시 조각 ${alumniChunks.length}개를 담은 인터뷰를 이 탭에서 공개 상태로 바꿔요.`
+            : `졸업생 조각 ${alumniChunks.length}개가 바로 학생 답변의 근거로 쓰여요. 공개하면 올린 원문은 지워지고, 이 화면에서는 더 고칠 수 없어요.`}
           cancelLabel="취소"
           confirmLabel="공개"
           onCancel={() => setConfirm(null)}
@@ -599,8 +601,9 @@ export default function ImportReview({ id }: { id: string }) {
       {confirm === "republish" && draft && (
         <ConfirmDialog
           title="수정한 내용으로 다시 공개할까요?"
-          body={`지금 공개된 내용을 내리지 않고, 고친 내용(졸업생 조각 ${alumniChunks.length}개)으로 바로 바꿔요. 학생 답변에 곧바로 반영돼요. 임베딩을 다시 만들어서 비용이 조금 들어요 (1센트 미만).`}
-          warning="이미 학생에게 나간 답변(학생 화면의 대화, 질문 기록)은 바뀌지 않아요."
+          body={ADMIN_DEMO_ENABLED ? "이 탭에서 공개된 예시 인터뷰를 수정한 내용으로 교체해요."
+            : `지금 공개된 내용을 내리지 않고, 고친 내용(졸업생 조각 ${alumniChunks.length}개)으로 바로 바꿔요. 학생 답변에 곧바로 반영돼요. 임베딩을 다시 만들어서 비용이 조금 들어요 (1센트 미만).`}
+          warning={ADMIN_DEMO_ENABLED ? undefined : "이미 학생에게 나간 답변(학생 화면의 대화, 질문 기록)은 바뀌지 않아요."}
           cancelLabel="취소"
           confirmLabel="수정한 내용 공개"
           onCancel={() => setConfirm(null)}
@@ -610,8 +613,9 @@ export default function ImportReview({ id }: { id: string }) {
       {confirm === "unpublish" && (
         <ConfirmDialog
           title="공개를 취소할까요?"
-          body={`이 파일이 공개한 조각 ${alumniChunks.length}개와 글을 지워요. 지우면 학생 답변에 더 쓰이지 않고, 파일은 '검토 필요'로 돌아가 고쳐서 다시 공개할 수 있어요.`}
-          warning="이미 학생에게 나간 답변(학생 화면의 대화, 질문 기록)은 되돌릴 수 없어요."
+          body={ADMIN_DEMO_ENABLED ? "이 탭에서 예시 인터뷰를 '검토 필요' 상태로 되돌려요."
+            : `이 파일이 공개한 조각 ${alumniChunks.length}개와 글을 지워요. 지우면 학생 답변에 더 쓰이지 않고, 파일은 '검토 필요'로 돌아가 고쳐서 다시 공개할 수 있어요.`}
+          warning={ADMIN_DEMO_ENABLED ? undefined : "이미 학생에게 나간 답변(학생 화면의 대화, 질문 기록)은 되돌릴 수 없어요."}
           tone="danger"
           cancelLabel="닫기"
           confirmLabel="공개 취소"
@@ -621,7 +625,7 @@ export default function ImportReview({ id }: { id: string }) {
       )}
       {confirm === "analyze" && (
         <ConfirmDialog
-          title="AI 분석을 다시 할까요?"
+          title={ADMIN_DEMO_ENABLED ? "준비된 예시 초안을 다시 불러올까요?" : "AI 분석을 다시 할까요?"}
           body="지금까지 고친 사람·조각·태그는 모두 사라지고 새 초안으로 바뀌어요."
           cancelLabel="취소"
           confirmLabel="다시 분석"

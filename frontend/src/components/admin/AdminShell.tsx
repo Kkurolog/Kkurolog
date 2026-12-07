@@ -1,5 +1,5 @@
 // 관리자 화면(/admin/*) 공통 틀.
-// - 로그인 token 이 없으면 어느 주소로 들어와도 로그인 화면(AdminLogin)만 보여준다.
+// - 관리자 세션이 없으면 어느 주소로 들어와도 로그인 화면(AdminLogin)만 보여준다.
 // - 로그인했으면 왼쪽 관리자 사이드바(240px, 접으면 72px 아이콘 레일) + 오른쪽 페이지 내용.
 // - 휴대폰·좁은 화면(md 미만)에서는 사이드바 대신 위쪽 막대에 메뉴 아이콘을 둔다.
 // - 확인 필요 답장 수(사이드바 '문의 목록' 배지)는 AdminContext 로 각 페이지와 나눠 쓴다.
@@ -9,7 +9,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { fetchReview, getToken, logout, subscribeAuth } from "@/lib/adminApi";
+import { fetchReview, getAdminSession, logout, subscribeAuth } from "@/lib/adminApi";
 import Logo from "../Logo";
 import { InboxIcon, LogoutIcon, MailIcon, QuestionBubbleIcon, SidebarIcon, UploadIcon, UserIcon } from "../icons";
 import AdminLogin from "./AdminLogin";
@@ -38,22 +38,22 @@ const MENU = [
   { href: "/admin/settings", label: "메일 설정", Icon: MailIcon },
 ] as const;
 
-// 서버에서 그릴 때는 로그인 여부를 알 수 없으므로 undefined (아무것도 그리지 않음)
-const getServerToken = () => undefined;
+// 서버에서 그릴 때는 탭의 세션을 알 수 없으므로 undefined (아무것도 그리지 않음)
+const getServerSession = () => undefined;
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
-  const token = useSyncExternalStore(subscribeAuth, getToken, getServerToken);
-  if (token === undefined) return null;
-  if (!token) return <AdminLogin />;
+  const session = useSyncExternalStore(subscribeAuth, getAdminSession, getServerSession);
+  if (session === undefined) return null;
+  if (!session) return <AdminLogin />;
   // SignedIn 은 주소(usePathname)를 읽는다. 실행할 때만 아는 값이라 Suspense 로 감싼다 (cacheComponents 규칙)
   return (
     <Suspense fallback={null}>
-      <SignedIn>{children}</SignedIn>
+      <SignedIn demo={session === "demo"}>{children}</SignedIn>
     </Suspense>
   );
 }
 
-function SignedIn({ children }: { children: React.ReactNode }) {
+function SignedIn({ children, demo }: { children: React.ReactNode; demo: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(true); // 사이드바 펼침
   const [reviewTotal, setReviewTotal] = useState<number | null>(null);
@@ -178,7 +178,17 @@ function SignedIn({ children }: { children: React.ReactNode }) {
           </nav>
         </header>
 
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="min-w-0 flex-1">
+          {demo && (
+            <div className="border-b border-line bg-butter px-5 py-3 text-sm text-ink">
+              <strong>테스트 모드</strong> · 가상 데이터로 체험 중입니다. 변경사항은 현재 탭에만 적용되며 새로고침하거나 나가면 초기화됩니다.
+              <button type="button" onClick={logout} className="ml-3 min-h-11 font-bold text-brand underline">
+                테스트 종료
+              </button>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
     </AdminContext.Provider>
   );
