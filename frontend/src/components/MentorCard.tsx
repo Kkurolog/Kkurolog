@@ -2,7 +2,8 @@
 // 멘토마다 따로 된 흰 카드 하나: 꾸라미 아바타 / 이름 / 소개 한 줄 / 키워드 pill / 추천 이유 / '메일 보내기' 버튼.
 // (예전에는 큰 테두리 상자 하나에 멘토 3명이 함께 들어 있었다 → ChatMessageView 의 MentorGrid 가 카드 3개로 나눈다)
 // - reason: 추천 이유 한 줄 (채팅 추천에서만 넘긴다)
-// - order: 1부터 센 카드 순번. 아바타 원 색과 꾸라미 얼굴을 순서대로 돌려 쓰는 데 쓴다
+// - order: 1부터 센 카드 순번. 아바타 원 색을 순서대로 돌려 쓰는 데 쓴다
+// - face: 꾸라미 얼굴 번호(1~7). 멘토마다 다르게 정해서 넘긴다 (lib/avatar.ts pickMentorFaces). 없으면 order 를 쓴다
 // 연락이 불가능한 멘토(available=false)는 메일 버튼이 흐리게 보이고 누를 수 없다.
 import type { Mentor } from "@/lib/api";
 import { kkuramiSrc } from "@/lib/avatar";
@@ -11,9 +12,10 @@ import { mentorStatusLine } from "@/lib/mentor";
 
 type Props = {
   mentor: Mentor;
-  onContact: (mentor: Mentor, order: number) => void; // 메일 버튼을 눌렀을 때 (부모가 메일 작성 창을 연다. order 는 창에 같은 얼굴을 보여 주려고 넘긴다)
+  onContact: (mentor: Mentor, order: number, face: number) => void; // 메일 버튼을 눌렀을 때 (부모가 메일 작성 창을 연다. order·face 는 창에 같은 아바타를 보여 주려고 넘긴다)
   reason?: string;
   order?: number;
+  face?: number;
 };
 
 // 진로 경로 → 짧은 키워드. 예: "대학 진학" → "#대학"
@@ -23,12 +25,12 @@ function toKeyword(path: string) {
 
 // 멘토 아바타 (C안). 파스텔 원 안에 꾸라미 얼굴(원의 78% 크기)을 가운데 둔다. 사람 일러스트는 쓰지 않는다.
 // 추천 카드는 지름 72px(lg), 메일 쓰기 창 머리는 56px(md).
-// order: 원 색(분홍 → 하늘 → 민트)과 얼굴(kkuramiSrc)을 고르는 순번.
-//   추천 카드는 카드 순서(한 화면에서 겹치지 않게), 멘토 찾아보기에서 연 메일 창은 멘토 고유 순번(mentorFaceOrder)을 넘긴다.
+// order: 원 색(분홍 → 하늘 → 민트)을 고르는 순번. face: 꾸라미 얼굴 번호(1~7, 없으면 order).
+//   추천 카드는 원 색은 카드 순서, 얼굴은 멘토마다 다르게(pickMentorFaces). 멘토 찾아보기에서 연 메일 창은 멘토 고유 번호(mentorFaceOrder).
 // 이름이 바로 곁에 있으니 화면 읽기 프로그램에는 읽히지 않게 한다 (alt="", aria-hidden).
 const MENTOR_CIRCLE = ["bg-pastel-pink", "bg-pastel-sky", "bg-pastel-mint"];
 
-export function KkuramiPhoto({ order, size = "lg" }: { order: number; size?: "lg" | "md" }) {
+export function KkuramiPhoto({ order, face: faceOrder = order, size = "lg" }: { order: number; face?: number; size?: "lg" | "md" }) {
   const circle = MENTOR_CIRCLE[(Math.max(1, order) - 1) % MENTOR_CIRCLE.length];
   const face = size === "lg" ? 56 : 44; // 원 지름의 78%
   return (
@@ -38,18 +40,18 @@ export function KkuramiPhoto({ order, size = "lg" }: { order: number; size?: "lg
     >
       {/* 작은 SVG 파일이라 next/image 의 최적화가 필요 없다 → 일반 img 를 쓴다 */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={kkuramiSrc(order)} alt="" aria-hidden="true" width={face} height={face} className={size === "lg" ? "size-[56px]" : "size-11"} />
+      <img src={kkuramiSrc(faceOrder)} alt="" aria-hidden="true" width={face} height={face} className={size === "lg" ? "size-[56px]" : "size-11"} />
     </span>
   );
 }
 
-export default function MentorCard({ mentor, onContact, reason, order = 1 }: Props) {
+export default function MentorCard({ mentor, onContact, reason, order = 1, face = order }: Props) {
   const keywords = mentor.career_paths.slice(0, 3).map(toKeyword);
 
   return (
     // 카드 하나: 흰 바탕 + 2px 남색 테두리 + 모서리 14px, 안쪽 여백 위아래 24px·좌우 16px, 가운데 정렬
     <article className="flex w-full flex-col items-center gap-3 rounded-[14px] border-2 border-c-card-line bg-surface px-4 py-6 text-center">
-      <KkuramiPhoto order={order} />
+      <KkuramiPhoto order={order} face={face} />
       <div className="flex w-full flex-col items-center gap-1.5">
         <h3 className="text-base font-black text-c-blue sm:text-lg">{mentor.name}</h3>
         <p className="text-[13px] leading-snug font-normal text-c-card-body sm:text-sm">{mentorStatusLine(mentor)}</p>
@@ -67,7 +69,7 @@ export default function MentorCard({ mentor, onContact, reason, order = 1 }: Pro
       {/* '메일 보내기': 흰 알약 버튼 + 1.5px 파란 테두리. 누르면 부모가 메일 쓰기 창을 연다 */}
       <button
         type="button"
-        onClick={() => onContact(mentor, order)}
+        onClick={() => onContact(mentor, order, face)}
         disabled={!mentor.available}
         aria-label={mentor.available ? `${mentor.name}에게 메일 보내기` : `${mentor.name}은(는) 지금 연락을 받지 않아요`}
         title={mentor.available ? "메일 보내기" : "지금은 연락을 받지 않아요"}

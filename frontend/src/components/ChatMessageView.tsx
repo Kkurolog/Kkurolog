@@ -14,12 +14,13 @@ import AnswerCards, { SourceLinks, formatSourceDate } from "./AnswerCards";
 import AnswerFeedback from "./AnswerFeedback";
 import { MiniKkuro } from "./Kkuro";
 import MentorCard from "./MentorCard";
+import { pickMentorFaces } from "@/lib/avatar";
 
 type Props = {
   message: ChatMessage;
   onOpenSource: (source: Source) => void; // 출처 링크를 눌렀을 때
-  // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다). order: 그 카드의 순번 (메일 창에 카드와 같은 얼굴을 보여 준다)
-  onContact: (mentor: Mentor, order: number) => void;
+  // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다). order·face: 그 카드의 순번과 꾸라미 얼굴 번호 (메일 창에 카드와 같은 아바타를 보여 준다)
+  onContact: (mentor: Mentor, order: number, face: number) => void;
   isLatest?: boolean; // 가장 최근 메시지인지 (방금 도착한 답변에는 '찾았다!' 꾸로록이 빼꼼 나온다)
   onAsk?: (question: string) => void; // 예시 질문 버튼을 눌렀을 때 (그 질문을 바로 보낸다)
   askDisabled?: boolean; // 답변을 기다리는 동안에는 예시 질문 버튼을 누를 수 없다
@@ -71,10 +72,12 @@ export function sourceLabel(source: Source) {
 // items-stretch: 글 길이가 달라도 카드 높이를 맞춘다 ('메일 보내기' 버튼이 카드마다 같은 줄에 온다)
 function MentorGrid({ mentors, onContact }: { mentors: MentorRecommendation[]; onContact: Props["onContact"] }) {
   if (mentors.length === 0) return null;
+  // 꾸라미 얼굴 7가지를 멘토마다 다르게: 멘토마다 정해진 얼굴을 쓰되, 같은 화면의 카드끼리는 겹치지 않게 고른다
+  const faces = pickMentorFaces(mentors.map((rec) => rec.mentor));
   return (
     <div className="mt-2 grid grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
       {mentors.map((rec, i) => (
-        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} onContact={onContact} order={i + 1} />
+        <MentorCard key={rec.mentor.id} mentor={rec.mentor} reason={rec.reason} onContact={onContact} order={i + 1} face={faces[i]} />
       ))}
     </div>
   );
