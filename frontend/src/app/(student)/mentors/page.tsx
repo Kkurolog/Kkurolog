@@ -1,14 +1,15 @@
 // 멘토 리스트 화면 (주소 "/mentors", Figma '멘토리스트 – 개발 전달 (A안 확정)' 03-1)
 // backend /mentors 에서 참여에 동의한 멘토 목록을 받아와 편지봉투로 보여준다 (넓은 화면에서 한 줄에 3명).
 // 제목 아래 카테고리 필을 누르면 그 진로 경로(career_paths)의 멘토만 보인다 (기본: 전체).
-// 휴대폰에서는 필을 조금 작게 하고 첫 줄만 보인다. 넘치면 오른쪽 '더보기'로 펼치고 '접기'로 닫는다
-// (카테고리가 늘어도 봉투가 아래로 밀리지 않게). 넓은 화면은 여러 줄로 다 보인다.
+// 휴대폰에서는 필 줄 대신 "카테고리 전체 ⌄" 버튼 하나만 두고, 누르면 아래에서 고르기 창(CategorySheet)이 올라온다
+// (카테고리가 늘어도 봉투가 아래로 밀리지 않게). 넓은 화면은 필 줄이 여러 줄로 다 보인다.
 // 편지지에 적힌 태그는 경험 태그(tags)라서, 필 이름과 태그가 달라도 괜찮다.
 // 멘토가 모두 예시 데이터(이름 끝에 "(demo)")면 이름에서 "(demo)"를 빼고, 대신 제목 끝에 "(demo)"를 붙인다.
 // 봉투에 마우스를 올리면 편지지가 올라오고, '메일 보내기'를 누르면 메일 작성 창(ContactModal)이 열린다.
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import CategorySheet from "@/components/CategorySheet";
 import ContactModal from "@/components/ContactModal";
 import { ChevronDownIcon } from "@/components/icons";
 import { MiniKkuro } from "@/components/Kkuro";
@@ -47,24 +48,12 @@ export default function MentorsPage() {
   const [error, setError] = useState<string | null>(null);
   const [contactMentor, setContactMentor] = useState<Mentor | null>(null); // 메일 창을 연 멘토 (null 이면 닫힘)
   const [category, setCategory] = useState(ALL); // 고른 카테고리 필
-  const filterRef = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false); // 휴대폰에서 필을 모두 펼쳤는지
-  // 접혀 있을 때 첫 줄에 들어가는 필 수. 모두 들어가면 null (= '더보기' 버튼이 필요 없다)
-  const [firstRow, setFirstRow] = useState<number | null>(null);
-
-  // 필이 몇 개까지 첫 줄에 들어가는지 잰다 (화면 크기가 바뀌거나 필이 바뀔 때).
-  // 넓은 화면은 줄 수를 막지 않아서, 줄이 여럿이어도 '더보기'를 보이지 않는다
-  const measure = useCallback(() => {
-    const el = filterRef.current;
-    if (!el) return;
-    if (window.matchMedia("(min-width: 640px)").matches) {
-      setFirstRow(null);
-      return;
-    }
-    const buttons = [...el.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
-    const top = buttons[0]?.offsetTop ?? 0;
-    const count = buttons.filter((b) => b.offsetTop === top).length;
-    setFirstRow(count < buttons.length ? count : null);
+  const [sheetOpen, setSheetOpen] = useState(false); // 휴대폰: 카테고리 고르기 창이 열렸는지
+  const sheetButtonRef = useRef<HTMLButtonElement>(null);
+  // 창을 닫으면 초점을 "카테고리" 버튼으로 돌려준다 (키보드·화면 읽기 프로그램이 자리를 잃지 않게)
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false);
+    sheetButtonRef.current?.focus();
   }, []);
 
   // 카테고리를 바꿔 멘토 수가 줄면 오른쪽 스크롤 막대가 사라져, 가운데 정렬된 제목·버튼이 옆으로 몇 px 움직였다.
@@ -88,18 +77,10 @@ export default function MentorsPage() {
   const { list, allDemo } = withoutDemoNames(mentors);
   const categories = toCategories(list);
   const shown = category === ALL ? list : list.filter((m) => m.career_paths.includes(category));
-  const categoryKey = categories.join("|");
-
-  // '더보기' 버튼이 생기거나 글자가 바뀌면 첫 줄 자리가 좁아지므로, 그때도 다시 잰다 (몇 번 안에 멈춘다)
-  useLayoutEffect(() => {
-    measure();
-  }, [measure, categoryKey, firstRow, expanded]);
-  useEffect(() => {
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [measure]);
-
-  const collapsed = firstRow !== null && !expanded; // 휴대폰에서 첫 줄만 보이는 중
+  // 고르기 창의 칩 옆에 붙일 카테고리별 멘토 수
+  const counts = Object.fromEntries(
+    categories.map((name) => [name, name === ALL ? list.length : list.filter((m) => m.career_paths.includes(name)).length]),
+  );
 
   return (
     <main className="w-full flex-1 px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
@@ -136,48 +117,44 @@ export default function MentorsPage() {
 
         {mentors.length > 0 && (
           <>
-            {/* 휴대폰: 필 36px + 위아래 4px = 44px 한 줄이 바탕 줄 칸 가운데에 온다. 펼치면 줄마다 칸(64px) 하나씩 (세로 간격 28px).
-                접혀 있으면 첫 줄만 보이고, 가려진 필은 탭으로도 가지 않는다. 오른쪽 '더보기'·'접기'는 넘칠 때만 보인다.
-                넓은 화면: 여러 줄로 넘어가도 줄마다 바탕 줄 칸(64px) 하나씩: 버튼 40px + 세로 간격 24px */}
-            <div className="flex items-start gap-1.5 py-1 sm:py-3">
-              <div
-                ref={filterRef}
-                id="mentor-filters"
-                role="group"
-                aria-label="카테고리"
-                data-tour="mentor-filters"
-                className={`flex min-w-0 flex-1 flex-wrap gap-x-1.5 gap-y-7 sm:gap-x-2 sm:gap-y-6 ${collapsed ? "max-h-9 overflow-hidden" : ""}`}
+            {/* 휴대폰: "카테고리 전체 ⌄" 버튼 36px + 위아래 4px = 44px 가 바탕 줄 칸 가운데에 온다. 누르면 고르기 창이 열린다.
+                넓은 화면: 필 줄. 여러 줄로 넘어가도 줄마다 바탕 줄 칸(64px) 하나씩: 버튼 40px + 세로 간격 24px */}
+            <div data-tour="mentor-filters" className="py-1 sm:py-3">
+              <button
+                ref={sheetButtonRef}
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={sheetOpen}
+                onClick={() => setSheetOpen(true)}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-2 border-brand bg-surface pr-3 pl-3.5 text-[13px] font-bold text-brand active:bg-sky sm:hidden"
               >
-                {categories.map((name, i) => {
-                  const hidden = collapsed && firstRow !== null && i >= firstRow;
-                  return (
-                    <button
-                      key={name}
-                      type="button"
-                      aria-pressed={category === name}
-                      aria-hidden={hidden || undefined}
-                      tabIndex={hidden ? -1 : undefined}
-                      onClick={() => setCategory(name)}
-                      className="h-9 cursor-pointer rounded-full border-2 border-brand bg-surface px-3.5 text-[13px] font-bold whitespace-nowrap text-brand aria-pressed:bg-brand aria-pressed:text-white sm:h-10 sm:px-4 sm:text-sm"
-                    >
-                      {name}
-                    </button>
-                  );
-                })}
+                <span className="font-medium text-muted">카테고리</span>
+                {category}
+                <ChevronDownIcon className="size-4" />
+              </button>
+              <div role="group" aria-label="카테고리" className="hidden flex-wrap gap-x-2 gap-y-6 sm:flex">
+                {categories.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={category === name}
+                    onClick={() => setCategory(name)}
+                    className="h-10 cursor-pointer rounded-full border-2 border-brand bg-surface px-4 text-sm font-bold text-brand aria-pressed:bg-brand aria-pressed:text-white"
+                  >
+                    {name}
+                  </button>
+                ))}
               </div>
-              {firstRow !== null && (
-                <button
-                  type="button"
-                  aria-expanded={expanded}
-                  aria-controls="mentor-filters"
-                  onClick={() => setExpanded((v) => !v)}
-                  className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-0.5 rounded-full pr-1.5 pl-2.5 text-[13px] font-bold text-brand active:bg-sky sm:hidden"
-                >
-                  {expanded ? "접기" : `더보기 +${categories.length - firstRow}`}
-                  <ChevronDownIcon className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
-                </button>
-              )}
             </div>
+            {sheetOpen && (
+              <CategorySheet
+                categories={categories}
+                counts={counts}
+                selected={category}
+                onSelect={setCategory}
+                onClose={closeSheet}
+              />
+            )}
 
             {/* 봉투 그리드. 열 수·간격·봉투 색은 globals.css 의 .envelope-grid */}
             <div className="envelope-grid-box mt-4">
