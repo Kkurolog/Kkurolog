@@ -365,7 +365,7 @@ export async function sendContactRequest(request: ContactRequest): Promise<Conta
     });
   } catch {
     // 서버에 아예 닿지 못한 경우 (backend 가 꺼져 있거나 인터넷 문제)
-    throw new Error("서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    throw new Error("메일 보낼 준비를 하고 있어요. 잠시 후 다시 시도해 주세요.");
   }
 
   if (!res.ok) {
@@ -376,7 +376,7 @@ export async function sendContactRequest(request: ContactRequest): Promise<Conta
         ? body.detail
         : res.status === 422
           ? "입력한 내용을 다시 확인해 주세요. (이메일 형식, 질문은 10자 이상)"
-          : "메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요."; // [수정] 학생 화면에 상태코드를 보이지 않는다
+          : "메일 보낼 준비를 하고 있어요. 잠시 후 다시 시도해 주세요."; // [수정] 학생 화면에 상태코드를 보이지 않는다
     if (typeof body?.detail !== "string" && res.status !== 422) console.warn(`[꾸로록] 메일 보내기 실패: 상태코드 ${res.status}`);
     throw new Error(detail);
   }

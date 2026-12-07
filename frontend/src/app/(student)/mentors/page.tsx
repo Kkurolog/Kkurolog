@@ -59,7 +59,7 @@ export default function MentorsPage() {
   useEffect(() => {
     fetchMentors()
       .then(setMentors)
-      .catch(() => setError("멘토 목록을 가져오지 못했어요. 꾸로록이 깨어나는 중일 수 있어요. 1분쯤 뒤에 새로고침해 주세요."))
+      .catch(() => setError("꾸로록이 답할 준비를 하고 있어요. 1분쯤 뒤에 질문을 다시 보내 주세요."))
       .finally(() => setLoading(false));
   }, []);
 
