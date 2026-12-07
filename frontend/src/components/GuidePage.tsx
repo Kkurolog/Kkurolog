@@ -252,15 +252,15 @@ export default function GuidePage() {
         <div className="mx-auto flex min-h-full w-full max-w-[1008px] flex-col justify-center px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] @min-[1008px]:px-6 @min-[1008px]:pt-[clamp(12px,calc((100dvh_-_734px)*0.6125),60px)] @min-[1008px]:pb-[clamp(12px,calc((100dvh_-_734px)*0.3875),38px)]">
           {/* 화면 높이에 맞춰 줄이는 상자 (위 fit()). 넓은 화면에서는 종이 폭 960px 로 두고 가운데에 놓는다 */}
           <div ref={fitRef} className="flex flex-col @min-[1008px]:w-[960px] @min-[1008px]:self-center">
-          {/* 뒤로가기(←) + 배지. 종이 위쪽 가장자리에 살짝 걸쳐 있다 */}
-          <div className="relative z-10 flex h-11 items-center text-white @min-[1008px]:-mb-3 @min-[1008px]:ml-[34px] @min-[1008px]:h-[30px]">
+          {/* 뒤로가기(←) + 배지. 종이 위쪽 가장자리에 살짝 걸쳐 있다. 화살표는 글자의 세로 가운데에 맞춘다 (translate-y-px: 한글이 줄 가운데보다 1px 아래에 그려져서) */}
+          <div className="relative z-10 flex h-11 items-center text-white @min-[1008px]:-mt-px @min-[1008px]:-mb-[11px] @min-[1008px]:ml-[34px] @min-[1008px]:h-[30px]">
             <button
               type="button"
               onClick={() => closeGuide()}
               aria-label="사용 가이드 닫고 돌아가기"
-              className="-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/15 @min-[1008px]:ml-0 @min-[1008px]:-translate-y-[3px]"
+              className="-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/15 @min-[1008px]:ml-0"
             >
-              <ArrowLeftIcon className="size-[22px]" />
+              <ArrowLeftIcon className="size-[22px] translate-y-px" />
             </button>
             <p className="rounded-full px-4 py-[5px] text-sm leading-5 font-medium @min-[1008px]:ml-px">꾸로록 사용 가이드</p>
           </div>
