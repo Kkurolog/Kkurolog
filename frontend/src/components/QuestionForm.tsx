@@ -6,6 +6,8 @@
 "use client";
 
 import type { Ref } from "react";
+import { QUESTION_MAX_CHARS } from "@/lib/api";
+import { LONG_QUESTION_MESSAGE, questionLength } from "@/lib/useChat";
 import { ArrowUpIcon } from "./icons";
 
 type Props = {
@@ -31,9 +33,12 @@ export default function QuestionForm({
   inputRef,
   onFocusChange,
 }: Props) {
+  // 질문이 너무 길면 보내기 전에 막는다 (backend 가 1000자까지만 받는다). 쓴 글은 지우지 않고 그대로 둔다
+  const tooLong = questionLength(value.trim()) > QUESTION_MAX_CHARS;
+
   function send() {
     const trimmed = value.trim();
-    if (!trimmed || loading || typing) return;
+    if (!trimmed || loading || typing || tooLong) return;
     onSubmit(trimmed);
     onChange(""); // 보낸 뒤 입력창 비우기
   }
@@ -52,6 +57,7 @@ export default function QuestionForm({
   }
 
   return (
+    <div className="flex w-full flex-col gap-1.5">
     <form
       onSubmit={handleSubmit}
       className="flex min-h-14 w-full items-center gap-2 rounded-[28px] border-2 border-brand bg-surface py-2 pr-2 pl-5 focus-within:shadow-[0_0_0_4px_var(--color-sky)] sm:min-h-[72px] sm:gap-3 sm:rounded-[36px] sm:py-3 sm:pr-3 sm:pl-7"
@@ -72,17 +78,25 @@ export default function QuestionForm({
         rows={1}
         autoFocus={autoFocus}
         aria-busy={typing}
+        aria-invalid={tooLong}
+        aria-describedby={tooLong ? "question-too-long" : undefined}
         // 안내 문구(placeholder)는 한 줄로만 보이고, 넘치면 … 으로 줄인다 (모바일에서 입력창이 두 줄로 커지지 않게)
         className="max-h-40 w-full resize-none bg-transparent py-1 text-base leading-6 text-ink caret-brand [field-sizing:content] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-placeholder focus:outline-none"
       />
       <button
         type="submit"
-        disabled={loading || typing || !value.trim()}
+        disabled={loading || typing || !value.trim() || tooLong}
         aria-label={loading ? "답변을 준비하는 중" : "보내기"}
         className="inline-flex size-11 shrink-0 items-center justify-center self-end rounded-full sm:size-12 bg-brand text-white transition-transform hover:bg-brand-dark enabled:active:scale-90 disabled:bg-brand/35"
       >
         <ArrowUpIcon className="size-6" />
       </button>
     </form>
+      {tooLong && (
+        <p id="question-too-long" role="alert" className="px-5 text-sm leading-5 text-danger-dark sm:px-7">
+          {LONG_QUESTION_MESSAGE}
+        </p>
+      )}
+    </div>
   );
 }

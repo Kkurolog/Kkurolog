@@ -158,7 +158,30 @@ export type AskContext = {
   crisisNoticeShown?: boolean; // 위기 안내 전체 문구를 이미 받았는지 (받았을 때만 짧은 형태로 다시 준다)
 };
 
-// 질문을 backend로 보내고 답변을 받아온다.
+// [추가] 질문을 보내다 실패한 까닭. 화면이 이 종류로 안내 문구와 '다시 보내기' 버튼을 정한다 (lib/useChat.ts askErrorMessage)
+//   waking  : 서버에 닿지 못했거나(상태코드 없음) 502·503·504. 무료 서버가 잠들었다 깨어나는 동안 이렇게 실패한다
+//   server  : 그 밖의 서버 오류 (500 등)
+//   timeout : 180초 안에 답이 오지 않음
+//   input   : 422. 질문이 비었거나 너무 길다 (다시 보내도 같은 결과라 버튼을 두지 않는다)
+//   limit   : 429. 질문 횟수 초과. backend 가 보낸 안내문(detail)을 그대로 보여 준다
+//   noReply : 답을 기다리는 중에 새로고침·탭 닫기로 요청이 끊김 (useChat 의 withMissingReplies 가 붙인다)
+export type AskErrorKind = "waking" | "server" | "timeout" | "input" | "limit" | "noReply";
+
+export class AskError extends Error {
+  kind: AskErrorKind;
+  status: number | null; // 서버가 보낸 상태코드. 서버에 닿지 못했으면 null (개발자용. 화면에는 보이지 않는다)
+  constructor(kind: AskErrorKind, status: number | null, message = "") {
+    super(message || `질문 요청 실패 (${kind}${status ? ` ${status}` : ""})`);
+    this.name = "AskError";
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+// [추가] backend 가 받는 질문 길이 (backend/app/schemas.py AskRequest.question 의 max_length 와 같게)
+export const QUESTION_MAX_CHARS = 1000;
+
+// 질문을 backend로 보내고 답변을 받아온다. 실패하면 AskError 를 던진다.
 export async function askQuestion(question: string, context: AskContext = {}): Promise<AskResponse> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const clientId = getClientId(); // [추가]
@@ -182,20 +205,22 @@ export async function askQuestion(question: string, context: AskContext = {}): P
       signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new Error("답변이 너무 오래 걸려서 멈췄어요. 잠시 후 다시 물어봐 주세요.");
-    }
-    // [추가] 서버에 아예 닿지 못한 경우. 브라우저의 영어 문구("Failed to fetch")가 화면에 그대로 나오지 않게 한다
-    throw new Error("서버 오류 (연결 실패)");
+    // [수정] 실패한 까닭을 종류로 나눠 던진다. 학생에게 보일 문구는 useChat 이 정한다
+    if (err instanceof DOMException && err.name === "TimeoutError") throw new AskError("timeout", null);
+    // 서버에 아예 닿지 못한 경우 (잠든 서버가 깨어나는 중이거나 인터넷이 끊김)
+    throw new AskError("waking", null);
   }
 
   if (!res.ok) {
-    // [추가] 429(질문 횟수 초과)는 backend 가 한국어 안내(detail)를 보내준다.
+    // 429(질문 횟수 초과)는 backend 가 한국어 안내(detail)를 보내준다.
     if (res.status === 429) {
       const body = await res.json().catch(() => null);
-      throw new Error(typeof body?.detail === "string" ? body.detail : "잠시 후 다시 시도해 주세요.");
+      throw new AskError("limit", 429, typeof body?.detail === "string" ? body.detail : "잠시 후 다시 시도해 주세요.");
     }
-    throw new Error(`서버 오류 (${res.status})`);
+    if (res.status === 422) throw new AskError("input", 422);
+    // 502·503·504: 우리 서버가 아니라 그 앞단이 대신 답한 것. 서버가 깨어나는 동안 온다
+    if (res.status === 502 || res.status === 503 || res.status === 504) throw new AskError("waking", res.status);
+    throw new AskError("server", res.status);
   }
   return res.json();
 }
@@ -351,7 +376,8 @@ export async function sendContactRequest(request: ContactRequest): Promise<Conta
         ? body.detail
         : res.status === 422
           ? "입력한 내용을 다시 확인해 주세요. (이메일 형식, 질문은 10자 이상)"
-          : `서버 오류 (${res.status})`;
+          : "메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요."; // [수정] 학생 화면에 상태코드를 보이지 않는다
+    if (typeof body?.detail !== "string" && res.status !== 422) console.warn(`[꾸로록] 메일 보내기 실패: 상태코드 ${res.status}`);
     throw new Error(detail);
   }
   return res.json();

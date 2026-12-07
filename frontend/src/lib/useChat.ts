@@ -14,8 +14,8 @@
 "use client";
 
 import { createContext, createElement, useContext, useEffect, useRef, useState } from "react";
-import { askQuestion, recommendMentors, sendFeedback } from "./api";
-import type { AskContext, FeedbackRating, FeedbackReason, Intent } from "./api";
+import { AskError, QUESTION_MAX_CHARS, askQuestion, recommendMentors, sendFeedback } from "./api";
+import type { AskContext, AskErrorKind, FeedbackRating, FeedbackReason, Intent } from "./api";
 import type { AssistantMessage, ChatMessage, Conversation } from "./types";
 
 const STORAGE_KEY = "kkurolog-chats-v1"; // 대화 기록을 저장하는 브라우저 저장소 이름 (형식이 바뀌면 v2 로)
@@ -140,10 +140,57 @@ export function withMissingReplies(messages: ChatMessage[], waiting: boolean): C
         hasEnoughEvidence: true,
         mentors: [],
         isError: true,
+        errorKind: "noReply",
       });
     }
   });
   return out;
+}
+
+// ---- 질문을 보내다 실패했을 때의 안내 문구 ----
+// 무료 서버는 한동안 쓰지 않으면 잠들고, 깨어나는 1분쯤은 요청이 실패한다 (콜드스타트).
+// 학생이 "서비스가 고장 났다"가 아니라 "기다렸다 다시 보내면 된다"로 이해하게 쓴다. 개발자용 말(backend, 상태코드)은 넣지 않는다.
+// failCount: 같은 질문이 연달아 몇 번째 실패했는지 (1부터). '다시 보내기'로 다시 실패할 때마다 1씩 늘고, 새 질문은 1부터 센다
+const WAKING_MESSAGES = [
+  "꾸로록이 깨어나는 중이에요. 질문은 그대로 남아 있으니, 1분쯤 뒤에 '다시 보내기'를 눌러 주세요.",
+  "거의 다 깨어났어요. 30초만 더 기다린 뒤 다시 보내기를 눌러 주세요.",
+  "지금은 꾸로록에 연결이 잘 안 돼요. 몇 분 뒤에 다시 와 주세요. 질문은 그대로 남겨 둘게요.",
+];
+export const SERVER_ERROR_MESSAGE = "답을 만드는 중에 잠깐 문제가 생겼어요. 잠시 후 같은 질문을 다시 보내 주세요.";
+export const TIMEOUT_MESSAGE =
+  "답을 만드는 데 시간이 너무 오래 걸려서 멈췄어요. 잠시 후 다시 보내 주세요. 질문을 조금 짧게 바꿔 보내도 좋아요.";
+export const EMPTY_QUESTION_MESSAGE = "질문을 적어 주세요.";
+export const LONG_QUESTION_MESSAGE = `질문이 너무 길어요. ${QUESTION_MAX_CHARS}자 안으로 줄여서 보내 주세요.`;
+const INPUT_ERROR_MESSAGE = "질문을 보내지 못했어요. 질문을 다시 확인해 주세요."; // 422 인데 비지도 길지도 않은 경우 (드묾)
+
+// 글자 수: backend(파이썬)와 같게 글자 단위로 센다 (이모지 하나를 2로 세지 않게)
+export function questionLength(question: string) {
+  return Array.from(question).length;
+}
+
+export function askErrorMessage(kind: AskErrorKind, failCount: number, question: string, serverMessage = ""): string {
+  if (kind === "waking") return WAKING_MESSAGES[Math.min(Math.max(failCount, 1), WAKING_MESSAGES.length) - 1];
+  if (kind === "timeout") return TIMEOUT_MESSAGE;
+  if (kind === "limit") return serverMessage || "잠시 후 다시 시도해 주세요.";
+  if (kind === "noReply") return NO_REPLY_MESSAGE;
+  if (kind === "input") {
+    if (!question.trim()) return EMPTY_QUESTION_MESSAGE;
+    return questionLength(question) > QUESTION_MAX_CHARS ? LONG_QUESTION_MESSAGE : INPUT_ERROR_MESSAGE;
+  }
+  return SERVER_ERROR_MESSAGE;
+}
+
+// 다시 보내면 나아질 수 있는 실패인지 ('다시 보내기' 버튼을 둘지). 422·429 는 다시 보내도 같은 결과다
+// 예전에 저장된 오류(errorKind 없음)는 까닭을 모르므로 버튼을 둔다
+export function canRetry(message: AssistantMessage): boolean {
+  if (message.temporaryError) return true; // 서버는 답했지만 검색·AI 호출이 실패한 경우
+  if (!message.isError) return false;
+  return message.errorKind !== "input" && message.errorKind !== "limit";
+}
+
+// 지금 시각 (ms). 질문을 보낼 때(ask)만 부른다. 화면을 그리는 중에는 부르지 않는다
+function nowMs() {
+  return Date.now();
 }
 
 // 메시지마다 붙이는 고유 ID (화면에서 목록을 그릴 때 key 로 쓴다)
@@ -157,7 +204,8 @@ function newId() {
 
 // 질문 하나에 대한 답변 메시지를 만든다 (인사·자기소개도 backend 가 답한다)
 // context: 이 대화의 맥락 (바로 앞 질문·답, 이미 본 글, 상담 안내를 받았는지). lib/api.ts 의 AskContext 참고
-async function buildReply(question: string, context: AskContext): Promise<AssistantMessage> {
+// failedBefore: 같은 질문이 이미 연달아 실패한 횟수 ('다시 보내기'로 보낼 때만 0보다 크다)
+async function buildReply(question: string, context: AskContext, failedBefore = 0): Promise<AssistantMessage> {
   try {
     // 답변과 멘토 추천을 동시에 요청한다.
     // 멘토 추천이 실패해도 답변은 보여줄 수 있게, 추천 실패는 빈 목록으로 처리한다.
@@ -199,18 +247,22 @@ async function buildReply(question: string, context: AskContext): Promise<Assist
       logId: result.log_id ?? null,
     };
   } catch (err) {
+    // 실패한 까닭(lib/api.ts AskError)에 맞는 안내를 만든다. 까닭을 모르는 오류는 '잠깐 문제'로 본다
+    const kind: AskErrorKind = err instanceof AskError ? err.kind : "server";
+    const failCount = failedBefore + 1;
+    // 개발자용 정보는 화면이 아니라 콘솔에만 남긴다. 학생의 질문 글은 찍지 않는다
+    console.warn(`[꾸로록] 질문 요청 실패: ${kind}, 상태코드 ${err instanceof AskError ? (err.status ?? "없음") : "없음"}, ${failCount}번째`);
     return {
       id: newId(),
       role: "assistant",
-      content:
-        err instanceof Error && !err.message.startsWith("서버 오류")
-          ? err.message // 429(질문 횟수 초과) 같은 안내 문구
-          : "답변을 가져오지 못했어요. backend 서버가 켜져 있는지 확인해 주세요.",
+      content: askErrorMessage(kind, failCount, question, err instanceof AskError && kind === "limit" ? err.message : ""),
       question,
       sources: [],
       hasEnoughEvidence: true,
       mentors: [],
       isError: true,
+      errorKind: kind,
+      failCount,
     };
   }
 }
@@ -225,6 +277,7 @@ function useChatState() {
     rememberCurrentId(id);
   }
   const [pendingIds, setPendingIds] = useState<string[]>([]); // 답변을 기다리는 대화들
+  const [retryingIds, setRetryingIds] = useState<string[]>([]); // '다시 보내기'로 다시 보내는 중인 질문(학생 메시지 id)들
   const memory = useRef<Conversation[]>([]); // 저장소를 못 쓸 때를 대비해 화면이 들고 있는 목록
   const leaving = useRef(false); // 페이지를 떠나는 중인지 (새로고침 등). 뒤로 가기로 돌아오면 다시 false
 
@@ -289,28 +342,64 @@ function useChatState() {
     });
   }
 
-  async function ask(question: string) {
-    // 1. 새 채팅 화면이면 대화를 새로 만들고, 학생 질문을 먼저 쌓는다
-    let conversationId = currentId;
+  // 질문과 함께 보낼 '이 대화의 맥락'을 그 질문 앞의 메시지들(before)로 만든다 (lib/api.ts AskContext)
+  function contextFrom(before: ChatMessage[]): AskContext {
     // 이 대화에서 바로 앞에 한 질문 (새 채팅이면 없음)
-    const previousQuestion = messages.findLast((m) => m.role === "user")?.content ?? null;
+    const previousQuestion = before.findLast((m) => m.role === "user")?.content ?? null;
     // 그 질문에 꾸로록이 한 답 (오류 안내는 답이 아니라서 보내지 않는다)
-    const lastReply = messages.findLast((m) => m.role === "assistant");
+    const lastReply = before.findLast((m) => m.role === "assistant");
     const previousAnswer = lastReply && !lastReply.isError ? lastReply.content : null;
     // 이 대화에서 이미 본 글 번호 ("다른 선배 얘기도 들려줘"라고 하면 backend 가 이 글들을 빼고 찾는다)
     const seenSourceIds = [
-      ...new Set(messages.flatMap((m) => (m.role === "assistant" ? m.sources.map((s) => s.interview_id) : []))),
+      ...new Set(before.flatMap((m) => (m.role === "assistant" ? m.sources.map((s) => s.interview_id) : []))),
     ];
     // 이 대화에서 상담 번호 안내를 이미 받았는지 (받았으면 backend 가 같은 긴 안내를 되풀이하지 않는다)
-    const safetyNoticeShown = messages.some((m) => m.role === "assistant" && m.safetyNotice);
+    const safetyNoticeShown = before.some((m) => m.role === "assistant" && m.safetyNotice);
     // 바로 앞 답변에 쓴 글 (보인 순서). "첫 번째 선배 프로필 추천해줘"에서 그 선배와 비슷한 멘토를 고르는 데 쓴다
     const previousSourceIds = lastReply && !lastReply.isError ? lastReply.sources.map((s) => s.interview_id) : [];
-    const moreHintShown = messages.some((m) => m.role === "assistant" && m.moreHint);
-    const crisisNoticeShown = messages.some((m) => m.role === "assistant" && m.crisisNotice);
+    const moreHintShown = before.some((m) => m.role === "assistant" && m.moreHint);
+    const crisisNoticeShown = before.some((m) => m.role === "assistant" && m.crisisNotice);
+    return { previousQuestion, previousAnswer, seenSourceIds, safetyNoticeShown, crisisNoticeShown, moreHintShown, previousSourceIds };
+  }
+
+  // 답을 받지 못한 질문 아래의 실패 안내를 새 답(또는 새 실패 안내)으로 바꾼다. 실패 안내가 저장돼 있지 않으면 질문 바로 아래에 끼운다.
+  // 학생 말풍선을 새로 만들지 않고 실패한 답 자리에서 다시 시도하기 위한 것이다 (retry)
+  function replaceReply(conversationId: string, userMessageId: string, reply: AssistantMessage) {
+    mutate((list) => {
+      const target = list.find((c) => c.id === conversationId);
+      const at = target ? target.messages.findIndex((m) => m.id === userMessageId) : -1;
+      if (!target || at < 0) return list; // 기다리는 사이 지워진 대화·질문이면 버린다
+      const next = target.messages[at + 1];
+      const failed = next && next.role === "assistant" && (next.isError || next.temporaryError);
+      const messages = [...target.messages.slice(0, at + 1), reply, ...target.messages.slice(at + (failed ? 2 : 1))];
+      const updated = withReplyTitle({ ...target, messages, updatedAt: Date.now() }, reply);
+      return [updated, ...list.filter((c) => c.id !== conversationId)];
+    });
+  }
+
+  // '다시 보내기': 실패한 답(failed) 자리에서 같은 질문을 다시 보낸다.
+  // 자동으로 다시 보내지 않는다. 학생이 버튼을 누를 때만 한 번 보낸다 (서버를 깨우는 일은 따로 맡은 장치가 한다)
+  async function retry(failed: AssistantMessage) {
+    const conversationId = currentId;
+    const at = messages.findIndex((m) => m.id === failed.id);
+    const userMessage = at > 0 ? messages[at - 1] : null;
+    if (!conversationId || !userMessage || userMessage.role !== "user" || !canRetry(failed)) return;
+    if (retryingIds.includes(userMessage.id) || pendingIds.includes(conversationId)) return; // 두 번 눌러도 한 번만
+    setRetryingIds((prev) => [...prev, userMessage.id]);
+    const reply = await buildReply(userMessage.content, contextFrom(messages.slice(0, at - 1)), failed.failCount ?? 0);
+    // 새로고침으로 끊긴 것이면 저장하지 않는다 (ask 와 같다). 앞의 실패 안내가 그대로 남는다
+    if (!(reply.isError && leaving.current)) replaceReply(conversationId, userMessage.id, reply);
+    setRetryingIds((prev) => prev.filter((id) => id !== userMessage.id));
+  }
+
+  async function ask(question: string) {
+    // 1. 새 채팅 화면이면 대화를 새로 만들고, 학생 질문을 먼저 쌓는다
+    let conversationId = currentId;
+    const context = contextFrom(messages);
     const userMessage: ChatMessage = { id: newId(), role: "user", content: question };
     if (conversationId === null) {
       // 제목은 중립 제목으로 시작한다. 질문 글은 답을 받은 뒤에야 제목이 될 수 있다 (withReplyTitle)
-      const now = Date.now();
+      const now = nowMs();
       const created: Conversation = {
         id: newId(),
         title: neutralTitle(now),
@@ -329,17 +418,9 @@ function useChatState() {
     setPendingIds((prev) => [...prev, id]);
 
     // 2. 답변을 받아 '질문했던 그 대화'에 붙인다 (기다리는 사이 다른 대화를 열어도 섞이지 않는다)
-    const reply = await buildReply(question, {
-      previousQuestion,
-      previousAnswer,
-      seenSourceIds,
-      safetyNoticeShown,
-      crisisNoticeShown,
-      moreHintShown,
-      previousSourceIds,
-    });
+    const reply = await buildReply(question, context);
     // 새로고침으로 요청이 끊겨 실패한 것이면 저장하지 않는다. 질문만 남고, 다시 열면 "답을 받지 못했어요" 안내가 보인다
-    // (저장하면 "backend 서버가 켜져 있는지 확인해 주세요"라는 오류 문구가 대화에 남는다)
+    // (저장하면 "꾸로록이 깨어나는 중이에요"라는 맞지 않는 안내가 대화에 남는다)
     if (reply.isError && leaving.current) return;
     append(id, reply);
     setPendingIds((prev) => prev.filter((p) => p !== id));
@@ -397,7 +478,17 @@ function useChatState() {
     if (conversationId === currentId) setCurrentId(null);
   }
 
-  return { conversations, currentId, messages, loading, ask, rate, startNew, goHome, homeVersion, open, remove };
+  // 지금 보는 대화에서 다시 보내는 중인 질문이 있는지 (그동안 새 질문과 다른 '다시 보내기'를 막는다)
+  const retrying = (current?.messages ?? []).some((m) => m.role === "user" && retryingIds.includes(m.id));
+  // 다시 보내는 중인 실패 안내인지 (버튼을 "다시 보내는 중…"으로 바꾼다)
+  function isRetrying(failed: AssistantMessage) {
+    const at = messages.findIndex((m) => m.id === failed.id);
+    return at > 0 && retryingIds.includes(messages[at - 1].id);
+  }
+
+  return {
+    conversations, currentId, messages, loading, ask, retry, retrying, isRetrying, rate, startNew, goHome, homeVersion, open, remove,
+  };
 }
 
 type ChatState = ReturnType<typeof useChatState>;
