@@ -13,6 +13,7 @@
 // - 근황: '근황' 칸에 적으면 그 값이, 비우면 연결한 인물의 가장 최근 인터뷰 근황이 학생 화면 소개 줄에 보인다 (인물 칸 아래에 그 값을 미리 보여 준다).
 // - 경험 요약 아래 'AI로 초안 만들기': 연결한 인물의 인터뷰를 읽고 요약·주제를 제안한다 (유료, 누를 때마다 1번).
 //   제안은 상자에 보여 주기만 하고, '넣기'를 눌러야 칸에 들어간다.
+// - 창은 X·취소·저장으로만 닫힌다. 바깥을 누르거나 Esc 를 눌러도 닫히지 않는다 (고치던 내용이 쉽게 날아가지 않게).
 // - 화면에서 멘토 삭제는 하지 않는다. 쉬게 하려면 연락 가능·참여 동의를 끈다.
 "use client";
 
@@ -236,13 +237,6 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
     firstRef.current?.focus(); // 창이 열리면 첫 칸에 바로 쓸 수 있게
   }, []);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !askNoConsent) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, askNoConsent]);
 
   function set<K extends keyof Form>(key: K, value: Form[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -372,13 +366,12 @@ export default function MentorFormModal({ mode, initial = null, initialPersonId 
     }`;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink/50 motion-safe:animate-fade-in sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink/50 motion-safe:animate-fade-in sm:items-center sm:p-4">
       <form
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${uid}-title`}
         onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
         noValidate
         className="flex max-h-[92dvh] w-full max-w-[640px] flex-col rounded-t-3xl border-brand bg-canvas motion-safe:animate-slide-up sm:max-h-[88dvh] sm:rounded-3xl sm:border-2 sm:motion-safe:animate-pop-in"
       >
