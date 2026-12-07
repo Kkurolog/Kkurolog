@@ -8,6 +8,8 @@ RAG 본체: 질문 하나 → RagAnswer.
      의도 분석이 경로·분야 태그를 뽑았으면(예: 창업), 그 태그가 있는 선배의 chunk 를 한 번 더 찾아 합친다
   3. 남은 chunk 의 앞뒤 chunk 를 붙이고, 같은 글끼리 묶어 최대 max_posts 개 글로 정리
      (태그가 맞는 선배의 글에 자리를 먼저 준다 → pick_posts)
+     시간·정리 조건(의도 분석의 year_from·year_to·recent·overview)이 있으면: 그 연도의 글 안에서만 찾고,
+     최신순이면 관련 있는 글 가운데 날짜가 늦은 글부터, 정리해 달라면 글을 더 많이(overview_max_posts) 고른다
   4. Claude 구조화 출력 → answer_type + 선배별 카드 (조각마다 근거 chunk id)
   5. 카드 조립 (app/rag/cards.py): 근거 없는 조각·카드는 버리고, 카드마다 그 카드의 출처를 붙인다
      남은 카드가 없으면 '근거 부족'으로 바꾼다 (출처 없는 답변은 내보내지 않는다)
@@ -77,6 +79,7 @@ from app.rag.messages import (
     MORE_STORIES_HINT,
     NO_MORE_MESSAGE,
     NO_EVIDENCE_MESSAGE,
+    NO_TIME_MATCH_MESSAGE,
     OFF_TOPIC_MESSAGE,
     safety_message,
     TEMPORARY_ERROR_MESSAGE,
@@ -156,6 +159,7 @@ MAX_MENTOR_TARGETS = 4  # 멘토 요청에서 참고할 앞 답변의 글 수 (�
 EXCLUDE_SEARCH_FACTOR = 4  # 이미 본 글을 뺄 때는 이만큼 더 넉넉히 찾는다
 DETAIL_SCAN = 8  # '의대' 같은 분야 상세 값으로 찾은 선배의 글에서 앞쪽 몇 조각을 살펴볼지
 DETAIL_CHUNKS = 2  # 그중 그 말이 나오는 조각을 몇 개까지 쓸지
+TIME_CHUNKS_PER_POST = 2  # 시간 조건으로 넓게 찾을 때 글 하나에서 남길 조각 수 (넘기는 글이 너무 길어지지 않게)
 
 # 질문 기록에 함께 남기는 설정값 (나중에 "이 답은 어떤 설정에서 나왔나"를 알 수 있게)
 TRACED_SETTINGS = (
@@ -171,6 +175,36 @@ class Retrieval:
     hits: list[ScoredChunk] = field(default_factory=list)  # 유사도 높은 순, chunk 중복 없음
     # 질문이 찾는 경로·분야 태그가 있는 선배의 글 (태그 검색을 하지 않았으면 비어 있다)
     tagged_sources: set[str] = field(default_factory=set)
+    by_date: bool = False  # true 면 글을 점수가 아니라 날짜가 늦은 순으로 고른다 (최신순)
+    max_posts: int | None = None  # 답변 모델에 넘길 글 수 (None 이면 설정의 max_posts). 정리해 달라는 질문은 더 많이
+
+
+def post_year(chunk: Chunk) -> int | None:
+    """글이 나온 연도 (sources.published_at 의 앞 네 자리). 모르면 None."""
+    match = re.match(r"(\d{4})", chunk.published_at or "")
+    return int(match.group(1)) if match else None
+
+
+def in_years(chunk: Chunk, year_from: int | None, year_to: int | None) -> bool:
+    """글 연도가 범위 안인지. 범위가 없으면 늘 true, 연도를 모르는 글은 범위가 있으면 뺀다."""
+    if year_from is None and year_to is None:
+        return True
+    year = post_year(chunk)
+    if year is None:
+        return False
+    return (year_from is None or year >= year_from) and (year_to is None or year <= year_to)
+
+
+def cap_per_post(hits: list[ScoredChunk], limit: int) -> list[ScoredChunk]:
+    """점수 높은 순으로, 글 하나에서 limit 개까지만 남긴다."""
+    count: dict[str, int] = {}
+    kept = []
+    for h in sorted(hits, key=lambda h: h.score, reverse=True):
+        sid = h.chunk.source_id
+        if count.get(sid, 0) < limit:
+            count[sid] = count.get(sid, 0) + 1
+            kept.append(h)
+    return kept
 
 
 @contextmanager
@@ -208,21 +242,35 @@ def retrieval_record(found: Retrieval, docs: list[ContextDoc], intent: IntentRes
         "career_paths": list(intent.career_paths) if intent else [],
         "career_fields": list(intent.career_fields) if intent else [],
         "excluded_seen": excluded_seen,
+        # 시간·정리 조건 (없으면 null·false)
+        "years": [intent.year_from, intent.year_to] if intent and (intent.year_from or intent.year_to) else None,
+        "recent": bool(intent and intent.recent),
+        "overview": bool(intent and intent.overview),
+        "topic_free": bool(intent and intent.topic_free),
     }
 
 
 def pick_posts(
-    hits: list[ScoredChunk], max_posts: int, tagged_sources: set[str] | frozenset = frozenset(), reserved: int = 0
+    hits: list[ScoredChunk],
+    max_posts: int,
+    tagged_sources: set[str] | frozenset = frozenset(),
+    reserved: int = 0,
+    by_date: bool = False,
 ) -> list[str]:
     """
     Claude 에게 넘길 글을 고른다 (글번호 목록, 앞에 있을수록 먼저 보여 준다).
     글의 점수 = 그 글에서 가장 점수 높은 chunk. 태그가 맞는 선배의 글에 reserved 개 자리를 먼저 주고,
     남은 자리는 태그와 상관없이 점수 순으로 채운다.
+    by_date: 점수 대신 글 날짜가 늦은 순으로 줄 세운다 (같은 날이면 점수 순). 태그 자리를 먼저 주는 것은 같다.
     """
     best: dict[str, float] = {}
+    dates: dict[str, str] = {}
     for h in hits:
         best[h.chunk.source_id] = max(best.get(h.chunk.source_id, 0.0), h.score)
+        dates.setdefault(h.chunk.source_id, h.chunk.published_at or "")
     ranked = sorted(best, key=best.get, reverse=True)
+    if by_date:
+        ranked = sorted(ranked, key=lambda s: dates[s], reverse=True)  # 안정 정렬: 같은 날짜는 점수 순 그대로
     first = [s for s in ranked if s in tagged_sources][:reserved]
     rest = [s for s in ranked if s not in first]
     return (first + rest)[:max_posts]
@@ -279,6 +327,15 @@ class RagPipeline:
     def retrieve(
         self, question: str, intent: IntentResult | None = None, exclude_sources: set[str] | None = None
     ) -> Retrieval:
+        """검색 (아래 _retrieve). 정리해 달라는 질문이면 답변 모델에 넘길 글 수를 overview_max_posts 로 늘린다."""
+        found = self._retrieve(question, intent, exclude_sources)
+        if intent is not None and intent.overview and found.max_posts is None:
+            found.max_posts = self.settings.overview_max_posts
+        return found
+
+    def _retrieve(
+        self, question: str, intent: IntentResult | None = None, exclude_sources: set[str] | None = None
+    ) -> Retrieval:
         """
         질문과 비슷한 chunk 를 찾는다.
         의도 분석이 질문에서 경로·분야 태그를 뽑았으면(intent.career_paths·career_fields),
@@ -293,8 +350,12 @@ class RagPipeline:
         unwanted = excluded_tags(intent) if intent else parse_conditions(question).excluded
         # 깎을 대상만 정한다 (답변 모델에 '뺀 조건'으로 알리지는 않는다): '개발'이 동음이의어뿐이면 IT 선배를 뒤로
         penalized = unwanted | ({"dev_it"} if only_non_it_dev(question) else set())
+        if intent is not None and intent.has_time_condition:  # "2023년 인터뷰", "최근 선배들"
+            return self.retrieve_in_time(vector, question, intent, exclude, unwanted, penalized)
+        # 정리해 달라는 질문은 글을 더 많이 고르므로 후보도 두 배로 찾는다
+        overview = bool(intent and intent.overview)
         # 뺀 길의 조각이 뒤로 가도 남는 게 있게, 뺀 것이 있으면 더 넉넉히 찾는다 ("대학 말고 다른 길"은 대학 글이 많이 걸린다)
-        widen = EXCLUDE_SEARCH_FACTOR if exclude or penalized else 1
+        widen = EXCLUDE_SEARCH_FACTOR if exclude or penalized else 2 if overview else 1
         hits = [
             self.penalize(h, penalized)
             for h in self.store.search(vector, s.top_k * widen)
@@ -307,7 +368,7 @@ class RagPipeline:
         # 다시 줄 세운 뒤 원래 개수(top_k)만 남긴다. (이미 본 글을 빼는 경우는 예전처럼 넉넉히 둔다)
         trim = bool(penalized) and not exclude
         if trim:
-            hits = hits[: s.top_k]
+            hits = hits[: s.top_k * (2 if overview else 1)]
         paths = intent.career_paths if intent else []
         fields = intent.career_fields if intent else []
         # 정식 태그가 없는 분야("의대" → field_detail "의학")를 가진 선배의 글. 태그가 맞는 선배처럼 자리를 먼저 준다
@@ -339,6 +400,101 @@ class RagPipeline:
             hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
             tagged_sources={h.chunk.source_id for h in tagged},
         )
+
+    def retrieve_in_time(
+        self,
+        vector: list[float],
+        question: str,
+        intent: IntentResult,
+        exclude: set[str],
+        unwanted: set[str],
+        penalized: set[str],
+    ) -> Retrieval:
+        """
+        시간 조건이 있는 검색 ("2023년 인터뷰", "최근 선배들").
+        - 연도 범위: 글이 적어 Top-K 안에 그 연도의 글이 없을 수 있다. 그래서 넉넉히(time_scan_k) 꺼내 연도로 거른다.
+          연도가 이미 관련성의 근거라 유사도 하한은 태그 검색과 같은 값(tag_similarity_floor)을 쓴다.
+        - 최신순: 1등 점수에서 recent_margin 안쪽에 드는 글만 후보로 두고(주제와 먼 최신 글이 끼지 않게),
+          글을 고를 때 날짜가 늦은 순으로 줄 세운다 (pick_posts by_date).
+        - 주제 없는 질문(topic_free, "최근 인터뷰 정리해줘"): 유사도를 보지 않는다. 그 기간의 글을 글 목록에서
+          날짜가 늦은 순으로 바로 고른다 (유사도가 글마다 고르게 퍼져서, 유사도로 거르면 최근 글이 빠진다).
+          단 '의대' 같은 분야 상세 말이 있으면 주제가 있는 것으로 보고 평소처럼 한다.
+        ⚠️ 검색 함수(match_chunks)는 조각을 50개까지만 돌려준다. 그래서 연도 범위 질문은 그 50개 안에 그 기간의 글이
+          모자라면 글 목록(period_hits)으로 채운다. 안 그러면 글이 적은 해(2025년 조각 11개)를 "없다"고 답한다.
+        글 하나에서는 TIME_CHUNKS_PER_POST 개까지만 남긴다. 태그·분야 상세·뺀 조건은 평소와 같다.
+        """
+        s = self.settings
+        years = (intent.year_from, intent.year_to)
+        has_years = years != (None, None)
+        topic_free = intent.topic_free and not field_details_in(question)
+        floor = s.tag_similarity_floor if has_years or topic_free else s.similarity_floor
+
+        def usable(h: ScoredChunk) -> bool:
+            c = h.chunk
+            return (h.score >= floor and c.visibility in PUBLIC_VISIBILITY and c.source_id not in exclude
+                    and in_years(c, *years))
+
+        wanted = s.overview_max_posts if intent.overview else s.max_posts
+        if topic_free:
+            hits = self.period_hits(years, wanted, exclude, unwanted, s.similarity_floor)
+            return Retrieval(hits=hits, by_date=True, max_posts=wanted if intent.overview else None)
+        hits = [self.penalize(h, penalized) for h in self.store.search(vector, s.time_scan_k) if usable(h)]
+        if has_years and len({h.chunk.source_id for h in hits}) < wanted:
+            # 50개 안에 그 기간의 글이 모자라다 → 글 목록에서 채운다 (유사도로 찾은 글보다 뒤에 두려고 점수를 낮게)
+            have = {h.chunk.source_id for h in hits}
+            low = min((h.score for h in hits), default=s.similarity_floor) - 0.01
+            hits += [h for h in self.period_hits(years, wanted, exclude | have, unwanted, low)]
+        if intent.recent and hits and not topic_free:
+            top = max(h.score for h in hits)
+            hits = [h for h in hits if h.score >= top - s.recent_margin]
+        hits = cap_per_post(hits, TIME_CHUNKS_PER_POST)
+
+        paths, fields = intent.career_paths, intent.career_fields
+        tagged: list[ScoredChunk] = []
+        if s.tag_reserved_posts > 0 and (paths or fields):
+            tagged = [
+                h
+                for h in self.store.search(vector, s.time_scan_k, career_paths=paths or None, career_fields=fields or None)
+                if usable(h) and not unwanted & {*h.chunk.career_paths, *h.chunk.career_fields}
+            ]
+            tagged = cap_per_post(tagged, TIME_CHUNKS_PER_POST)
+        top_score = hits[0].score if hits else s.similarity_floor
+        detail = [h for h in self.detail_hits(question, top_score, exclude, unwanted) if in_years(h.chunk, *years)]
+        tagged = [*detail, *tagged]
+        merged = {h.chunk.chunk_id: h for h in [*tagged, *hits]}
+        return Retrieval(
+            hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
+            tagged_sources={h.chunk.source_id for h in tagged},
+            by_date=intent.recent,
+            max_posts=s.overview_max_posts if intent.overview else None,
+        )
+
+    def period_hits(
+        self, years: tuple[int | None, int | None], count: int, exclude: set[str], unwanted: set[str], score: float
+    ) -> list[ScoredChunk]:
+        """
+        그 기간의 글을 날짜가 늦은 순으로 count 개 골라, 글마다 앞쪽 조각 TIME_CHUNKS_PER_POST 개를 score 점으로 준다.
+        유사도를 보지 않는다. 학생이 뺀 길의 선배 글은 넣지 않는다. 저장소가 글 목록 조회를 못 하면 빈 목록.
+        """
+        find = getattr(self.store, "sources_in_period", None)
+        if find is None:
+            return []
+        found: list[ScoredChunk] = []
+        picked = 0
+        # 이미 본 글·뺀 길의 글을 건너뛰어도 count 개가 남게 넉넉히 받는다
+        for source_id in find(years[0], years[1], count + len(exclude) + EXCLUDE_SEARCH_FACTOR * count):
+            if picked >= count:
+                break
+            if source_id in exclude:
+                continue
+            chunks = [
+                c for c in self.store.get_chunks(source_id, list(range(1, TIME_CHUNKS_PER_POST + 1)))
+                if c.visibility in PUBLIC_VISIBILITY and not unwanted & {*c.career_paths, *c.career_fields}
+            ]
+            if chunks:
+                found += [ScoredChunk(chunk=c, score=score) for c in chunks]
+                picked += 1
+        return found
 
     def detail_hits(self, question: str, score: float, exclude: set[str], unwanted: set[str]) -> list[ScoredChunk]:
         """
@@ -387,7 +543,10 @@ class RagPipeline:
             hit_indices.setdefault(pid, set()).add(h.chunk.chunk_index)
             first_chunk.setdefault(pid, h.chunk)
 
-        top_posts = pick_posts(hits, self.settings.max_posts, found.tagged_sources, self.settings.tag_reserved_posts)
+        top_posts = pick_posts(
+            hits, found.max_posts or self.settings.max_posts, found.tagged_sources, self.settings.tag_reserved_posts,
+            by_date=found.by_date,
+        )
         window = self.settings.neighbor_window
         docs = []
         for pid in top_posts:
@@ -608,6 +767,11 @@ class RagPipeline:
             wants_other = bool(is_follow_up and intent and intent.wants_other and seen)
             with timed(trace, "retrieve"):  # 질문 임베딩 + 검색
                 found = self.retrieve(question, intent, exclude_sources=seen if wants_other else None)
+            if not found.hits and intent is not None and (intent.year_from or intent.year_to):
+                # 그 연도의 글이 하나도 없다 → 답변 모델을 부르지 않고 기간을 바꿔 보라고 안내한다
+                trace.retrieval = retrieval_record(found, [], intent, wants_other)
+                trace.fixed_reply = "no_time_match"
+                return RagAnswer(answer_type="no_evidence", answer=NO_TIME_MATCH_MESSAGE, **meta)
             if not found.hits and (wants_other or not self.settings.classify_when_no_hits):
                 trace.retrieval = retrieval_record(found, [], intent, wants_other)
                 return no_evidence()

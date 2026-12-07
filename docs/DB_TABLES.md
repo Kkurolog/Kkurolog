@@ -69,7 +69,7 @@ import_files ── (공개하면) sources·people·chunks·interview_status 를
 | `id` | 글 번호. 오깔 글은 원래 게시물 번호(예: `11247722`), 올린 글은 `up-날짜-코드` | 조각·근황이 이 번호로 글을 가리킨다 |
 | `title` | 글 제목 | 답변 아래 출처 카드 제목. L3면 학생에게 그대로 보인다 |
 | `url` | 원문 주소 | 출처 카드의 '원문 보기' 링크. 인터뷰 넣기로 올린 글은 비어 있다 (공개 뒤 따로 넣을 수 있고, '수정'으로 다시 공개해도 이어진다) |
-| `published_at` | 글 날짜 | 출처 카드의 날짜, 근황의 "(○○○○년 인터뷰)", 인물 정보 갱신 여부 판단 |
+| `published_at` | 글 날짜 | 출처 카드의 날짜, 근황의 "(○○○○년 인터뷰)", 인물 정보 갱신 여부 판단, 학생 질문의 시간 조건("2023년 인터뷰", "최근 인터뷰": 이 날짜로 글을 거르고 줄 세운다. 날짜가 없는 글은 시간 조건 질문에 나오지 않는다) |
 | `source_type` | 글 종류 (`졸업생 인터뷰` / `졸업생 에세이`) | 출처 카드에 표시 |
 | `site` | 어디서 왔는지 (예: gschool.kr, `관리자 업로드`) | 기록용 |
 | `visibility` | 공개 등급 `L0`~`L3` | 검색에서 L1~L3만 나온다. L0은 절대 안 나온다 |
@@ -237,7 +237,7 @@ import_files ── (공개하면) sources·people·chunks·interview_status 를
 | `intent`, `about_aspect`, `question_type`, `answer_format`, `emotional_state`, `user_context`, `topic_indirect` | 의도 분석 결과 (무엇을 묻는지, 어떤 형식의 답이 맞는지, 감정 상태 등) | 의도 분류가 맞았는지 점검 |
 | `temporary_error`, `no_more`, `sensitive` | 일시 오류였는지, 더 보여 줄 이야기가 없었는지, 민감한 내용인지 | 관리자 목록 표시·가리기 |
 | `answer`, `fixed_reply` | 나간 답변 글, 고정 문구였다면 어느 문구인지 | 관리자 상세 |
-| `retrieval` | 검색 결과 (어느 조각이 몇 점으로 잡혔나) | 검색 품질 점검 |
+| `retrieval` | 검색 결과 (어느 조각이 몇 점으로 잡혔나) + 질문이 건 시간·정리 조건(`years`·`recent`·`overview`·`topic_free`) | 검색 품질 점검 |
 | `used_source_ids`, `used_chunk_ids` | 답변에 실제로 쓴 글·조각 | 어떤 글이 자주 쓰이는지 |
 | `total_ms`, `timings` | 걸린 시간 (전체, 단계별) | 속도 점검 |
 | `answer_model`, `intent_model`, `input_tokens`, `output_tokens`, `usage` | 쓴 모델과 토큰 수 | 비용 점검 |

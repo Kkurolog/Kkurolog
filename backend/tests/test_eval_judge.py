@@ -261,7 +261,7 @@ def test_retrieve_one_applies_the_same_negation_rules_as_the_service(monkeypatch
     called = []
     monkeypatch.setattr(eval_ask, "apply_conditions", lambda intent, text: called.append(text))
     intent = SimpleNamespace(intent="career_question", model_dump=lambda: {})
-    found = SimpleNamespace(hits=[], tagged_sources=set())
+    found = SimpleNamespace(hits=[], tagged_sources=set(), max_posts=None, by_date=False)
     pipeline = SimpleNamespace(
         analyze_intent=lambda text: intent, retrieve=lambda text, i: found,
         settings=RagSettings(),

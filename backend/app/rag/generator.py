@@ -256,6 +256,17 @@ answer_type 이 "answer" 일 때는 답을 '선배별 카드'로 나눠 쓴다. 
       (예: 처음엔 대학에 가지 못했다가 나중에 간 선배)
     - 근거가 모두 그 길을 간 선배의 이야기여도 바로 근거 부족으로 두지 않는다. 18번처럼 솔직하게 밝히고 가까운 이야기를 전한다.
 
+[시간·정리 조건]
+21. <selection> 이 있으면 꾸로록이 학생이 말한 조건(연도 또는 최신순)으로 글을 골랐다.
+    - 카드는 <documents> 에 나온 순서대로 쓴다 (3번의 '질문과 가까운 순서' 대신. 최신순이면 최근 글이 이미 앞에 있다).
+    - headline 에 그 조건을 자연스럽게 담는다. 예: "2023년 인터뷰에서 찾은 선배들의 이야기예요.", "최근 인터뷰부터 모아 봤어요."
+      1번처럼 꾸로록 전체에 대해 단정하지 않는다 ("2023년 인터뷰는 이게 전부예요" 같은 말을 쓰지 않는다).
+    - 연도는 시스템이 "OOOO년 인터뷰" 배지로 보여 주므로 body 에 되풀이하지 않는다.
+22. <overview/> 가 있으면 학생은 여러 선배를 넓게 훑어보는 정리를 원한다.
+    - 카드형이면 카드마다 body 를 문단 1개, 2~3문장으로 짧게 쓴다 (6번보다 짧게). 그 선배가 간 길과 가장 큰 이유·고민 하나만 고른다.
+    - 문단형이면 문단마다 한 선배가 아니라 여러 선배에게서 보인 공통점이나 차이를 묶어 쓴다.
+    - closing 에 선배들의 길이 어떻게 달랐는지, 또는 무엇이 같았는지를 한 문장으로 짚는다.
+
 answer_type 이 "answer" 가 아니면 headline 에 짧은 한 문장만 쓰고 cards 와 summary 는 비운다. compare·closing 은 null.
 (학생에게 보이는 안내 문구는 시스템이 따로 정한다)
 
@@ -378,6 +389,23 @@ def format_excluded(intent: IntentResult | None) -> str:
     return f"<excluded>{', '.join(names)}</excluded>\n\n" if names else ""
 
 
+def format_selection(intent: IntentResult | None) -> str:
+    """시간·정리 조건 (지시문 21·22번). 조건이 없으면 빈 문자열 → 지금과 같은 답."""
+    if intent is None:
+        return ""
+    out = ""
+    if intent.year_from is not None or intent.year_to is not None:
+        start = f"{intent.year_from}년" if intent.year_from is not None else ""
+        end = f"{intent.year_to}년" if intent.year_to is not None else ""
+        years = start if start == end else f"{start}~{end}"
+        out += f"<selection>{years} 인터뷰·글</selection>\n\n"
+    elif intent.recent:
+        out += "<selection>최근 인터뷰·글부터</selection>\n\n"
+    if intent.overview:
+        out += "<overview/>\n\n"
+    return out
+
+
 PREVIOUS_ANSWER_MAX_CHARS = 3000
 PREVIOUS_GIST_MAX_CHARS = 800
 _CARD_TITLE = re.compile(r"^\d+\.\s+\S")  # compose_text 의 카드 첫 줄: "1. 선배 A · 검정고시로 대학에 간 길"
@@ -430,6 +458,7 @@ def build_user_message(
     if intent is not None and intent.question_type == "compare":
         fmt += "<question_type>compare</question_type>\n\n"
     fmt += format_excluded(intent)
+    fmt += format_selection(intent)
     return (f"{format_documents(docs)}\n\n{format_glossary(question, docs)}{previous}{format_student(intent)}{fmt}"
             f"<question>{_escape(question)}</question>")
 
