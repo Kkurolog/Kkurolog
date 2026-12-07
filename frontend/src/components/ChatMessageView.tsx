@@ -10,7 +10,7 @@
 import Link from "next/link";
 import type { FeedbackRating, FeedbackReason, Mentor, MentorRecommendation, Source } from "@/lib/api";
 import type { AssistantMessage, ChatMessage } from "@/lib/types";
-import { NO_REPLY_MESSAGE, canRetry } from "@/lib/useChat";
+import { NO_REPLY_MESSAGE } from "@/lib/useChat";
 import AnswerCards, { SourceLinks, formatSourceDate } from "./AnswerCards";
 import AnswerFeedback from "./AnswerFeedback";
 import { MiniKkuro } from "./Kkuro";
@@ -27,9 +27,6 @@ type Props = {
   onAsk?: (question: string) => void; // 예시 질문 버튼을 눌렀을 때 (그 질문을 바로 보낸다)
   askDisabled?: boolean; // 답변을 기다리는 동안에는 예시 질문 버튼을 누를 수 없다
   onRate?: (messageId: string, rating: FeedbackRating, reason?: FeedbackReason) => void; // 좋아요·싫어요를 눌렀을 때
-  onRetry?: (message: AssistantMessage) => void; // '다시 보내기'를 눌렀을 때 (실패한 답 자리에서 같은 질문을 다시 보낸다)
-  retrying?: boolean; // 이 답을 다시 보내는 중인지 (버튼을 끄고 "다시 보내는 중…"으로 바꾼다)
-  retryDisabled?: boolean; // 다른 질문의 답을 기다리는 중이라 지금은 다시 보낼 수 없는지
 };
 
 // 꾸로록 자신에 대한 설명(왜·누가 만들었는지 등) 아래에 붙이는 안내. 선배 글이 아니라 꾸로록이 하는 말이라는 표시다.
@@ -86,37 +83,6 @@ function MentorGrid({ mentors, onContact }: { mentors: MentorRecommendation[]; o
   );
 }
 
-// '다시 보내기' 버튼. 답을 받지 못한 질문 아래에 둔다 (누르면 같은 질문을 그 자리에서 다시 보낸다).
-// 모양은 사용 가이드 말풍선과 같은 계열: 흰 바탕 + 2px 브랜드 테두리 + rounded-2xl + 같은 그림자, 글꼴은 Jua.
-// 왼쪽에 작은 꾸로록(MiniKkuro, 28px)을 단다. waking(깨어나는 중)일 때만 살짝 흔들린다 ('동작 줄이기'를 켠 사람에게는 멈춰 있다).
-function RetryButton({
-  waking,
-  retrying,
-  disabled,
-  onClick,
-}: {
-  waking: boolean;
-  retrying: boolean;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={retrying || disabled}
-      aria-label={retrying ? "같은 질문을 다시 보내는 중" : "같은 질문 다시 보내기"}
-      aria-busy={retrying}
-      className="inline-flex min-h-11 items-center gap-2 self-start rounded-2xl border-2 border-brand bg-surface py-1.5 pr-4 pl-3 font-display text-base leading-6 text-brand shadow-[0_6px_16px_rgba(11,37,89,0.12)] hover:bg-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      <span className={`inline-flex origin-bottom ${waking && !retrying ? "motion-safe:animate-wiggle" : ""}`}>
-        <MiniKkuro mood={retrying ? "thinking" : "default"} className="w-7" />
-      </span>
-      {retrying ? "다시 보내는 중…" : "다시 보내기"}
-    </button>
-  );
-}
-
 // 예전에 저장된 실패 안내에는 개발자용 문장("backend 서버가 켜져 있는지…")이 들어 있다. 학생 화면에는 지금 문구로 바꿔 보여 준다
 function errorText(message: AssistantMessage) {
   return !message.errorKind && message.content.includes("backend") ? NO_REPLY_MESSAGE : message.content;
@@ -130,9 +96,6 @@ export default function ChatMessageView({
   onAsk,
   askDisabled = false,
   onRate,
-  onRetry,
-  retrying = false,
-  retryDisabled = false,
 }: Props) {
   if (message.role === "user") {
     return (
@@ -144,25 +107,11 @@ export default function ChatMessageView({
     );
   }
 
-  // '다시 보내기' 버튼: 다시 보내면 나아질 수 있는 실패(canRetry)이고, 대화의 맨 마지막 메시지일 때만 둔다
-  // (그 뒤에 다른 질문이 이어졌으면, 위쪽에서 답이 바뀌어도 학생이 알아채기 어렵다)
-  const retryButton = onRetry && isLatest && canRetry(message) && (
-    <RetryButton
-      waking={message.errorKind === "waking"}
-      retrying={retrying}
-      disabled={retryDisabled}
-      onClick={() => onRetry(message)}
-    />
-  );
-
   if (message.isError) {
     return (
-      <div className="flex flex-col gap-3 motion-safe:animate-rise-in">
-        <p role="alert" className="border-l-4 border-danger py-1 pl-4 text-[15px] leading-[26px] text-ink">
-          {errorText(message)}
-        </p>
-        {retryButton}
-      </div>
+      <p role="alert" className="motion-safe:animate-rise-in border-l-4 border-danger py-1 pl-4 text-[15px] leading-[26px] text-ink">
+        {errorText(message)}
+      </p>
     );
   }
 
@@ -196,7 +145,6 @@ export default function ChatMessageView({
             연락은 꾸로록이 대신 전달해요.
           </p>
         )}
-        {message.temporaryError && retryButton}
         <MentorGrid mentors={message.mentors} onContact={onContact} />
         {feedback}
       </div>

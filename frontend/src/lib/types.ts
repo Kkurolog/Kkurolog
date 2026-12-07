@@ -43,8 +43,8 @@ export type AssistantMessage = {
   temporaryError?: boolean; // 서버 쪽 문제로 답하지 못했는지 (근거 부족과 구분해서 안내한다)
   mentors: MentorRecommendation[]; // 관련 경험을 가진 추천 멘토 (0~3명)
   isError?: boolean; // backend 호출이 실패했는지
-  errorKind?: AskErrorKind; // 실패한 까닭 (lib/api.ts AskErrorKind). 안내 문구와 '다시 보내기' 버튼을 정한다. 예전에 저장된 오류에는 없다
-  failCount?: number; // 같은 질문이 연달아 몇 번째 실패했는지 (1부터). 다시 보내서 답을 받으면 이 오류 메시지 자체가 답으로 바뀐다
+  errorKind?: AskErrorKind; // 실패한 까닭 (lib/api.ts AskErrorKind). 안내 문구를 정한다. 예전에 저장된 오류에는 없다
+  failCount?: number; // 이 대화에서 연결 실패가 연달아 몇 번째인지 (1부터). 다음 질문도 실패하면 문구를 바꾸려고 적어 둔다
   // ---- 답변 평가 (좋아요·싫어요). components/AnswerFeedback.tsx 가 그린다 ----
   answerType?: AnswerType; // 답변 종류. 선배 이야기(answer)와 근거 부족(no_evidence)에만 평가 버튼을 보여 준다
   logId?: string | null; // backend 가 이 답변을 저장한 기록의 번호. 없으면(저장 안 함·예전 대화) 평가 버튼을 보이지 않는다

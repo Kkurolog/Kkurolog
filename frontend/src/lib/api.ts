@@ -158,11 +158,11 @@ export type AskContext = {
   crisisNoticeShown?: boolean; // 위기 안내 전체 문구를 이미 받았는지 (받았을 때만 짧은 형태로 다시 준다)
 };
 
-// [추가] 질문을 보내다 실패한 까닭. 화면이 이 종류로 안내 문구와 '다시 보내기' 버튼을 정한다 (lib/useChat.ts askErrorMessage)
+// [추가] 질문을 보내다 실패한 까닭. 화면이 이 종류로 안내 문구를 정한다 (lib/useChat.ts askErrorMessage)
 //   waking  : 서버에 닿지 못했거나(상태코드 없음) 502·503·504. 무료 서버가 잠들었다 깨어나는 동안 이렇게 실패한다
 //   server  : 그 밖의 서버 오류 (500 등)
 //   timeout : 180초 안에 답이 오지 않음
-//   input   : 422. 질문이 비었거나 너무 길다 (다시 보내도 같은 결과라 버튼을 두지 않는다)
+//   input   : 422. 질문이 비었거나 너무 길다
 //   limit   : 429. 질문 횟수 초과. backend 가 보낸 안내문(detail)을 그대로 보여 준다
 //   noReply : 답을 기다리는 중에 새로고침·탭 닫기로 요청이 끊김 (useChat 의 withMissingReplies 가 붙인다)
 export type AskErrorKind = "waking" | "server" | "timeout" | "input" | "limit" | "noReply";
