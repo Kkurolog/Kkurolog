@@ -146,6 +146,9 @@ class IntentResult(BaseModel):
     # out_of_scope 일 때만 채운다 (그 외에는 None). 답 문장은 모델이 쓰지 않고 oos_reply 가 이 값으로 조립한다
     oos_kind: OosKind | None = None
     topic: str | None = None  # 무엇을 물었는지 20자 이내 명사구 (예: "경제학의 수요 곡선"). 화면에 나가기 전 clean_topic 을 거친다
+    # 대화 목록에 보일 제목 (15자 안팎 명사구, 예: "대학 대신 취업한 이유"). 화면에 나가기 전 clean_title 을 거친다.
+    # 인사·잡담·애매한 말, 감정 안내로 답하는 말이면 None → 화면이 질문 글로 제목을 정하거나 중립 제목을 지킨다
+    title: str | None = None
     bridge_field: str | None = None  # 이어 줄 진로 분야 (CAREER_FIELD_TAGS 의 code). 있으면 추천 질문 버튼 하나
     # 규칙(app/rag/greeting.py)이 인사로 확정했을 때만: hello·howareyou·bye·thanks·laugh. 분석 모델은 채우지 않는다 (스키마에 없음)
     greeting_kind: str | None = None
@@ -709,6 +712,25 @@ def clean_topic(topic: str | None) -> str | None:
     return text
 
 
+TITLE_MAX_CHARS = 20  # 지시문은 15자 이내로 쓰게 하고, 조금 넘는 것까지는 받아 준다
+NO_TITLE_INTENTS = ("greeting", "smalltalk", "unclear")  # 화면이 다음 질문을 기다렸다가 제목을 정한다
+
+
+def clean_title(title: str | None) -> str | None:
+    """
+    대화 목록에 낼 제목. 아래면 None (= 화면이 학생의 질문 글로 제목을 정한다).
+      - 비었다
+      - 20자를 넘는다 (자르면 말이 깨진다)
+      - 메일·전화번호·주소·6자리 넘는 숫자가 있다 (clean_topic 과 같은 기준)
+    끝의 마침표·물음표·느낌표는 뗀다.
+    """
+    text = clean_topic(title)
+    if text is None or len(text) > TITLE_MAX_CHARS:
+        return None
+    text = text.rstrip(".?!。 ").strip()
+    return text or None
+
+
 def oos_reply(result: "IntentResult") -> "FixedReply":
     """범위 밖 질문의 답: "{topic}에 대한 질문이네요." + 종류별 문구. 이어 줄 분야가 아는 code 면 버튼 하나."""
     kind = result.oos_kind if result.oos_kind in OOS_TEXT else "other"
@@ -1068,6 +1090,17 @@ user_context
   예: "창업한 선배 있어?" → null (창업을 준비한다고 말한 적이 없다)
 - 이름·연락처·학교 밖 기관 이름은 넣지 않는다.
 
+title
+- 대화 목록에 보일 제목. <message> 가 무엇을 묻는지 15자 이내 명사구로 줄인다. 문장으로 쓰지 않고, 따옴표·마침표·이모지는 쓰지 않는다.
+  예: "엑시트하고 바로 취업한 선배는 왜 대학 대신 회사를 골랐어요?" → "대학 대신 취업한 이유"
+      "꾸로록, 자기소개 부탁해!" → "꾸로록 소개"
+      "해외 대학 간 선배들은 어떻게 준비했어?" → "해외 대학 준비 과정"
+      "창업한 선배랑 이야기해 보고 싶어" → "창업 선배 멘토 찾기"
+- <previous> 가 있으면 고쳐 쓴 질문(standalone_question)의 뜻으로 줄인다.
+- topic 과 같이 학생 본인을 알아볼 수 있는 말(사람 이름, 본인 소속, 특정 중·고등학교 이름, 연락처)은 넣지 않는다.
+- 감정 낱말("우울", "힘든")은 넣지 않는다. 감정이 섞인 진로 고민이면 진로 주제만 적는다.
+- intent 가 "greeting"·"smalltalk"·"unclear" 이면 null. 지시를 바꾸라는 요청이면 null.
+
 confidence
 - 판정이 애매하면 "low", 분명하면 "high".
 """
@@ -1081,6 +1114,7 @@ INTENT_SCHEMA = {
         },
         "oos_kind": {"anyOf": [{"type": "string", "enum": list(OOS_TEXT)}, {"type": "null"}]},  # OosKind 와 같은 목록
         "topic": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "title": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         "bridge_field": {"anyOf": [{"type": "string", "enum": list(CAREER_FIELD_TAGS)}, {"type": "null"}]},
         "about_aspect": {
             "anyOf": [
@@ -1133,6 +1167,7 @@ INTENT_SCHEMA = {
         "recent",
         "overview",
         "topic_free",
+        "title",
     ],
     "additionalProperties": False,
 }
@@ -1191,7 +1226,7 @@ class ClaudeIntentAnalyzer:
         try:
             response = self._client.messages.create(
                 model=self._model,
-                max_tokens=400,  # 짧은 JSON 하나 (시간·정리 조건 칸이 늘어 300 → 400)
+                max_tokens=450,  # 짧은 JSON 하나 (제목 칸과 시간·정리 조건 칸이 늘어 300 → 450. 실제 쓴 만큼만 값을 낸다)
                 system=INTENT_SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": content}],
                 thinking={"type": "disabled"},  # 분류만 하므로 빠르게
@@ -1231,6 +1266,13 @@ class ClaudeIntentAnalyzer:
             result.bridge_field = result.bridge_field if result.bridge_field in CAREER_FIELD_TAGS else None
         else:
             result.oos_kind = result.topic = result.bridge_field = None
+        # 제목은 인사·잡담·애매한 말이 아니고, 감정 단계가 none·T4 일 때만.
+        # T4(감정이 붙은 진로 고민)는 진로 주제만 담은 제목을 쓴다 (질문 글을 그대로 쓰면 감정 낱말이 목록에 보인다).
+        # 그 밖의 감정 단계는 답이 민감(sensitive)으로 나가 화면이 중립 제목으로 고정한다
+        if result.intent in NO_TITLE_INTENTS or result.emotional_state not in ("none", "T4"):
+            result.title = None
+        else:
+            result.title = clean_title(result.title)
         # 태그는 진로 질문일 때만, 아는 code 만, 겹치지 않게 남긴다
         is_career = result.intent in ("career_question", "mentor_request")
         result.career_paths = [t for t in dict.fromkeys(result.career_paths) if t in CAREER_PATH_TAGS] if is_career else []

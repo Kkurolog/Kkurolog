@@ -34,6 +34,7 @@ export type AssistantMessage = {
   moreHint?: boolean; // 맺음말에 "다른 선배 이야기도 더 있어요"가 붙었는지 (대화당 한 번만 붙이려고 기억한다)
   crisisNotice?: boolean; // 위기 안내였는지 (같은 대화에서 전체 문구를 되풀이하지 않으려고 기억한다)
   sensitive?: boolean; // 민감한 답인지 (위기·감정 안내 등). 참이면 이 대화의 제목을 중립 제목으로 고정한다
+  suggestedTitle?: string | null; // backend 가 질문을 줄여 붙인 대화 제목 (예: "대학 대신 취업한 이유"). 없으면 질문 글로 정한다
   intent?: Intent | null; // backend 가 학생의 말을 어떻게 이해했는지. 인사·잡담이면 대화 제목을 아직 정하지 않는다
   preface?: string | null; // 카드 답변 위에 붙이는 한 줄 (감정이 담긴 진로 고민일 때)
   showMentors?: boolean; // 멘토·프로필을 찾는 말에 대한 답인지. true 면 답변 글 아래에 멘토 카드를 그린다

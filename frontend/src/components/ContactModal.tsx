@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { sendContactRequest, type Mentor } from "@/lib/api";
 import ConfirmDialog from "./ConfirmDialog";
 import { KkuramiPhoto } from "./MentorCard";
+import SeniorAvatar from "./SeniorAvatar";
 import { mentorFaceOrder } from "@/lib/avatar";
 import { CloseIcon, PlaneIcon } from "./icons";
 import { mentorStatusLine } from "@/lib/mentor";
@@ -18,8 +19,9 @@ import { mentorStatusLine } from "@/lib/mentor";
 type Props = {
   mentor: Mentor;
   onClose: () => void;
-  // 머리의 꾸라미 얼굴 번호(faceOrder)와 원 색 순번(toneOrder). 채팅 추천 카드에서 열면 그 카드의 값을 넘겨 같은 아바타를 보여 준다.
-  // 안 넘기면(멘토 찾아보기) 멘토마다 정해진 얼굴을 쓴다 (lib/avatar.ts mentorFaceOrder)
+  // 머리의 꾸라미 얼굴 번호(faceOrder)와 원 색 순번(toneOrder). 채팅 추천 카드에서 열면 그 카드의 값을 넘겨 같은 꾸라미 아바타를 보여 준다.
+  // 안 넘기면(멘토 찾아보기) 꾸라미 대신 선배 아바타(파스텔 원 + 꾸로록 눈)를 보여 준다.
+  //   원 색 3가지(연노랑 → 민트 → 연보라)는 toneOrder(멘토 목록에서의 순서)로 돌려 쓴다. 없으면 멘토마다 정해진 번호(lib/avatar.ts mentorFaceOrder)
   faceOrder?: number;
   toneOrder?: number;
 };
@@ -30,6 +32,7 @@ const fieldClass =
   "w-full bg-transparent px-5 py-4 text-base text-ink placeholder:text-placeholder focus:bg-sky/40 focus:outline-none sm:px-8 sm:py-5";
 
 export default function ContactModal({ mentor, onClose, faceOrder, toneOrder }: Props) {
+  const fromChatCard = faceOrder !== undefined; // 채팅 추천 카드에서 열었는지
   const face = faceOrder ?? mentorFaceOrder(mentor);
   const [senderName, setSenderName] = useState("");
   const [replyEmail, setReplyEmail] = useState("");
@@ -142,7 +145,7 @@ export default function ContactModal({ mentor, onClose, faceOrder, toneOrder }: 
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4 sm:gap-4 sm:px-8 sm:pt-7 sm:pb-6">
               <div className="flex min-w-0 items-center gap-3">
-                <KkuramiPhoto order={toneOrder ?? face} face={face} size="md" />
+                {fromChatCard ? <KkuramiPhoto order={toneOrder ?? face} face={face} size="md" /> : <SeniorAvatar order={toneOrder ?? face} size="md" />}
                 <h2 id="contact-title" className="shrink-0 text-lg font-bold text-ink sm:text-xl">
                   {mentor.name}
                 </h2>

@@ -45,6 +45,16 @@ export default function MentorsPage() {
   const [contactMentor, setContactMentor] = useState<Mentor | null>(null); // 메일 창을 연 멘토 (null 이면 닫힘)
   const [category, setCategory] = useState(ALL); // 고른 카테고리 필
 
+  // 카테고리를 바꿔 멘토 수가 줄면 오른쪽 스크롤 막대가 사라져, 가운데 정렬된 제목·버튼이 옆으로 몇 px 움직였다.
+  // 이 페이지에 있는 동안만 스크롤 막대 자리를 늘 비워 둔다 (다른 페이지는 그대로)
+  useEffect(() => {
+    const html = document.documentElement;
+    html.style.scrollbarGutter = "stable";
+    return () => {
+      html.style.scrollbarGutter = "";
+    };
+  }, []);
+
   // 화면이 처음 열릴 때 멘토 목록을 한 번 받아온다
   useEffect(() => {
     fetchMentors()
@@ -59,9 +69,11 @@ export default function MentorsPage() {
 
   return (
     <main className="w-full flex-1 px-4 pt-8 pb-[calc(3rem+env(safe-area-inset-bottom))] sm:px-10 sm:pt-16 sm:pb-20">
-      <div className="mx-auto flex w-full max-w-[878px] flex-col gap-4">
+      {/* 제목·필터는 노트 바탕 줄(화면 위에서 63px, 그 뒤 64px 마다)에 맞춘다:
+          제목 글자가 줄 바로 위에 앉고, 필터 버튼은 줄과 줄 사이 칸 가운데에 온다 (페이지 맨 위, 스크롤 전 기준) */}
+      <div className="mx-auto flex w-full max-w-[878px] flex-col gap-2 sm:gap-0">
         {/* 멘토가 모두 예시 데이터면 제목 끝에 "(demo)" (제목과 같은 글꼴·크기·색) */}
-        <h1 className="font-display text-[30px] leading-[40px] text-brand sm:text-[36px] sm:leading-[48px]">
+        <h1 className="font-display text-[30px] leading-[40px] text-brand sm:flex sm:h-16 sm:items-end sm:pb-1.5 sm:text-[36px] sm:leading-none">
           멘토 찾아보기{allDemo && "(demo)"}
         </h1>
 
@@ -90,7 +102,8 @@ export default function MentorsPage() {
 
         {mentors.length > 0 && (
           <>
-            <div role="group" aria-label="카테고리" data-tour="mentor-filters" className="flex flex-wrap gap-2">
+            {/* 여러 줄로 넘어가도 줄마다 바탕 줄 칸(64px) 하나씩: 버튼 44px(휴대폰)·40px + 세로 간격 20·24px */}
+            <div role="group" aria-label="카테고리" data-tour="mentor-filters" className="flex flex-wrap gap-x-2 gap-y-5 sm:gap-y-6 sm:py-3">
               {categories.map((name) => (
                 <button
                   key={name}
@@ -121,7 +134,14 @@ export default function MentorsPage() {
       </div>
 
       {contactMentor && (
-        <ContactModal key={contactMentor.id} mentor={contactMentor} onClose={() => setContactMentor(null)} />
+        <ContactModal
+          key={contactMentor.id}
+          mentor={contactMentor}
+          // 선배 아바타 원 색(연노랑 → 민트 → 연보라)을 전체 목록의 순서대로 돌려 쓴다 → 세 색이 고르게 나온다.
+          // 카테고리로 걸러도 전체 목록 기준이라 같은 멘토는 늘 같은 색이다
+          toneOrder={mentors.findIndex((m) => m.id === contactMentor.id) + 1}
+          onClose={() => setContactMentor(null)}
+        />
       )}
     </main>
   );

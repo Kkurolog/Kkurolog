@@ -711,7 +711,7 @@ class RagPipeline:
         if intent is None and self.intent_analyzer is not None and has_emotion_word(question):
             # 분석이 실패했는데 감정 낱말이 있다 → 안전한 쪽(T1: 어른 연결 권유)으로 답한다
             intent = IntentResult(intent="unclear", emotional_state="T1")
-        meta = {"intent": intent.intent, "user_context": intent.user_context} if intent else {}
+        meta = {"intent": intent.intent, "user_context": intent.user_context, "title": intent.title} if intent else {}
         if intent is not None:
             trace.emotional_state = intent.emotional_state
         if intent is not None and intent.safety_concern:

@@ -201,20 +201,20 @@ export default function Home() {
           <p className="relative z-20 rounded-full border-2 border-brand bg-surface px-3 py-1 text-xs font-medium text-brand sm:px-4 sm:text-sm lg:hidden">
             거꾸로캠퍼스 선배들의 이야기로 답하는 챗봇
           </p>
-          {/* 휴대폰에서는 '무엇을 함께 / 고민해볼까요?' 두 줄로 나눠서, 물결 밑줄이 '고민해볼' 아래에 오게 한다 */}
+          {/* 휴대폰에서는 '무엇을 함께 / 고민해볼까요?' 두 줄로 나눈다. 물결 밑줄은 '고민해볼까요' 아래 (물음표 앞까지, Figma 233×15) */}
           <h1 className="relative z-20 font-display text-[30px] leading-[44px] text-brand sm:text-[44px] sm:leading-[48px]">
             <SparkleIcon className="absolute top-1 -left-14 hidden size-4 text-brand motion-safe:animate-twinkle sm:block" />
             무엇을 함께{" "}
             <br className="sm:hidden" />
             <span className="relative inline-block">
-              고민해볼
+              고민해볼까요
               <svg
-                viewBox="0 0 150 14"
+                viewBox="0 0 233 15"
                 aria-hidden="true"
-                className="absolute -bottom-3 left-1/2 w-[110%] -translate-x-1/2 text-accent"
+                className="absolute -bottom-1 left-[-2%] w-[109%] text-accent sm:-bottom-3"
               >
                 <path
-                  d="M2 7c9-6 18-6 27 0s18 6 27 0 18-6 27 0 18 6 27 0 18-6 27 0 9 4 11 2"
+                  d="M2 7.5c9-6 18-6 27 0s18 6 27 0 18-6 27 0 18 6 27 0 18-6 27 0 18 6 27 0 18-6 27 0 18 6 27 0 9 4 13 2"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="4"
@@ -222,7 +222,7 @@ export default function Home() {
                 />
               </svg>
             </span>
-            까요?
+            ?
             <SparkleIcon className="absolute -top-8 -right-16 hidden size-9 text-brand motion-safe:animate-twinkle sm:block [animation-delay:-1.2s]" />
           </h1>
           <div className="relative mt-4 w-full lg:mt-7">
