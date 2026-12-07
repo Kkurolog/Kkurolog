@@ -77,7 +77,8 @@ function saveConversations(conversations: Conversation[]) {
 // ---- 대화 제목 (사이드바 '최근 대화'에 보이는 글. 같은 기기를 쓰는 사람도 열지 않고 볼 수 있다) ----
 // 1. 새 대화는 중립 제목("12월 2일 대화")으로 만든다. 학생 글은 답이 오기 전에 제목으로 저장하지 않는다
 //    (위기 표현이 답을 기다리는 동안 목록·저장소에 들어가지 않게)
-// 2. 인사·잡담·막연한 말(greeting·smalltalk·unclear)이 아닌 첫 답이 오면 그 질문 글로 정한다 (titleFrom)
+// 2. 인사·잡담·막연한 말(greeting·smalltalk·unclear)이 아닌 첫 답이 오면 제목을 정한다.
+//    backend 가 질문을 줄인 제목(suggestedTitle, 예: "대학 대신 취업한 이유")을 주면 그것을, 없으면 질문 글을 쓴다 (titleFrom)
 // 3. 민감한 답(sensitive: 위기·감정 안내, 들어주기)이 한 번이라도 오면 중립 제목으로 고정한다. 그 뒤로는 바꾸지 않는다
 // 계획: docs/proposals/chat-title-plan.md
 const TITLE_MAX_CHARS = 30;
@@ -110,7 +111,8 @@ export function withReplyTitle(conversation: Conversation, reply: AssistantMessa
   }
   if (!conversation.titlePending || reply.isError) return conversation; // 이미 정했거나, 답을 받지 못했다
   if (reply.intent && TITLE_WAIT_INTENTS.has(reply.intent)) return conversation; // 인사·잡담이면 다음 질문을 기다린다
-  return { ...conversation, title: titleFrom(reply.question), titlePending: false };
+  const suggested = reply.suggestedTitle?.trim();
+  return { ...conversation, title: titleFrom(suggested || reply.question), titlePending: false };
 }
 
 // ---- 답을 받지 못한 질문 ----
@@ -188,6 +190,7 @@ async function buildReply(question: string, context: AskContext): Promise<Assist
       crisisNotice: result.crisis_notice ?? false,
       sensitive: result.sensitive ?? false,
       intent: result.intent ?? null,
+      suggestedTitle: result.title ?? null,
       moreHint: result.more_hint ?? false,
       preface: result.preface ?? null,
       temporaryError: result.temporary_error ?? false,
