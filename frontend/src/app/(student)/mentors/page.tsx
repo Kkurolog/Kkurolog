@@ -121,7 +121,14 @@ export default function MentorsPage() {
       </div>
 
       {contactMentor && (
-        <ContactModal key={contactMentor.id} mentor={contactMentor} onClose={() => setContactMentor(null)} />
+        <ContactModal
+          key={contactMentor.id}
+          mentor={contactMentor}
+          // 선배 아바타 원 색(연노랑 → 민트 → 연보라)을 전체 목록의 순서대로 돌려 쓴다 → 세 색이 고르게 나온다.
+          // 카테고리로 걸러도 전체 목록 기준이라 같은 멘토는 늘 같은 색이다
+          toneOrder={mentors.findIndex((m) => m.id === contactMentor.id) + 1}
+          onClose={() => setContactMentor(null)}
+        />
       )}
     </main>
   );
