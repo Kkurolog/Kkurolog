@@ -246,6 +246,7 @@ def retrieval_record(found: Retrieval, docs: list[ContextDoc], intent: IntentRes
         "years": [intent.year_from, intent.year_to] if intent and (intent.year_from or intent.year_to) else None,
         "recent": bool(intent and intent.recent),
         "overview": bool(intent and intent.overview),
+        "topic_free": bool(intent and intent.topic_free),
     }
 
 
@@ -415,12 +416,16 @@ class RagPipeline:
           연도가 이미 관련성의 근거라 유사도 하한은 태그 검색과 같은 값(tag_similarity_floor)을 쓴다.
         - 최신순: 1등 점수에서 recent_margin 안쪽에 드는 글만 후보로 두고(주제와 먼 최신 글이 끼지 않게),
           글을 고를 때 날짜가 늦은 순으로 줄 세운다 (pick_posts by_date).
+        - 주제 없는 질문(topic_free, "최근 인터뷰 정리해줘"): 유사도를 보지 않는다. 그 기간의 모든 글이 후보이고
+          날짜가 늦은 순으로 고른다 (유사도가 글마다 고르게 퍼져서, 유사도로 거르면 최근 글이 빠진다).
+          단 '의대' 같은 분야 상세 말이 있으면 주제가 있는 것으로 보고 평소처럼 한다.
         글 하나에서는 TIME_CHUNKS_PER_POST 개까지만 남긴다. 태그·분야 상세·뺀 조건은 평소와 같다.
         """
         s = self.settings
         years = (intent.year_from, intent.year_to)
         has_years = years != (None, None)
-        floor = s.tag_similarity_floor if has_years else s.similarity_floor
+        topic_free = intent.topic_free and not field_details_in(question)
+        floor = s.tag_similarity_floor if has_years or topic_free else s.similarity_floor
 
         def usable(h: ScoredChunk) -> bool:
             c = h.chunk
@@ -428,7 +433,7 @@ class RagPipeline:
                     and in_years(c, *years))
 
         hits = [self.penalize(h, penalized) for h in self.store.search(vector, s.time_scan_k) if usable(h)]
-        if intent.recent and hits:
+        if intent.recent and hits and not topic_free:
             top = max(h.score for h in hits)
             hits = [h for h in hits if h.score >= top - s.recent_margin]
         hits = cap_per_post(hits, TIME_CHUNKS_PER_POST)
@@ -449,7 +454,7 @@ class RagPipeline:
         return Retrieval(
             hits=sorted(merged.values(), key=lambda h: h.score, reverse=True),
             tagged_sources={h.chunk.source_id for h in tagged},
-            by_date=intent.recent,
+            by_date=intent.recent or topic_free,
             max_posts=s.overview_max_posts if intent.overview else None,
         )
 

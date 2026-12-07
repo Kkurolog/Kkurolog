@@ -292,7 +292,7 @@ sources (글) 1 ──< chunks (조각) >── 1 people (인물)
 | 분석 | `intent`, `about_aspect`, `question_type`, `answer_format`, `emotional_state`, `user_context` | 의도, 질문 유형, 답의 모양, 감정 단계(T0~T5), 학생이 스스로 밝힌 상황 요약 |
 | 표시 | `topic_indirect`, `temporary_error`, `no_more`, `sensitive` | 주제를 직접 다루지 못함, 일시 오류, 더 전할 이야기 없음, 민감 기록 |
 | 답변 글 | `answer`, `fixed_reply` | 모델이 쓴 답변은 글을, 고정 문구는 **종류만** (예: `safety`, `T1`, `greeting`, `about:privacy`, `no_evidence`, `no_time_match` = 말한 연도의 글이 없음) |
-| 검색 | `retrieval`, `used_source_ids`, `used_chunk_ids` | 전달된 글 번호·점수·별명, 태그 검색 여부와 뽑힌 태그, 시간·정리 조건(`years` 연도 범위·`recent` 최신순·`overview` 정리) / 답변에 실제로 쓴 글·조각 번호 |
+| 검색 | `retrieval`, `used_source_ids`, `used_chunk_ids` | 전달된 글 번호·점수·별명, 태그 검색 여부와 뽑힌 태그, 시간·정리 조건(`years` 연도 범위·`recent` 최신순·`overview` 정리·`topic_free` 주제 없음) / 답변에 실제로 쓴 글·조각 번호 |
 | 시간·비용 | `total_ms`, `timings`, `answer_model`, `intent_model`, `input_tokens`, `output_tokens`, `usage` | 전체·단계별 시간(ms), 모델 이름, 토큰 수 |
 | 설정 | `settings` | 그때의 top_k, max_posts, 유사도 하한, 태그 자리 수, 모델 |
 | 평가 | `rating`, `rating_reason`, `rated_at` | 학생이 답변 아래에서 누른 좋아요(`up`)·싫어요(`down`), 싫어요의 이유, 누른 시각. 누르지 않았으면 비어 있다 |

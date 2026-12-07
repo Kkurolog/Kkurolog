@@ -204,3 +204,32 @@ def test_claude_analyzer_reads_time_fields_and_sends_today():
     assert f"<today>{date.today().isoformat()}</today>" in messages.kwargs["messages"][0]["content"]
     schema = messages.kwargs["output_config"]["format"]["schema"]
     assert {"year_from", "year_to", "recent", "overview"} <= set(schema["required"])
+
+
+# ---- 주제 없는 질문 ("최근 인터뷰 정리해줘") ----
+
+
+def test_topic_free_recent_picks_newest_posts_regardless_of_similarity():
+    """주제 없는 질문은 유사도가 고르게 퍼져서, 유사도로 거르면 최근 글이 빠진다 → 날짜로만 고른다."""
+    p, _ = pipeline(recent_margin=0.1)
+    found = p.retrieve("창업", career(recent=True, topic_free=True))
+    docs = p.build_context(found)
+    assert [d.source_id for d in docs] == ["y2026", "y2024", "y2023b"]  # 유사도 0 인 2023년 글도 날짜로 들어온다
+
+
+def test_topic_free_with_years_takes_all_posts_of_that_year():
+    p, _ = pipeline()
+    found = p.retrieve("창업", career(year_from=2023, year_to=2023, topic_free=True))
+    assert sources(found) == {"y2023a", "y2023b"} and found.by_date is True
+
+
+def test_topic_free_is_cleared_without_time_condition_or_with_tags():
+    r = career(topic_free=True)
+    clean_time_conditions(r)
+    assert r.topic_free is False
+    r = career(recent=True, topic_free=True, career_paths=["startup"])
+    clean_time_conditions(r)
+    assert r.topic_free is False
+    r = career(recent=True, topic_free=True)
+    clean_time_conditions(r)
+    assert r.topic_free is True

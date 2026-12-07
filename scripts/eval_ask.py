@@ -411,7 +411,7 @@ def run_intent(args, settings: RagSettings) -> None:
         years = [getattr(r, "year_from", None), getattr(r, "year_to", None)]
         if "years" in case and years != case["years"]:
             problems.append(f"연도 {years} (기대 {case['years']})")
-        for key, label in (("recent", "최신순"), ("overview", "정리")):
+        for key, label in (("recent", "최신순"), ("overview", "정리"), ("topic_free", "주제 없음")):
             if key in case and getattr(r, key, False) != case[key]:
                 problems.append(f"{label} {getattr(r, key, False)} (기대 {case[key]})")
         if topic is not None and len(topic) > 20:

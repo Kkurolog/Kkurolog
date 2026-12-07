@@ -132,10 +132,13 @@ class IntentResult(BaseModel):
     #   year_from·year_to: 글(인터뷰·에세이)이 나온 연도의 범위. "2023년 인터뷰" → 2023~2023, "2024년 이후" → 2024~None
     #   recent: 최근 글을 먼저 ("최근 인터뷰", "요즘 선배들은")
     #   overview: 한두 선배를 깊게가 아니라 여러 선배를 넓게 훑어 정리해 달라 ("정리해줘", "한눈에", "어떤 선배들이 있어?")
+    #   topic_free: 시간·정리 말고는 주제가 없다 ("최근 인터뷰 정리해줘"). 이때는 질문과의 유사도를 보지 않고 날짜로만 고른다
+    #     (주제 없는 질문은 유사도가 글마다 고르게 퍼져서, 유사도로 거르면 정작 최근 글이 빠진다. 2026-12-07 측정)
     year_from: int | None = None
     year_to: int | None = None
     recent: bool = False
     overview: bool = False
+    topic_free: bool = False
     # 멘토 요청(mentor_request)에서, 방금 답변에 나온 선배를 가리키는지 ("첫 번째 선배 프로필", "그 선배한테 연락하고 싶어").
     # 인터뷰 속 선배는 멘토 목록과 이어져 있지 않아서, 가리킨 선배는 글로만 만날 수 있다고 알리고 비슷한 멘토를 권한다
     points_at_shown: bool = False
@@ -996,6 +999,11 @@ year_from, year_to, recent, overview (시간·정리 조건)
   한 가지를 묻거나 방법을 구하면 false 다. 예: "창업한 선배 있어?", "시간관리 팁 있어?"
 - 이 조건들은 career_paths·career_fields 와 함께 쓸 수 있다.
   예: "최근 해외 대학 간 선배들 정리해줘" → career_paths ["overseas_university"], recent true, overview true
+- topic_free: 연도나 recent 가 있고, 그 시간 조건과 '정리해 달라'는 말 말고는 무엇에 대한 이야기인지가 없으면 true.
+  예: "최근 인터뷰 정리해줘" → true, "2023년 인터뷰들 요약해줘" → true, "작년 인터뷰 보여줘" → true
+      "최근 창업한 선배들 정리해줘" → false (창업), "요즘 선배들은 공부 어떻게 했어?" → false (공부),
+      "2024년 이후 인터뷰에서 창업한 선배 있어?" → false (창업)
+  연도도 recent 도 없으면 항상 false.
 
 has_greeting
 - 문장 어디에든 인사말이 섞여 있으면 true. intent 와 독립이다. career_question 이면서 true 일 수 있다.
@@ -1098,6 +1106,7 @@ INTENT_SCHEMA = {
         "year_to": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
         "recent": {"type": "boolean"},
         "overview": {"type": "boolean"},
+        "topic_free": {"type": "boolean"},
     },
     "required": [
         "emotional_state",
@@ -1123,6 +1132,7 @@ INTENT_SCHEMA = {
         "year_to",
         "recent",
         "overview",
+        "topic_free",
     ],
     "additionalProperties": False,
 }
@@ -1134,7 +1144,7 @@ def clean_time_conditions(result: IntentResult) -> None:
     """시간·정리 조건은 진로 질문일 때만 남긴다. 이상한 연도는 버리고, 거꾸로 된 범위는 바로잡는다."""
     if result.intent != "career_question":
         result.year_from = result.year_to = None
-        result.recent = result.overview = False
+        result.recent = result.overview = result.topic_free = False
         return
     for name in ("year_from", "year_to"):
         year = getattr(result, name)
@@ -1144,6 +1154,8 @@ def clean_time_conditions(result: IntentResult) -> None:
         result.year_from, result.year_to = result.year_to, result.year_from
     if result.year_from is not None or result.year_to is not None:
         result.recent = False  # 연도로 이미 정해진다
+    if not result.has_time_condition or result.career_paths or result.career_fields:
+        result.topic_free = False  # 시간 조건이 없거나 길·분야를 찾으면 주제가 있는 것이다
 
 
 USER_CONTEXT_MAX_CHARS = 40  # 모델이 길게 쓰더라도 여기서 자른다
