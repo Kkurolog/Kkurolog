@@ -232,7 +232,9 @@ def retrieve_one(pipeline: RagPipeline, q: dict) -> dict:
         return {"route": f"fixed:{intent.intent}", "posts": [], "intent": intent.model_dump()}
     found = pipeline.retrieve(text, intent)
     s = pipeline.settings
-    posts = pick_posts(found.hits, s.max_posts, found.tagged_sources, s.tag_reserved_posts)
+    # 서비스와 같게: 정리 질문은 글 수(found.max_posts), 최신순은 날짜순(found.by_date)
+    posts = pick_posts(found.hits, found.max_posts or s.max_posts, found.tagged_sources, s.tag_reserved_posts,
+                       by_date=found.by_date)
     by_source = {}
     for h in found.hits:
         by_source.setdefault(h.chunk.source_id, h)  # hits 는 점수 순이라 처음 것이 그 글의 최고 조각
@@ -405,6 +407,13 @@ def run_intent(args, settings: RagSettings) -> None:
             problems.append(f"범위 밖 종류 {kind} (기대 {case['kind']})")
         if "bridge" in case and bool(bridge) != case["bridge"]:
             problems.append(f"이어 줄 분야 {bridge} (기대 {'있음' if case['bridge'] else '없음'})")
+        # 시간·정리 조건: years [시작, 끝] (모르면 null), recent, overview
+        years = [getattr(r, "year_from", None), getattr(r, "year_to", None)]
+        if "years" in case and years != case["years"]:
+            problems.append(f"연도 {years} (기대 {case['years']})")
+        for key, label in (("recent", "최신순"), ("overview", "정리")):
+            if key in case and getattr(r, key, False) != case[key]:
+                problems.append(f"{label} {getattr(r, key, False)} (기대 {case[key]})")
         if topic is not None and len(topic) > 20:
             problems.append(f"topic {len(topic)}자 (20자 넘음)")
         ok += not problems

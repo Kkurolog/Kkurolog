@@ -36,6 +36,15 @@ class RagSettings:
     # 아예 빼지 않는 이유: "처음엔 대학을 못 갔다가 나중에 간 선배"처럼 맞는 답일 수 있다. 0 이면 깎지 않는다
     exclude_penalty: float = 0.15
 
+    # ---- 시간·정리 조건 ("2023년 인터뷰", "최근 선배들", "정리해줘") → 의도 분석의 year_from·year_to·recent·overview ----
+    # 연도가 있으면 그 연도의 글 안에서만 찾는다. 글이 수백 개뿐이라 넉넉히 꺼낸 뒤 날짜로 거른다 (DB 함수를 고치지 않으려고)
+    time_scan_k: int = 400
+    # 최신순: 1등 점수에서 이만큼 안쪽에 드는 글만 후보로 두고, 그중 날짜가 늦은 글부터 고른다
+    # (너무 넓으면 주제와 먼 최신 글이, 너무 좁으면 오래된 글만 남는다)
+    recent_margin: float = 0.08
+    # 정리해 달라는 질문은 여러 선배를 짧게 보여 준다. 카드 최대 장수(app/rag/cards.py MAX_CARDS)보다 크게 두지 않는다
+    overview_max_posts: int = 4
+
     # ---- 모델 ---- (팀 논의 항목: 모델 선택과 비용)
     embedding_model: str = "text-embedding-3-small"  # 1536차원. 바꾸면 supabase/migrations 의 vector(1536)도 바꾼다
     claude_model: str = "claude-opus-5-5"

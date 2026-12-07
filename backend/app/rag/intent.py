@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import re
+from datetime import date
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
@@ -127,6 +128,14 @@ class IntentResult(BaseModel):
     #   compare(G 비교·판단형) → 양쪽 길의 선배 카드. 꾸로록이 한쪽을 권하지 않는다
     # E(감정이 섞인 질문)는 emotional_state T4 가, F(글이 주제를 직접 다루지 않음)는 답변 모델이 판단한다
     question_type: Literal["how_to", "choice", "experience", "mixed", "compare"] = "experience"
+    # 시간·정리 조건 (진로 질문일 때만). 조건이 없으면 지금처럼 '질문과 가까운 글'을 찾는다
+    #   year_from·year_to: 글(인터뷰·에세이)이 나온 연도의 범위. "2023년 인터뷰" → 2023~2023, "2024년 이후" → 2024~None
+    #   recent: 최근 글을 먼저 ("최근 인터뷰", "요즘 선배들은")
+    #   overview: 한두 선배를 깊게가 아니라 여러 선배를 넓게 훑어 정리해 달라 ("정리해줘", "한눈에", "어떤 선배들이 있어?")
+    year_from: int | None = None
+    year_to: int | None = None
+    recent: bool = False
+    overview: bool = False
     # 멘토 요청(mentor_request)에서, 방금 답변에 나온 선배를 가리키는지 ("첫 번째 선배 프로필", "그 선배한테 연락하고 싶어").
     # 인터뷰 속 선배는 멘토 목록과 이어져 있지 않아서, 가리킨 선배는 글로만 만날 수 있다고 알리고 비슷한 멘토를 권한다
     points_at_shown: bool = False
@@ -146,6 +155,11 @@ class IntentResult(BaseModel):
     def answer_format(self) -> str:
         """답의 모양: paragraph(문단형) | cards(카드형) | mixed(문단 + 카드)."""
         return {"how_to": "paragraph", "mixed": "mixed"}.get(self.question_type, "cards")
+
+    @property
+    def has_time_condition(self) -> bool:
+        """연도 범위나 최신순 조건이 있는지."""
+        return self.year_from is not None or self.year_to is not None or self.recent
 
     @property
     def safety_concern(self) -> bool:
@@ -793,6 +807,8 @@ intent 판정 기준
   "고민"이라는 말이 있어도 무엇을 두고 고민하는지 드러나면 이쪽이다 (unclear 가 아니다).
   예: "진로 고민인데 디자인이랑 개발 중에 뭐가 나을까", "대학을 갈지 말지 고민이야"
   "창업한 선배는 누구야?"처럼 선배가 누구인지 묻는 것도 이쪽이다 (about_service 가 아니다).
+  선배들의 인터뷰·이야기를 정리·요약해 달라는 말도 이쪽이다 (out_of_scope 의 task 가 아니다).
+  예: "최근 인터뷰 정리해줘", "2023년 인터뷰들 요약해줘", "창업한 선배들 이야기 한눈에 보여줘"
   선배들이 '어떻게 했는지'를 묻는 것은 주제가 상담·코치·멘토여도 이쪽이다.
   예: "코치님이랑 상담은 어떻게 했어 선배들은", "선배들은 멘토를 어떻게 구했어?"
   팀원·코치와의 관계, 팀 프로젝트 갈등, 학교 생활이 힘들다는 고민도 이쪽이다 (선배들의 비슷한 경험을 찾아 준다).
@@ -964,6 +980,23 @@ question_type
 - "어떻게"가 있어도 선배가 간 길의 과정(입시·취업·창업 준비)을 묻는 것이면 choice 다.
   학생의 일상·공부·마음·관계에서 지금 쓸 방법을 구하는 것이면 how_to 다. 애매하면 experience.
 
+year_from, year_to, recent, overview (시간·정리 조건)
+- intent 가 "career_question" 일 때만 정한다. 그 외에는 null, null, false, false.
+- year_from, year_to: 학생이 '언제 나온 인터뷰·글'인지 연도를 말했을 때만 적는다. 오늘 날짜는 <today> 에 있다.
+  예: "2023년 인터뷰 보여줘" → 2023, 2023   "2024년 이후 인터뷰" → 2024, null   "2022년까지 인터뷰" → null, 2022
+      "작년 인터뷰" → (올해 - 1), (올해 - 1)   "올해 나온 이야기" → 올해, 올해
+  엑시트·졸업·입학한 연도는 인터뷰 연도가 아니다. 그때는 null 로 둔다. 예: "2020년에 엑시트한 선배" → null, null
+  연도를 말하지 않았으면 null, null.
+- recent: 최근·요즘·최신 인터뷰나 선배 이야기를 먼저 보고 싶어 하면 true.
+  예: "최근 인터뷰 정리해줘", "요즘 선배들은 어떤 길을 가?", "최신 졸업생 이야기 있어?"
+  특정 선배의 근황을 묻는 말은 false 다. 예: "그 선배는 요즘 어떻게 지내?"
+  연도를 말했으면 false 다 (연도로 이미 정해진다).
+- overview: 한두 선배를 깊게 듣는 게 아니라 여러 선배를 넓게 훑어 정리·요약해 달라고 하면 true.
+  예: "최근 인터뷰 정리해줘", "창업한 선배들 한눈에 정리해줘", "선배들은 대체로 어떤 길을 갔어?", "2023년 인터뷰 요약해줘"
+  한 가지를 묻거나 방법을 구하면 false 다. 예: "창업한 선배 있어?", "시간관리 팁 있어?"
+- 이 조건들은 career_paths·career_fields 와 함께 쓸 수 있다.
+  예: "최근 해외 대학 간 선배들 정리해줘" → career_paths ["overseas_university"], recent true, overview true
+
 has_greeting
 - 문장 어디에든 인사말이 섞여 있으면 true. intent 와 독립이다. career_question 이면서 true 일 수 있다.
 
@@ -1061,6 +1094,10 @@ INTENT_SCHEMA = {
         "question_type": {"type": "string", "enum": ["how_to", "choice", "experience", "mixed", "compare"]},
         "points_at_shown": {"type": "boolean"},
         "shown_index": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "year_from": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "year_to": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "recent": {"type": "boolean"},
+        "overview": {"type": "boolean"},
     },
     "required": [
         "emotional_state",
@@ -1082,9 +1119,32 @@ INTENT_SCHEMA = {
         "oos_kind",
         "topic",
         "bridge_field",
+        "year_from",
+        "year_to",
+        "recent",
+        "overview",
     ],
     "additionalProperties": False,
 }
+
+YEAR_MIN, YEAR_MAX = 2000, 2100  # 이 밖의 연도는 잘못 읽은 것으로 보고 버린다
+
+
+def clean_time_conditions(result: IntentResult) -> None:
+    """시간·정리 조건은 진로 질문일 때만 남긴다. 이상한 연도는 버리고, 거꾸로 된 범위는 바로잡는다."""
+    if result.intent != "career_question":
+        result.year_from = result.year_to = None
+        result.recent = result.overview = False
+        return
+    for name in ("year_from", "year_to"):
+        year = getattr(result, name)
+        if year is not None and not YEAR_MIN <= year <= YEAR_MAX:
+            setattr(result, name, None)
+    if result.year_from is not None and result.year_to is not None and result.year_from > result.year_to:
+        result.year_from, result.year_to = result.year_to, result.year_from
+    if result.year_from is not None or result.year_to is not None:
+        result.recent = False  # 연도로 이미 정해진다
+
 
 USER_CONTEXT_MAX_CHARS = 40  # 모델이 길게 쓰더라도 여기서 자른다
 STANDALONE_MAX_CHARS = 300
@@ -1112,13 +1172,14 @@ class ClaudeIntentAnalyzer:
         fast = fast_path_intent(question)
         if fast is not None:
             return fast
-        content = f"<message>{_escape(question)}</message>"
+        # 오늘 날짜: "작년 인터뷰"처럼 연도를 거꾸로 셀 때만 쓴다
+        content = f"<today>{date.today().isoformat()}</today>\n<message>{_escape(question)}</message>"
         if previous_question and previous_question.strip():
             content = f"<previous>{_escape(previous_question.strip())}</previous>\n{content}"
         try:
             response = self._client.messages.create(
                 model=self._model,
-                max_tokens=300,  # 짧은 JSON 하나
+                max_tokens=400,  # 짧은 JSON 하나 (시간·정리 조건 칸이 늘어 300 → 400)
                 system=INTENT_SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": content}],
                 thinking={"type": "disabled"},  # 분류만 하므로 빠르게
@@ -1149,6 +1210,7 @@ class ClaudeIntentAnalyzer:
         result.wants_other = result.wants_other and result.standalone_question is not None
         if result.intent != "career_question":
             result.question_type = "experience"
+        clean_time_conditions(result)
         if result.intent != "mentor_request":
             result.points_at_shown, result.shown_index = False, None
         # 범위 밖 칸은 out_of_scope 일 때만. 종류를 안 골랐으면 other, 모르는 분야 code 는 버린다 (버튼을 붙이지 않는다)
