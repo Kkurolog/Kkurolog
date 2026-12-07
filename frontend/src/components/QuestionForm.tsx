@@ -56,11 +56,12 @@ export default function QuestionForm({
     }
   }
 
+  // 휴대폰: 높이 44px (테두리 2 + 위아래 여백 2 + 보내기 버튼 36). 넓은 화면은 72px 그대로
   return (
     <div className="flex w-full flex-col gap-1.5">
     <form
       onSubmit={handleSubmit}
-      className="flex min-h-14 w-full items-center gap-2 rounded-[28px] border-2 border-brand bg-surface py-2 pr-2 pl-5 focus-within:shadow-[0_0_0_4px_var(--color-sky)] sm:min-h-[72px] sm:gap-3 sm:rounded-[36px] sm:py-3 sm:pr-3 sm:pl-7"
+      className="flex min-h-11 w-full items-center gap-2 rounded-[22px] border-2 border-brand bg-surface py-0.5 pr-0.5 pl-4 focus-within:shadow-[0_0_0_4px_var(--color-sky)] sm:min-h-[72px] sm:gap-3 sm:rounded-[36px] sm:py-3 sm:pr-3 sm:pl-7"
     >
       <label htmlFor="question" className="sr-only">
         질문
@@ -87,13 +88,13 @@ export default function QuestionForm({
         type="submit"
         disabled={loading || typing || !value.trim() || tooLong}
         aria-label={loading ? "답변을 준비하는 중" : "보내기"}
-        className="inline-flex size-11 shrink-0 items-center justify-center self-end rounded-full sm:size-12 bg-brand text-white transition-transform hover:bg-brand-dark enabled:active:scale-90 disabled:bg-brand/35"
+        className="inline-flex size-9 shrink-0 items-center justify-center self-end rounded-full sm:size-12 bg-brand text-white transition-transform hover:bg-brand-dark enabled:active:scale-90 disabled:bg-brand/35"
       >
-        <ArrowUpIcon className="size-6" />
+        <ArrowUpIcon className="size-5 sm:size-6" />
       </button>
     </form>
       {tooLong && (
-        <p id="question-too-long" role="alert" className="px-5 text-sm leading-5 text-danger-dark sm:px-7">
+        <p id="question-too-long" role="alert" className="px-4 text-sm leading-5 text-danger-dark sm:px-7">
           {LONG_QUESTION_MESSAGE}
         </p>
       )}

@@ -32,6 +32,13 @@ function Tooltip({ label, side = "right" }: { label: string; side?: "right" | "b
 }
 
 // 휴대폰에서는 손가락으로 누르기 쉽게 44px, 넓은 화면 레일에서는 36px
+// 휴대폰 위쪽 막대(진한 파랑)의 버튼: 44px, 옅은 흰 바탕으로 버튼 모양이 보이게
+const mobileBarButton =
+  "inline-flex size-11 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/25 active:bg-white/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
+// 휴대폰 위쪽 막대의 로고·글자 크기 (사이드바 머리의 max-sm: 값과 같게 둔다)
+const MOBILE_LOGO = "size-8";
+const MOBILE_WORDMARK = "font-display text-[22px] leading-none text-white";
+
 const iconButton =
   "group relative inline-flex size-11 items-center justify-center rounded-xl text-brand hover:bg-surface focus-visible:bg-surface focus-visible:outline-none sm:size-9";
 
@@ -95,30 +102,32 @@ export default function NavBar() {
 
   return (
     <>
-      {/* 휴대폰: 위쪽 막대. 손가락으로 누르기 쉽게 버튼은 44px. 노치에 가리지 않게 위쪽 안전 영역만큼 띄운다 */}
-      <header data-intro="fade" className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b-2 border-brand bg-sky px-2 pt-[env(safe-area-inset-top)] sm:hidden">
+      {/* 휴대폰: 위쪽 막대. 진한 파랑 바탕 + 흰 글자로 눈에 띄게 한다 (높이 56px + 아래 선 2px = 58px, 배경 줄과 맞춘 자리라 바꾸지 않는다).
+          손가락으로 누르기 쉽게 버튼은 44px, 버튼인 걸 알 수 있게 옅은 흰 바탕을 깐다. 노치에 가리지 않게 위쪽 안전 영역만큼 띄운다 */}
+      <header data-intro="fade" className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b-2 border-brand-dark bg-brand px-2 pt-[env(safe-area-inset-top)] sm:hidden">
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="메뉴 열기"
           data-tour="mobile-menu"
-          className="inline-flex size-11 items-center justify-center rounded-xl text-brand active:bg-surface"
+          className={mobileBarButton}
         >
-          <MenuIcon className="size-6" />
+          <MenuIcon className="size-7" />
         </button>
-        {/* '꾸로록' 글자를 화면 한가운데에 두고, 로고는 글자 왼쪽에 붙인다 (로고까지 묶어 가운데에 두면 글자가 오른쪽으로 밀려 보인다) */}
+        {/* '꾸로록' 글자를 화면 한가운데에 두고, 로고는 글자 왼쪽에 붙인다 (로고까지 묶어 가운데에 두면 글자가 오른쪽으로 밀려 보인다).
+            로고·글자 크기는 사이드바 머리(휴대폰)와 같다 */}
         <Link href="/" onClick={handleGoHome} aria-label="꾸로록 메인으로" className="relative flex h-14 items-center">
-          <Logo className="absolute top-1/2 right-full mr-2 size-8 -translate-y-1/2" />
-          <span className="font-display text-xl text-brand">꾸로록</span>
+          <Logo className={`absolute top-1/2 right-full mr-2 -translate-y-1/2 ${MOBILE_LOGO}`} />
+          <span className={MOBILE_WORDMARK}>꾸로록</span>
         </Link>
         <button
           type="button"
           onClick={handleNewChat}
           aria-label="새 채팅"
           data-tour="mobile-new-chat"
-          className="inline-flex size-11 items-center justify-center rounded-xl text-brand active:bg-surface"
+          className={mobileBarButton}
         >
-          <NewChatIcon className="size-6" />
+          <NewChatIcon className="size-7" />
         </button>
       </header>
 
@@ -175,17 +184,23 @@ export default function NavBar() {
             data-intro="fade"
             data-tour="sidebar"
             aria-label="사이드바"
-            className="fixed inset-y-0 left-0 z-40 flex w-[280px] max-w-[85vw] flex-col border-r-2 border-brand bg-sky pt-[env(safe-area-inset-top)] lg:sticky lg:top-0 lg:z-20 lg:-ml-[72px] lg:h-screen lg:shrink-0 motion-safe:animate-slide-left"
+            className="fixed inset-y-0 left-0 z-40 flex w-[280px] max-w-[85vw] flex-col border-r-2 border-brand bg-sky sm:pt-[env(safe-area-inset-top)] lg:sticky lg:top-0 lg:z-20 lg:-ml-[72px] lg:h-screen lg:shrink-0 motion-safe:animate-slide-left"
           >
-            <div className="flex items-center justify-between px-[18px] pt-5">
-              <Link href="/" onClick={handleGoHome} aria-label="꾸로록 메인으로" className="flex items-center gap-2.5">
-                <Logo />
-                <span className="font-display text-2xl text-brand">꾸로록</span>
-              </Link>
-              <button type="button" onClick={() => setOpen(false)} aria-label="사이드바 닫기" className={iconButton}>
-                <SidebarIcon className="size-6" />
-                <Tooltip label="사이드바 닫기" side="bottom" />
-              </button>
+            {/* 머리. 휴대폰에서는 위쪽 막대와 같은 진한 파랑·높이(56px + 선 2px)·로고 크기로 맞춘다 */}
+            <div className="max-sm:border-b-2 max-sm:border-brand-dark max-sm:bg-brand max-sm:pt-[env(safe-area-inset-top)]">
+              <div className="flex items-center justify-between px-[18px] pt-5 max-sm:h-14 max-sm:pt-0 max-sm:pr-2 max-sm:pl-4">
+                <Link href="/" onClick={handleGoHome} aria-label="꾸로록 메인으로" className="flex items-center gap-2.5 max-sm:gap-2">
+                  <Logo className="size-9 max-sm:size-8" />
+                  <span className="font-display text-2xl text-brand max-sm:text-[22px] max-sm:leading-none max-sm:text-white">꾸로록</span>
+                </Link>
+                <button type="button" onClick={() => setOpen(false)} aria-label="사이드바 닫기" className={`${iconButton} max-sm:hidden`}>
+                  <SidebarIcon className="size-6" />
+                  <Tooltip label="사이드바 닫기" side="bottom" />
+                </button>
+                <button type="button" onClick={() => setOpen(false)} aria-label="사이드바 닫기" className={`${mobileBarButton} sm:hidden`}>
+                  <CloseIcon className="size-7" />
+                </button>
+              </div>
             </div>
 
             <nav data-tour="sidebar-menu" className="mt-[18px] flex flex-col gap-1 px-3">
