@@ -904,3 +904,57 @@ def test_about_contact_explains_mail_delivery_without_contacts():
     assert "운영팀이 볼 수 있어요" in body  # 관리자 화면은 첫 왕복(학생 문의 + 선배 첫 답장)을 보여 준다
     assert "@" not in body and not re.search(r"\d{3}", body)
     assert ABOUT["contact"].follow_ups == ["멘토 추천해줘", "내 질문은 저장돼?"]
+
+
+# ---- 대화 제목 (title): 의도 분석이 질문을 짧게 줄여 준다. 화면(lib/useChat.ts)이 대화 목록 제목으로 쓴다 ----
+
+
+def test_title_is_in_schema_and_required():
+    import app.rag.intent as intent_module
+
+    assert "title" in intent_module.INTENT_SCHEMA["properties"]
+    assert "title" in intent_module.INTENT_SCHEMA["required"]  # json_schema 형식은 모든 칸이 required 에 있어야 한다
+
+
+def test_clean_title_trims_and_drops_unsafe():
+    from app.rag.intent import clean_title
+
+    assert clean_title("  “대학 대신 취업한 이유”  ") == "대학 대신 취업한 이유"
+    assert clean_title("꾸로록 소개.") == "꾸로록 소개"  # 끝의 마침표·물음표는 뗀다
+    assert clean_title("가" * 20) == "가" * 20
+    assert clean_title("가" * 21) is None  # 길면 자르지 않고 버린다 → 화면이 질문 글로 정한다
+    assert clean_title("test@example.com 문의") is None
+    assert clean_title("010-1234-5678") is None
+    assert clean_title("   ") is None and clean_title(None) is None
+    assert clean_title("?!") is None
+
+
+def test_claude_analyzer_keeps_title_for_career_question():
+    payload = {"intent": "career_question", "title": "대학 대신 취업한 이유", "emotional_state": "none"}
+    result = analyzer_with(json_response(payload))[0].analyze("대학 대신 취업한 선배는 왜 그랬어?")
+    assert result.title == "대학 대신 취업한 이유"
+
+
+def test_claude_analyzer_drops_title_for_waiting_intents_and_emotions():
+    for intent in ("greeting", "smalltalk", "unclear"):
+        payload = {"intent": intent, "title": "아무 제목", "emotional_state": "none"}
+        assert analyzer_with(json_response(payload))[0].analyze("음 그냥 심심해서").title is None
+    # 감정 안내로 답하는 말은 제목을 두지 않는다 (화면이 중립 제목으로 고정한다)
+    payload = {"intent": "smalltalk", "title": "요즘 힘든 마음", "emotional_state": "T2", "feeling": "힘듦"}
+    assert analyzer_with(json_response(payload))[0].analyze("요즘 좀 힘들어").title is None
+    # T4(감정이 붙은 진로 고민)는 진로 주제만 담은 제목을 남긴다
+    payload = {"intent": "career_question", "title": "진로 정하는 법", "emotional_state": "T4", "feeling": "막막"}
+    assert analyzer_with(json_response(payload))[0].analyze("진로가 막막한데 어떻게 정했어?").title == "진로 정하는 법"
+
+
+def test_claude_analyzer_drops_too_long_title():
+    payload = {"intent": "career_question", "title": "가" * 25, "emotional_state": "none"}
+    assert analyzer_with(json_response(payload))[0].analyze("창업한 선배 있어?").title is None
+
+
+def test_pipeline_passes_title_to_response():
+    intent = IntentResult(intent="career_question", title="창업 선배 이야기")
+    p, _, _ = pipeline_with(intent)
+    result = p.answer("창업한 선배 이야기 들려줘")
+    assert result.title == "창업 선배 이야기"
+    assert to_ask_response(result).title == "창업 선배 이야기"

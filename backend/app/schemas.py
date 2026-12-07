@@ -235,6 +235,13 @@ class AskResponse(BaseModel):
             "질문 기록(ask_logs)에 질문과 함께 저장한다"
         ),
     )
+    title: str | None = Field(
+        None,
+        description=(
+            "대화 목록에 보일 제목 (질문을 15자 안팎으로 줄인 명사구, 예: '대학 대신 취업한 이유'). "
+            "인사·잡담·애매한 말, 감정 안내로 답하는 말이거나 분석하지 않았으면 null → 화면이 질문 글로 제목을 정한다"
+        ),
+    )
     about_aspect: AboutAspect | None = Field(
         None,
         description=(
