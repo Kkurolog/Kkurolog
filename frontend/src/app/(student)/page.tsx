@@ -263,7 +263,7 @@ export default function Home() {
     <div className="flex min-w-0 flex-1">
       {/* bg-canvas: 채팅 화면에서는 화면 전체에 깔린 노트 줄(PaperLines)을 가린다 (C안). 줄은 선배 이야기 본문에만 긋는다 → AnswerCards 의 note-lines */}
       <main className="flex min-w-0 flex-1 flex-col bg-canvas">
-        <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col gap-8 px-4 pt-6 pb-6 sm:px-5 sm:pt-12">
+        <div className="mx-auto flex w-full max-w-[768px] flex-1 flex-col gap-8 px-4 pt-6 pb-6 sm:px-5 sm:pt-12">
           {messages.map((message, i) => (
             <ChatMessageView
               key={message.id}
@@ -284,7 +284,7 @@ export default function Home() {
         {/* 입력창은 화면 아래에 붙어 있게 한다 */}
         <div className="sticky bottom-0 bg-canvas">
           {/* 아이폰 홈 막대에 가리지 않게 아래쪽 안전 영역만큼 더 띄운다 */}
-          <div className="mx-auto w-full max-w-[680px] px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-4 sm:pb-6">
+          <div className="mx-auto w-full max-w-[768px] px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-4 sm:pb-6">
             <QuestionForm
               value={draft}
               onChange={setDraft}
