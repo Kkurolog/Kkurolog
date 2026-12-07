@@ -72,9 +72,9 @@ export default function MentorCard({ mentor, onContact, reason, order = 1, face 
           </h3>
           {/* 둘째 줄: "{경험}이 있어서 추천해요." 경험 부분만 굵게 + 답변 제목과 같은 형광펜(글자 아래쪽 절반) */}
           {why && (
-            <p className="mt-0.5 text-sm leading-[22px] text-c-card-body">
+            <p className="mt-1 text-sm leading-5 text-c-card-body">
               {why.experience && (
-                <strong className="box-decoration-clone bg-[linear-gradient(transparent_50%,var(--color-c-highlight)_50%,var(--color-c-highlight)_92%,transparent_92%)] -mx-[3px] px-[3px] font-bold text-c-navy">
+                <strong className="box-decoration-clone bg-[linear-gradient(transparent_50%,var(--color-c-highlight)_50%,var(--color-c-highlight)_90%,transparent_90%)] -mx-[3px] px-[3px] font-bold text-c-navy">
                   {why.experience}
                 </strong>
               )}
@@ -90,9 +90,9 @@ export default function MentorCard({ mentor, onContact, reason, order = 1, face 
           aria-label={mentor.available ? `${mentor.name}에게 메일 보내기` : `${mentor.name}은(는) 지금 연락을 받지 않아요`}
           title={mentor.available ? "메일 보내기" : "지금은 연락을 받지 않아요"}
           // 휴대폰에서 손가락으로 누르기 쉽게 높이 44px, 넓은 화면에서는 40px
-          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border-[1.5px] border-c-blue bg-surface px-[18px] text-sm font-bold whitespace-nowrap text-c-blue hover:bg-sky focus-visible:bg-sky disabled:pointer-events-none disabled:opacity-30 sm:h-10"
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-[7px] rounded-full border-[1.5px] border-c-blue bg-surface px-[18px] text-sm font-bold whitespace-nowrap text-c-blue hover:bg-sky focus-visible:bg-sky disabled:pointer-events-none disabled:opacity-30 sm:h-10"
         >
-          <MailIcon className="size-[18px]" />
+          <MailIcon className="size-[15px]" />
           메일 보내기
         </button>
       </div>

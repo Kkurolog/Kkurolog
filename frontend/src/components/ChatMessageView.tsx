@@ -198,10 +198,10 @@ export default function ChatMessageView({
           {!cards && <SourceLinks sources={message.sources} onOpenSource={onOpenSource} />}
           {message.mentors.length === 0 && <p>지금은 연락할 수 있는 멘토를 찾지 못했어요.</p>}
           <MentorGrid mentors={message.mentors} onContact={onContact} />
-          <p className="text-sm leading-6">
+          <p className="mt-1 text-[15px] leading-[22px]">
             <Link
               href="/mentors"
-              className="inline-flex items-center gap-0.5 font-bold text-c-blue underline-offset-4 hover:underline focus-visible:underline"
+              className="inline-flex items-center gap-[3px] font-bold text-c-blue underline-offset-4 hover:underline focus-visible:underline"
             >
               멘토 리스트에서 더 찾아보기
               <ChevronRightIcon className="size-[15px]" />
