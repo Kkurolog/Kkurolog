@@ -290,12 +290,15 @@ async function loadMentors(): Promise<Mentor[]> {
 export type MentorRecommendation = {
   mentor: Mentor;
   reason: string;
+  // 이번 질문과 실제로 맞은 경험 태그 (최대 2개). 맞는 멘토가 없어 대신 보여 줄 때는 빈 목록.
+  // 지금 채팅 카드(C안)는 태그 칩이 없어 쓰지 않는다. 예전에 저장된 대화에는 이 칸이 없을 수 있다
+  matched_tags?: string[];
 };
 
 // /mentors/recommend 응답
 export type RecommendResponse = {
   recommendations: MentorRecommendation[];
-  is_fallback: boolean; // 질문과 맞는 멘토가 없어 '다양한 경험' 멘토를 대신 보여주는지
+  is_fallback: boolean; // 질문과 맞는 멘토가 없어 진로 경로가 서로 다른 멘토를 대신 보여주는지 (matched_tags 는 빈 목록)
 };
 
 // 질문에 맞는 멘토를 추천받는다 (/ask 와 따로 부른다).
