@@ -5,7 +5,7 @@
 "use client";
 
 import { useState } from "react";
-import { AdminApiError, getLogoutReason, login } from "@/lib/adminApi";
+import { ADMIN_DEMO_ENABLED, AdminApiError, getLogoutReason, login, startAdminDemo } from "@/lib/adminApi";
 import Logo from "../Logo";
 import PaperLines from "../PaperLines";
 
@@ -45,7 +45,8 @@ export default function AdminLogin() {
           id="admin-password"
           type="password"
           autoComplete="current-password"
-          autoFocus
+          autoFocus={!ADMIN_DEMO_ENABLED}
+          disabled={ADMIN_DEMO_ENABLED}
           value={password}
           onChange={(e) => {
             setPassword(e.target.value);
@@ -65,16 +66,25 @@ export default function AdminLogin() {
           role={message ? "alert" : undefined}
           className={`flex h-10 w-full items-center px-2 text-[13px] ${isError ? "text-danger" : "text-body"}`}
         >
-          {message}
+          {ADMIN_DEMO_ENABLED ? "가상 데이터로 관리자 기능을 둘러볼 수 있어요." : message}
         </p>
 
         <button
           type="submit"
-          disabled={!password || busy}
+          disabled={ADMIN_DEMO_ENABLED || !password || busy}
           className="h-14 w-full rounded-full bg-brand text-[16px] font-bold text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
         >
           {busy ? "확인하는 중…" : "로그인"}
         </button>
+        {ADMIN_DEMO_ENABLED && (
+          <button
+            type="button"
+            onClick={startAdminDemo}
+            className="mt-3 h-14 w-full rounded-full bg-brand text-[16px] font-bold text-white hover:bg-brand-dark"
+          >
+            테스트 모드로 들어가기
+          </button>
+        )}
       </form>
     </main>
   );

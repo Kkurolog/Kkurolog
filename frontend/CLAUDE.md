@@ -41,7 +41,8 @@ frontend/src/
 │  └─ admin/              # 관리자 화면 조각: AdminShell(틀·사이드바), AdminLogin, InquiryDetailModal(문의 상세 창, 메일 쓰기 창과 같은 톤), QuestionDetailModal(학생 질문 상세 창: 답변·평가·전달된 글·시간·토큰), ReviewTable(확인 필요 표), MentorFormModal, MailPreview(메일 설정 저장 전 미리보기: backend/app/mail/templates.py 와 같은 메일 모양), ImportReview(인터뷰 검토), ImportScanReview(인터뷰 원문 확인: 상태 cleaning 일 때 검토 화면 대신. 찾은 곳마다 빼기·가리기·고쳐 쓰기·그대로), importUi(인터뷰 화면 공용: 상태 pill·화면 틀·Section·Field·버튼 모양), ui(표·pill·쪽 번호)
 └─ lib/
    ├─ api.ts              # backend 호출 함수 + 응답 타입 (backend/app/schemas.py와 맞춤)
-   ├─ adminApi.ts         # 관리자 API 호출 + 타입 (backend/app/admin/models.py와 맞춤). token 은 sessionStorage, 401 이면 로그아웃
+   ├─ adminApi.ts         # 관리자 API 호출 + 타입 (backend/app/admin/models.py와 맞춤). token 은 sessionStorage, 401 이면 로그아웃. `NEXT_PUBLIC_ADMIN_DEMO=true` 면 backend 대신 `lib/demo/` 를 부른다
+   ├─ demo/               # 관리자 테스트 모드(체험용): 브라우저 안의 가짜 관리자 서버. adminDemo(주소별 처리), fixtures(가짜 문의·멘토·질문), demoImports(인터뷰 넣기), scanRules(backend ingest/scan.py 규칙을 옮긴 것), sampleImport.json(`scripts/bake_admin_demo.py` 로 만든 예시 분석 결과). 예시 원문은 `public/demo/sample-interview.txt`
    ├─ importChecks.ts     # 인터뷰 넣기: 공개 전 남은 할 일(backend draft.publish_problems 와 같은 규칙), txt 읽기(UTF-8/EUC-KR)
    ├─ tags.ts             # 태그 code → 한글 이름 (docs/TAGS.md 와 같게)
    ├─ mentor.ts           # 멘토를 학생 화면에 소개하는 한 줄 (mentorStatusLine: 연결된 인터뷰 인물의 근황이 있으면 그것, 없으면 경로 요약). 편지봉투·추천 카드·연락하기 창이 같이 쓴다
@@ -69,6 +70,9 @@ frontend/src/
 - 학생(미성년자) 이름·메일은 필요한 곳에만 보여주고 `console.log` 로 찍지 않는다. 학생 질문 기록(이름 없이 저장된 질문·답변)도 마찬가지로 찍지 않고, 브라우저 저장소에 남기지 않는다.
 - 학생용 사이드바(NavBar)는 `/admin` 에서 스스로 숨는다. 학생 화면에 `/admin` 링크를 두지 않는다.
 - 진짜 보안은 backend(`require_admin`)가 지킨다. 화면에서 막는 건 보여주기만이다.
+- **테스트 모드** (`NEXT_PUBLIC_ADMIN_DEMO=true`): 로그인 대신 '테스트 모드로 들어가기' 버튼 → 지어낸 데이터로 관리자 기능을 모두 눌러 볼 수 있다. backend·DB·AI 를 부르지 않고, 바꾼 내용은 그 탭에만 있다가 새로고침하면 사라진다. 실제 관리자 화면과 **다른 배포(또는 로컬)**에서만 켠다. 켜면 진짜 로그인은 막힌다.
+  - 관리자 API 응답 모양을 바꾸면 `lib/demo/` 의 가짜 응답도 같이 고친다. backend `ingest/scan.py` 의 적용·검사 규칙을 바꾸면 `lib/demo/scanRules.ts` 도 고친다.
+  - 가짜 데이터에는 실명·실제 메일·실제 학생 질문을 넣지 않는다 (메일은 `example.com`).
 
 ## 실행
 ```bash
