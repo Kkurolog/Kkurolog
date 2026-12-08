@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ArrowLeftIcon, CloseIcon } from "./icons";
 
-// 평소 접힌 크기 / 마우스를 올렸을 때 크기. 휴대폰에서는 '꾸로록이 듣고 있어요'를 가리지 않게 작게
+// 평소 접힌 크기 / 마우스를 올렸을 때 크기. 휴대폰에서는 '눌러서 추천 질문 받기' 문구를 가리지 않게 작게
 const SIZES = { wide: { rest: 96, hover: 128 }, narrow: { rest: 56, hover: 72 } };
 const OPEN_RATIO = 0.3;
 const HINT_KEY = "kkurolog-guide-hint-dismissed"; // 말풍선을 닫았는지 기억하는 브라우저 저장소 이름

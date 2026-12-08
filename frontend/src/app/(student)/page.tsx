@@ -48,7 +48,7 @@ const TYPING_SPEED_MS = 45; // 추천 질문을 한 글자씩 쓰는 간격
 // 대화 전 화면 아래쪽의 꾸로록 캐릭터("빼꼼 꾸로록"): 노란 돔 + 큰 눈 두 개.
 // - 기본: 정면을 보며 가끔 깜빡인다
 // - 듣는 중: 입력창에 초점이 있거나 글을 쓰는 동안 눈동자가 입력창의 글 끝을 따라간다
-// 누르면 추천 질문을 입력창에 써 준다. 마우스를 올리면 살짝 올라오고 안내 문구가 바뀐다.
+// 누르면 추천 질문을 입력창에 써 준다. 아래 안내 문구는 처음부터 '눌러서 추천 질문 받기'이고(쓰는 동안만 바뀐다), 마우스를 올리면 살짝 올라온다.
 function KkuroCharacter({
   onClick,
   typing,
@@ -78,10 +78,7 @@ function KkuroCharacter({
           className="absolute top-[clamp(12px,3dvh,32px)] left-1/2 h-[clamp(60px,13dvh,104px)] -translate-x-1/2 lg:top-12 lg:h-[140px]"
         />
         <span data-intro="fade" className="absolute top-[calc(clamp(120px,24dvh,200px)-40px)] left-1/2 -translate-x-1/2 text-sm font-bold whitespace-nowrap text-brand sm:text-[15px] lg:top-[218px]">
-          <span className="group-hover:hidden group-focus-visible:hidden">
-            {typing ? "꾸로록이 질문을 쓰고 있어요" : "꾸로록이 듣고 있어요"}
-          </span>
-          <span className="hidden group-hover:inline group-focus-visible:inline">눌러서 추천 질문 받기</span>
+          {typing ? "꾸로록이 질문을 쓰고 있어요" : "눌러서 추천 질문 받기"}
         </span>
       </button>
     </div>
