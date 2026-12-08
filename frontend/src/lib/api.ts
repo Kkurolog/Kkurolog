@@ -181,48 +181,125 @@ export class AskError extends Error {
 // [추가] backend 가 받는 질문 길이 (backend/app/schemas.py AskRequest.question 의 max_length 와 같게)
 export const QUESTION_MAX_CHARS = 1000;
 
-// 질문을 backend로 보내고 답변을 받아온다. 실패하면 AskError 를 던진다.
-export async function askQuestion(question: string, context: AskContext = {}): Promise<AskResponse> {
+// /ask 와 /ask/stream 에 보내는 요청 (몸통·머리글이 같다)
+function askInit(question: string, context: AskContext): RequestInit {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const clientId = getClientId(); // [추가]
   if (clientId) headers["X-Client-Id"] = clientId;
+  return {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      question,
+      previous_question: context.previousQuestion ?? null,
+      previous_answer: context.previousAnswer ? context.previousAnswer.slice(0, 6000) : null, // backend 가 받는 최대 길이
+      seen_source_ids: (context.seenSourceIds ?? []).slice(-60), // backend 가 받는 최대 개수
+      safety_notice_shown: context.safetyNoticeShown ?? false,
+      crisis_notice_shown: context.crisisNoticeShown ?? false,
+      more_hint_shown: context.moreHintShown ?? false,
+      previous_source_ids: (context.previousSourceIds ?? []).slice(0, 10),
+    }),
+    signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
+  };
+}
 
+// fetch 자체가 실패했을 때 (응답을 받기 전). 실패한 까닭을 종류로 나눠 던진다. 학생에게 보일 문구는 useChat 이 정한다
+function networkError(err: unknown): AskError {
+  if (err instanceof DOMException && err.name === "TimeoutError") return new AskError("timeout", null);
+  // 서버에 아예 닿지 못한 경우 (잠든 서버가 깨어나는 중이거나 인터넷이 끊김)
+  return new AskError("waking", null);
+}
+
+// 응답이 성공(2xx)이 아닐 때
+async function statusError(res: Response): Promise<AskError> {
+  // 429(질문 횟수 초과)는 backend 가 한국어 안내(detail)를 보내준다.
+  if (res.status === 429) {
+    const body = await res.json().catch(() => null);
+    return new AskError("limit", 429, typeof body?.detail === "string" ? body.detail : "잠시 후 다시 시도해 주세요.");
+  }
+  if (res.status === 422) return new AskError("input", 422);
+  // 502·503·504: 우리 서버가 아니라 그 앞단이 대신 답한 것. 서버가 깨어나는 동안 온다
+  if (res.status === 502 || res.status === 503 || res.status === 504) return new AskError("waking", res.status);
+  return new AskError("server", res.status);
+}
+
+// 질문을 backend로 보내고 답변을 받아온다. 실패하면 AskError 를 던진다.
+export async function askQuestion(question: string, context: AskContext = {}): Promise<AskResponse> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/ask`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        question,
-        previous_question: context.previousQuestion ?? null,
-        previous_answer: context.previousAnswer ? context.previousAnswer.slice(0, 6000) : null, // backend 가 받는 최대 길이
-        seen_source_ids: (context.seenSourceIds ?? []).slice(-60), // backend 가 받는 최대 개수
-        safety_notice_shown: context.safetyNoticeShown ?? false,
-        crisis_notice_shown: context.crisisNoticeShown ?? false,
-        more_hint_shown: context.moreHintShown ?? false,
-        previous_source_ids: (context.previousSourceIds ?? []).slice(0, 10),
-      }),
-      signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
-    });
+    res = await fetch(`${API_URL}/ask`, askInit(question, context));
   } catch (err) {
-    // [수정] 실패한 까닭을 종류로 나눠 던진다. 학생에게 보일 문구는 useChat 이 정한다
-    if (err instanceof DOMException && err.name === "TimeoutError") throw new AskError("timeout", null);
-    // 서버에 아예 닿지 못한 경우 (잠든 서버가 깨어나는 중이거나 인터넷이 끊김)
-    throw new AskError("waking", null);
+    throw networkError(err);
   }
-
-  if (!res.ok) {
-    // 429(질문 횟수 초과)는 backend 가 한국어 안내(detail)를 보내준다.
-    if (res.status === 429) {
-      const body = await res.json().catch(() => null);
-      throw new AskError("limit", 429, typeof body?.detail === "string" ? body.detail : "잠시 후 다시 시도해 주세요.");
-    }
-    if (res.status === 422) throw new AskError("input", 422);
-    // 502·503·504: 우리 서버가 아니라 그 앞단이 대신 답한 것. 서버가 깨어나는 동안 온다
-    if (res.status === 502 || res.status === 503 || res.status === 504) throw new AskError("waking", res.status);
-    throw new AskError("server", res.status);
-  }
+  if (!res.ok) throw await statusError(res);
   return res.json();
+}
+
+// [추가] 답을 기다리는 동안 backend 가 알려 주는 진행 단계 (backend/app/schemas.py AskProgress 와 같게)
+//   start     : 요청을 받았다
+//   searching : 질문 분석이 끝나 선배 글을 찾기 시작했다. format = 답의 모양, topic = 질문 주제 (감정이 섞인 질문이면 없음)
+//   writing   : 글을 찾아 답을 쓰기 시작했다. posts = 찾은 글 수, seniors = 그 글을 쓴 선배 수
+// 고정 문구(인사·감정 안내 등)로 끝나는 질문은 start 뒤에 바로 답이 온다.
+export type AskProgress = {
+  stage: "start" | "searching" | "writing";
+  format?: "paragraph" | "cards" | "mixed" | null;
+  topic?: string | null;
+  posts?: number | null;
+  seniors?: number | null;
+};
+
+// /ask/stream 이 보내는 한 줄 (NDJSON)
+type StreamLine = ({ type: "progress" } & AskProgress) | { type: "answer"; answer: AskResponse } | { type: "error" };
+
+// [추가] 질문을 보내고, 기다리는 동안 진행 단계를 onProgress 로 알려 준다 (/ask/stream). 답은 /ask 와 같다.
+// - backend 가 아직 /ask/stream 을 모르면(404·405, 예전 서버) /ask 로 다시 보낸다 (진행 단계 없이)
+// - 스트림이 답 없이 끊기거나 backend 가 error 줄을 보내면 '서버 오류'로 본다
+export async function askQuestionStream(
+  question: string,
+  context: AskContext = {},
+  onProgress?: (progress: AskProgress) => void,
+): Promise<AskResponse> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/ask/stream`, askInit(question, context));
+  } catch (err) {
+    throw networkError(err);
+  }
+  if (res.status === 404 || res.status === 405) return askQuestion(question, context);
+  if (!res.ok) throw await statusError(res);
+
+  const got: { answer: AskResponse | null } = { answer: null }; // 마지막 줄의 답 (아래 handle 이 채운다)
+  const handle = (line: string) => {
+    if (!line.trim()) return;
+    const event = JSON.parse(line) as StreamLine;
+    if (event.type === "progress") onProgress?.(event);
+    else if (event.type === "answer") got.answer = event.answer;
+    else throw new AskError("server", res.status, "답변 스트림 오류");
+  };
+  try {
+    if (!res.body) {
+      (await res.text()).split("\n").forEach(handle); // 스트림을 못 읽는 브라우저: 다 받은 뒤 한꺼번에
+    } else {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const parts = buffer.split("\n");
+        buffer = parts.pop() ?? ""; // 아직 끝나지 않은 줄은 다음 조각과 이어 붙인다
+        parts.forEach(handle);
+        if (done) break;
+      }
+      handle(buffer);
+    }
+  } catch (err) {
+    if (err instanceof AskError) throw err;
+    if (err instanceof DOMException && err.name === "TimeoutError") throw new AskError("timeout", null);
+    throw new AskError("server", res.status, "답변 스트림이 끊겼어요");
+  }
+  if (!got.answer) throw new AskError("server", res.status, "답변 없이 스트림이 끝났어요");
+  return got.answer;
 }
 
 // ---- 답변 평가 (좋아요·싫어요). backend/app/schemas.py 의 FeedbackRequest 와 맞춘다 ----

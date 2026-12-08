@@ -29,6 +29,8 @@ frontend/src/
 │  ├─ FirstVisitIntro.tsx # 처음 방문 인트로 (이 브라우저로 처음 온 사람, 메인 화면에서 한 번): 노트 종이 → 노란 돔이 올라와 깜빡·두리번 → 꾸로록 말풍선 첫 인사(온보딩 투어 시작 화면) + 회색 막, 화면 요소는 같이 페이드인 (투어를 이미 봤으면 첫 인사 없이 메인 화면). app/layout.tsx 의 <head> 스크립트가 처음인지 먼저 판단
 │  ├─ QuestionForm.tsx    # 질문 입력창 + 보내기 (Enter 보내기, Shift+Enter 줄바꿈)
 │  ├─ ChatMessageView.tsx # 채팅 메시지 하나 (질문 말풍선 / 답변 글 + 출처 링크 / 근거 부족 시 추천 멘토)
+│  ├─ LoadingStatus.tsx   # 답을 기다리는 동안: 눈 감은 꾸로록 + '지금 하는 일' 한 줄(backend 가 /ask/stream 으로 알려 주는 실제 진행 단계, 못 받으면 타이머 문구) + 뼈대(AnswerSkeleton)
+│  ├─ AnswerSkeleton.tsx  # 답이 올 자리의 뼈대(스켈레톤). 질문 유형을 알면 카드형·문단형·혼합형 모양으로, 글을 찾으면 선배 수만큼 카드
 │  ├─ AnswerFeedback.tsx  # 답변 아래 작은 좋아요·싫어요 (선배 이야기·근거 부족 답변에만, log_id 가 있을 때만). 싫어요를 누르면 이유 4개. 한 번 누르면 고정
 │  ├─ GuidePage.tsx       # 메인 화면 오른쪽 아래 접힌 귀퉁이 → 넘기면 나오는 사용 가이드 (파란 바탕 + 찢은 노트 종이 `public/guide/paper.webp` + 포스트잇 3장)
 │  ├─ SourcePanel.tsx     # 출처 링크를 누르면 오른쪽에 열리는 인터뷰 출처 패널
@@ -41,7 +43,8 @@ frontend/src/
 │  ├─ PaperLines.tsx      # 노트 줄 바탕. 화면에 고정된 층(position: fixed)이라 스크롤해도 줄은 그대로. 학생 화면 공통 틀·없는 주소·관리자 로그인에서 쓴다
 │  └─ admin/              # 관리자 화면 조각: AdminShell(틀·사이드바), AdminLogin, InquiryDetailModal(문의 상세 창, 메일 쓰기 창과 같은 톤), QuestionDetailModal(학생 질문 상세 창: 답변·평가·전달된 글·시간·토큰), ReviewTable(확인 필요 표), MentorFormModal, MailPreview(메일 설정 저장 전 미리보기: backend/app/mail/templates.py 와 같은 메일 모양), ImportReview(인터뷰 검토), ImportScanReview(인터뷰 원문 확인: 상태 cleaning 일 때 검토 화면 대신. 찾은 곳마다 빼기·가리기·고쳐 쓰기·그대로), importUi(인터뷰 화면 공용: 상태 pill·화면 틀·Section·Field·버튼 모양), ui(표·pill·쪽 번호)
 └─ lib/
-   ├─ api.ts              # backend 호출 함수 + 응답 타입 (backend/app/schemas.py와 맞춤)
+   ├─ api.ts              # backend 호출 함수 + 응답 타입 (backend/app/schemas.py와 맞춤). 질문은 askQuestionStream(/ask/stream, 진행 단계를 받으며 기다림. 예전 서버면 /ask 로)
+   ├─ reveal.ts           # 방금 받은 답변을 덩어리별(제목 → 비교 → 선배 이름 줄 → 문단 → 출처)로 차례차례 나타나게 하는 도우미 (globals.css chunk-in)
    ├─ adminApi.ts         # 관리자 API 호출 + 타입 (backend/app/admin/models.py와 맞춤). token 은 sessionStorage, 401 이면 로그아웃. 테스트 모드에 들어가면 backend 대신 `lib/demo/` 를 부른다
    ├─ demo/               # 관리자 테스트 모드(체험용): 브라우저 안의 가짜 관리자 서버. adminDemo(주소별 처리), fixtures(가짜 문의·멘토·질문), demoImports(인터뷰 넣기), scanRules(backend ingest/scan.py 규칙을 옮긴 것), sampleImport.json(`scripts/bake_admin_demo.py` 로 만든 예시 분석 결과). 예시 원문은 `public/demo/sample-interview.txt`
    ├─ importChecks.ts     # 인터뷰 넣기: 공개 전 남은 할 일(backend draft.publish_problems 와 같은 규칙), txt 읽기(UTF-8/EUC-KR)

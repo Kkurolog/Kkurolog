@@ -25,6 +25,7 @@ RAG 본체: 질문 하나 → RagAnswer.
 import logging
 import re
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -248,6 +249,35 @@ def retrieval_record(found: Retrieval, docs: list[ContextDoc], intent: IntentRes
         "overview": bool(intent and intent.overview),
         "topic_free": bool(intent and intent.topic_free),
     }
+
+
+# ---- 진행 단계 알림 (/ask/stream) ----
+def searching_event(intent: IntentResult | None) -> dict:
+    """검색을 시작할 때 화면에 보내는 알림. 화면은 format 으로 답이 올 자리의 뼈대 모양을 정한다.
+    topic(질문 주제, 예: "대학 대신 취업한 이유")은 감정이 섞이지 않은 질문일 때만 보낸다
+    (감정이 담긴 고민의 주제를 화면에 다시 비추지 않는다)."""
+    plain = intent is not None and intent.emotional_state == "none"
+    return {
+        "stage": "searching",
+        "format": intent.answer_format if intent is not None else None,
+        "topic": intent.title if plain else None,  # 의도 분석이 이미 clean_title 을 거쳤다
+    }
+
+
+def writing_event(docs: list[ContextDoc]) -> dict:
+    """답변 모델을 부르기 직전에 보내는 알림: 넘긴 글 수와 그 글을 쓴 선배 수 (화면이 뼈대 카드 수를 맞춘다)."""
+    people = {(d.chunks[0].person_id if d.chunks and d.chunks[0].person_id else d.source_id) for d in docs}
+    return {"stage": "writing", "posts": len(docs), "seniors": len(people)}
+
+
+def report(progress: Callable[[dict], None] | None, event: dict) -> None:
+    """진행 단계 알림을 보낸다. 알림이 실패해도 답변은 계속 만든다."""
+    if progress is None:
+        return
+    try:
+        progress(event)
+    except Exception as err:
+        logger.warning("진행 단계 알림 실패 (답변은 계속): %s", type(err).__name__)
 
 
 def pick_posts(
@@ -622,6 +652,7 @@ class RagPipeline:
         crisis_notice_shown: bool = False,
         more_hint_shown: bool = False,
         previous_source_ids: list[str] | None = None,
+        progress: Callable[[dict], None] | None = None,
     ) -> RagAnswer:
         """
         previous_question: 같은 대화의 바로 앞 질문. "더 자세히 알려줘" 같은 이어지는 질문을 이해하는 데 쓴다.
@@ -631,6 +662,10 @@ class RagPipeline:
         crisis_notice_shown: 이 대화에서 위기 안내 전체 문구를 이미 보여 줬는지. true 일 때만 위기 안내를 짧게 준다.
         more_hint_shown: 이 대화에서 "다른 선배 이야기도 더 있어요"를 이미 보여 줬는지. 대화당 한 번만 붙인다.
         previous_source_ids: 바로 앞 답변에 쓴 글 번호 (화면에 보인 순서). 멘토 요청에서 '그 선배와 비슷한 멘토'를 고르는 데 쓴다.
+        progress: 진행 단계를 받을 함수 (/ask/stream 이 화면에 흘려 보낸다). None 이면 알리지 않는다.
+          선배 글을 찾아 답하는 길에서만 두 번 부른다 (고정 문구로 끝나는 길은 금방 끝나서 알리지 않는다):
+            {"stage": "searching", "format": 답의 모양 | None, "topic": 질문 주제 | None}  검색 시작 (질문 분석 직후)
+            {"stage": "writing", "posts": 넘긴 글 수, "seniors": 그 글의 선배 수}       답변 모델을 부르기 직전
         """
         # 처리 과정을 trace 에 적어 결과에 붙인다 (질문 기록용. 응답에는 나가지 않는다)
         trace = AnswerTrace(settings={name: getattr(self.settings, name) for name in TRACED_SETTINGS})
@@ -645,6 +680,7 @@ class RagPipeline:
                 crisis_notice_shown,
                 more_hint_shown,
                 previous_source_ids,
+                progress,
             )
         result.trace = trace
         return result
@@ -660,6 +696,7 @@ class RagPipeline:
         crisis_notice_shown: bool,
         more_hint_shown: bool,
         previous_source_ids: list[str] | None,
+        progress: Callable[[dict], None] | None = None,
     ) -> RagAnswer:
         """answer() 의 본체. trace 에는 '어느 길로 끝났는지'와 검색·시간·토큰을 적는다."""
         meta: dict = {}
@@ -762,6 +799,7 @@ class RagPipeline:
                     **meta,
                 )
 
+        report(progress, searching_event(intent))
         try:
             # '다른 선배'를 찾는 말이면 이미 보여 준 글은 빼고 찾는다 ("더 자세히"는 같은 글을 다시 써야 하므로 빼지 않는다)
             wants_other = bool(is_follow_up and intent and intent.wants_other and seen)
@@ -778,6 +816,7 @@ class RagPipeline:
             with timed(trace, "context"):  # 검색된 조각의 앞뒤 조각 붙이기
                 docs = self.build_context(found)
             trace.retrieval = retrieval_record(found, docs, intent, wants_other)
+            report(progress, writing_event(docs))
             # 답변 모델에도 고친 말("자기개발" → "자기계발")로 묻는다. 그대로 두면 '개발' 이야기로 끌려간다
             question = normalize_for_search(question)
             with timed(trace, "generate"):  # 답변 모델

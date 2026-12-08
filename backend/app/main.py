@@ -5,17 +5,23 @@ backend의 시작점. API 주소(라우트)를 정의한다.
 확인:  http://localhost:8000/docs  ← 브라우저에서 API를 직접 눌러볼 수 있다
 """
 
+import json
+import logging
 import os
+import queue
+import threading
 import time
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from app.asklog import recorder as ask_log
 
 from app.asklog.feedback import save_feedback
 from app.schemas import (
+    AskProgress,
     AskRequest,
     AskResponse,
     ContactRequest,
@@ -37,6 +43,8 @@ from app.services.mentors import get_mentor, list_mentors, recommend_mentors
 
 # .env 파일이 있으면 환경변수로 읽어온다
 load_dotenv()
+
+logger = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="꾸로록 API", version="0.1.0")
 
@@ -84,21 +92,96 @@ def ask(request: AskRequest, http_request: Request, background: BackgroundTasks)
          같은 민감 판정(is_sensitive)을 응답의 sensitive 에도 넣는다 (프론트가 대화 제목을 중립으로 둔다).
     """
     started = time.perf_counter()
-    # 위기 신호, 또는 위기 안내 바로 뒤의 짧은 말이면 answer_with_trace 가 바로 고정 안내를 돌려준다 (횟수에 세지 않음)
+    check_ask_limit(request, http_request)
+    return answer_and_log(request, background, started)
+
+
+def check_ask_limit(request: AskRequest, http_request: Request) -> None:
+    """호출 횟수 제한 (넘으면 429). 위기 신호와 위기 안내 바로 뒤의 짧은 말은 세지 않는다 (바로 고정 안내가 나간다)."""
     if not (looks_like_crisis(request.question) or is_crisis_followup(request.question, request.previous_answer)):
         limit_ask(http_request)
+
+
+def answer_and_log(request: AskRequest, background, started: float, progress=None) -> AskResponse:
+    """답변을 만들고 질문 기록을 맡긴다 (/ask 와 /ask/stream 이 같이 쓴다). progress: 진행 단계를 받을 함수."""
     response, trace = answer_with_trace(
         request.question, request.previous_question, request.previous_answer, request.seen_source_ids,
         request.safety_notice_shown,
         request.crisis_notice_shown,
         request.more_hint_shown,
         request.previous_source_ids,
+        progress=progress,
     )
     total_ms = round((time.perf_counter() - started) * 1000)
     # 민감한 답(위기·감정 안내 등)인지. 질문 기록과 같은 기준을 쓴다. 프론트는 이 대화의 제목에 학생 글을 쓰지 않는다
     response.sensitive = ask_log.is_sensitive(response, trace)
     response.log_id = ask_log.schedule(background, request.question, response, trace, total_ms)
     return response
+
+
+class _LaterTasks:
+    """ask_log.schedule 이 맡기는 저장 작업을 모아 두었다가 답을 보낸 뒤 직접 돌린다 (BackgroundTasks 대신).
+    스트리밍 응답은 학생이 중간에 창을 닫으면 BackgroundTasks 가 돌지 않을 수 있어서, 기록이 빠지지 않게 직접 돌린다."""
+
+    def __init__(self):
+        self.tasks = []
+
+    def add_task(self, func, *args, **kwargs):
+        self.tasks.append((func, args, kwargs))
+
+    def run(self):
+        for func, args, kwargs in self.tasks:
+            func(*args, **kwargs)  # ask_log.save 는 스스로 오류를 삼킨다
+
+
+def _ndjson(payload: dict) -> bytes:
+    return (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+@app.post("/ask/stream", responses={200: {"content": {"application/x-ndjson": {}}}})
+def ask_stream(request: AskRequest, http_request: Request) -> StreamingResponse:
+    """
+    /ask 와 같은 답을 주되, 기다리는 동안 진행 단계를 먼저 흘려 보낸다 (한 줄에 JSON 하나, NDJSON).
+      {"type": "progress", "stage": "start"}                                    바로
+      {"type": "progress", "stage": "searching", "format": "cards", "topic": …}  질문 분석이 끝나 글을 찾기 시작
+      {"type": "progress", "stage": "writing", "posts": 3, "seniors": 2}         글을 찾아 답을 쓰기 시작
+      {"type": "answer", "answer": {…/ask 응답과 같은 모양…}}                    마지막 줄
+      {"type": "error"}                                                          답을 만들지 못함 (마지막 줄)
+    고정 문구로 끝나는 질문은 start 다음에 바로 answer 가 온다. 단계 형식: schemas.AskProgress.
+    입력 오류(422)·횟수 초과(429)는 /ask 와 똑같이 스트림을 열기 전에 상태코드로 답한다.
+    AI 호출 수와 비용은 /ask 와 같다 (진행 단계는 이미 하던 일의 순간을 알리기만 한다).
+    """
+    started = time.perf_counter()
+    check_ask_limit(request, http_request)
+    events: queue.Queue = queue.Queue()
+    later = _LaterTasks()
+
+    def progress(event: dict) -> None:
+        events.put(AskProgress(**event).model_dump(mode="json", exclude_none=True))
+
+    def work() -> None:
+        try:
+            response = answer_and_log(request, later, started, progress)
+            events.put({"type": "answer", "answer": response.model_dump(mode="json")})
+        except Exception:
+            # 학생 질문 글은 로그에 남기지 않는다 (오류 종류와 위치만)
+            logger.exception("/ask/stream 답변 실패")
+            events.put({"type": "error"})
+            return
+        later.run()  # 질문 기록 저장: 답을 보낸 뒤에 (저장이 느려도 답은 이미 나갔다)
+
+    def stream():
+        yield _ndjson(AskProgress(stage="start").model_dump(mode="json", exclude_none=True))
+        threading.Thread(target=work, daemon=True).start()
+        while True:
+            event = events.get()
+            yield _ndjson(event)
+            if event["type"] != "progress":
+                return
+
+    # 앞단(프록시)이 모아 두었다가 한꺼번에 보내지 않도록 한다
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(stream(), media_type="application/x-ndjson", headers=headers)
 
 
 @app.post("/ask/feedback", response_model=FeedbackResponse)
