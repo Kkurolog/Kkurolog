@@ -8,13 +8,14 @@
 // 봉투에 마우스를 올리면 편지지가 올라오고, '메일 보내기'를 누르면 메일 작성 창(ContactModal)이 열린다.
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import CategorySheet from "@/components/CategorySheet";
 import ContactModal from "@/components/ContactModal";
 import { ChevronDownIcon } from "@/components/icons";
 import { MiniKkuro } from "@/components/Kkuro";
 import MentorEnvelope from "@/components/MentorEnvelope";
 import { fetchMentors, type Mentor } from "@/lib/api";
+import { TOUR_SAMPLE_MENTORS } from "@/lib/tourMentors";
 
 const ALL = "전체";
 
@@ -42,7 +43,20 @@ function withoutDemoNames(mentors: Mentor[]) {
   return { list: mentors.map((m) => ({ ...m, name: m.name.replace(DEMO_SUFFIX, "") })), allDemo };
 }
 
+// 온보딩 투어가 떠 있는지. 투어는 떠 있는 동안 <html data-tour-open> 을 붙인다 (components/OnboardingTour.tsx)
+function subscribeTourOpen(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-tour-open"] });
+  return () => observer.disconnect();
+}
+// 투어가 없으면 null, 떠 있으면 "" 또는 "envelope"(첫 봉투를 열어 보여 주는 단계)
+const tourState = () => document.documentElement.getAttribute("data-tour-open");
+
 export default function MentorsPage() {
+  // 투어 중에는 서버 목록 대신 늘 예시 선배를 그린다 (lib/tourMentors.ts): 서버가 느려도 투어가 멈추지 않게.
+  // 진짜 목록은 그동안에도 뒤에서 받아 두고, 투어가 끝나면 그걸 보여 준다
+  const tour = useSyncExternalStore(subscribeTourOpen, tourState, () => null);
+  const touring = tour !== null;
   const [mentors, setMentors] = useState<Mentor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +88,7 @@ export default function MentorsPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const { list, allDemo } = withoutDemoNames(mentors);
+  const { list, allDemo } = touring ? { list: TOUR_SAMPLE_MENTORS, allDemo: false } : withoutDemoNames(mentors);
   const categories = toCategories(list);
   const shown = category === ALL ? list : list.filter((m) => m.career_paths.includes(category));
   // 고르기 창의 칩 옆에 붙일 카테고리별 멘토 수
@@ -93,7 +107,7 @@ export default function MentorsPage() {
         </h1>
 
         {/* 불러오는 중·오류·빈 목록: 거꾸로 매달린 꾸로록 */}
-        {(loading || error || mentors.length === 0) && (
+        {!touring && (loading || error || mentors.length === 0) && (
           <div className="flex flex-col items-center gap-5 py-10 text-center" role={error ? "alert" : "status"}>
             <MiniKkuro mood="upside" className="w-40 motion-safe:animate-float" />
             {loading && (
@@ -115,7 +129,7 @@ export default function MentorsPage() {
           </div>
         )}
 
-        {mentors.length > 0 && (
+        {list.length > 0 && (
           <>
             {/* 휴대폰: "카테고리 전체 ⌄" 버튼 36px + 위아래 4px = 44px 가 바탕 줄 칸 가운데에 온다. 누르면 고르기 창이 열린다.
                 넓은 화면: 필 줄. 여러 줄로 넘어가도 줄마다 바탕 줄 칸(64px) 하나씩: 버튼 40px + 세로 간격 24px */}
@@ -162,7 +176,12 @@ export default function MentorsPage() {
                 {shown.map((mentor, i) => (
                   // 첫 봉투는 온보딩 투어가 비춘다 (components/OnboardingTour.tsx)
                   <li key={mentor.id} data-tour={i === 0 ? "first-envelope" : undefined}>
-                    <MentorEnvelope mentor={mentor} onContact={setContactMentor} />
+                    {/* 예시 선배에게는 메일 창을 열지 않는다 */}
+                    <MentorEnvelope
+                      mentor={mentor}
+                      onContact={touring ? () => {} : setContactMentor}
+                      open={tour === "envelope" && i === 0} // 투어의 '메일 보내기' 단계: 첫 봉투를 열어 둔다
+                    />
                   </li>
                 ))}
               </ul>
@@ -171,7 +190,7 @@ export default function MentorsPage() {
         )}
       </div>
 
-      {contactMentor && (
+      {contactMentor && !touring && (
         <ContactModal
           key={contactMentor.id}
           mentor={contactMentor}

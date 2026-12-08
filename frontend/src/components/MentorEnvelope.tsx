@@ -14,12 +14,13 @@ import { mentorStatusLine } from "@/lib/mentor";
 type Props = {
   mentor: Mentor;
   onContact: (mentor: Mentor) => void; // '메일 보내기'를 눌렀을 때 (부모가 메일 작성 창을 연다)
+  open?: boolean; // true 면 마우스를 올리지 않아도 열어 둔다 (온보딩 투어가 '메일 보내기' 버튼을 보여 줄 때)
 };
 
 // 움직임 공통: 0.25초 ease-out. '동작 줄이기'를 켠 사람에게는 움직이지 않고 바로 바뀐다.
 const MOVE = "transition-transform duration-[250ms] ease-out motion-reduce:transition-none";
 
-export default function MentorEnvelope({ mentor, onContact }: Props) {
+export default function MentorEnvelope({ mentor, onContact, open = false }: Props) {
   // 소개 한 줄: 근황이 있으면 그것, 없으면 경로 요약 (세 화면이 같은 규칙: lib/mentor.ts)
   const intro = mentorStatusLine(mentor);
   const tags = mentor.tags.slice(0, 2).map((tag) => `#${tag}`);
@@ -39,11 +40,12 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
       tabIndex={0}
       aria-label={`${mentor.name} 멘토`}
       onPointerLeave={handlePointerLeave}
+      data-open={open ? "true" : undefined}
       className="group relative h-[274px] w-[250px] rounded-lg outline-offset-4 outline-brand focus-visible:outline-2"
     >
       {/* 봉투 전체: 왼쪽 위를 기준으로 왼쪽 7px·아래 7px 이동 + 반시계 3° */}
       <div
-        className={`absolute inset-0 origin-top-left ${MOVE} group-focus-within:-translate-x-[7px] group-focus-within:translate-y-[7px] group-focus-within:-rotate-3 group-hover:-translate-x-[7px] group-hover:translate-y-[7px] group-hover:-rotate-3`}
+        className={`absolute inset-0 origin-top-left ${MOVE} group-focus-within:-translate-x-[7px] group-focus-within:translate-y-[7px] group-focus-within:-rotate-3 group-hover:-translate-x-[7px] group-data-[open=true]:-translate-x-[7px] group-hover:translate-y-[7px] group-data-[open=true]:translate-y-[7px] group-hover:-rotate-3 group-data-[open=true]:-rotate-3`}
       >
         {/* 뒤: 뒷날개 삼각형 + 봉투 안쪽 */}
         <svg viewBox="0 0 250 274" width={250} height={274} aria-hidden="true" className="absolute inset-0 overflow-visible">
@@ -53,7 +55,7 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
 
         {/* 편지지 */}
         <div
-          className={`absolute top-[82px] left-[18px] h-[180px] w-[214px] rounded-lg border-2 border-navy bg-surface px-[14px] py-3 shadow-[0_3px_0_rgba(19,35,91,0.15)] ${MOVE} group-focus-within:-translate-y-[84px] group-hover:-translate-y-[84px]`}
+          className={`absolute top-[82px] left-[18px] h-[180px] w-[214px] rounded-lg border-2 border-navy bg-surface px-[14px] py-3 shadow-[0_3px_0_rgba(19,35,91,0.15)] ${MOVE} group-focus-within:-translate-y-[84px] group-hover:-translate-y-[84px] group-data-[open=true]:-translate-y-[84px]`}
         >
           {/* 이름(왼쪽) + 태그 2개(오른쪽). 글자 기준선을 맞춘다 */}
           <div className="flex items-baseline justify-between gap-2">
@@ -78,7 +80,7 @@ export default function MentorEnvelope({ mentor, onContact }: Props) {
           </div>
 
           {/* 숨긴 정보. 투명하게만 두면 마우스에 반응해 움직임이 끊기므로 invisible(visibility: hidden)로 숨긴다 */}
-          <div className="invisible mt-2.5 opacity-0 transition-opacity duration-200 ease-out group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 motion-reduce:transition-none">
+          <div className="invisible mt-2.5 opacity-0 transition-opacity duration-200 ease-out group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-data-[open=true]:visible group-hover:opacity-100 group-data-[open=true]:opacity-100 motion-reduce:transition-none">
             <p title={intro} className="truncate border-b border-line text-[13px] leading-[28px] font-bold text-navy">
               {intro}
             </p>

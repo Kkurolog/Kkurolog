@@ -138,8 +138,11 @@ function holePath({ x, y, w, h, r: radius }: Spot): string {
 
 // 투어 화면(fixed inset-0)의 크기. 스크롤 막대가 있으면 그만큼 좁다 (window.innerWidth 는 막대를 포함해, 멘토 화면처럼
 // 스크롤되는 화면에서 구멍이 막대 폭만큼 눌려 오른쪽으로 갈수록 노란 테두리와 어긋났다)
-const viewW = () => document.documentElement.clientWidth;
-const viewH = () => document.documentElement.clientHeight;
+// 멘토 화면은 스크롤 막대 자리를 늘 비워 두는데(scrollbar-gutter: stable), 이때 clientWidth 가 투어 화면의 실제 폭과
+// 달라 구멍이 또 어긋났다 → 투어 화면 자체의 크기를 잰다 (아직 그려지기 전이면 clientWidth)
+const tourBox = () => document.getElementById("kkurolog-tour")?.getBoundingClientRect();
+const viewW = () => tourBox()?.width || document.documentElement.clientWidth;
+const viewH = () => tourBox()?.height || document.documentElement.clientHeight;
 
 function maskStyle(spots: Spot[]): React.CSSProperties {
   const W = viewW();
@@ -410,13 +413,15 @@ export default function OnboardingTour() {
 
   // 투어가 떠 있는 동안 <html data-tour-open> 을 붙인다. 가이드 귀퉁이의 '넘겨서 사용 가이드 보기' 말풍선이
   // 투어 말풍선과 겹쳐 보이지 않게 숨긴다 (globals.css). 투어를 닫으면 다시 보인다
+  // 값이 "envelope" 인 단계에서는 멘토 화면이 첫 봉투를 열어 둔다 (lib/tour.ts openEnvelope, mentors/page.tsx)
   const tourOpen = step !== null;
+  const openEnvelope = step !== null && step !== WELCOME && Boolean(TOUR_STEPS[step]?.openEnvelope);
   useEffect(() => {
     if (!tourOpen) return;
     const html = document.documentElement;
-    html.setAttribute("data-tour-open", "");
+    html.setAttribute("data-tour-open", openEnvelope ? "envelope" : "");
     return () => html.removeAttribute("data-tour-open");
-  }, [tourOpen]);
+  }, [tourOpen, openEnvelope]);
 
   // 단계가 바뀌면 지금 단계를 적어 둔다 (같은 탭 새로고침 때 이어 한다)
   useEffect(() => {
