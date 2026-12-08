@@ -160,7 +160,7 @@ export const SERVER_ERROR_MESSAGE = "답을 만드는 중에 잠깐 문제가 �
 export const TIMEOUT_MESSAGE =
   "답을 만드는 데 시간이 너무 오래 걸려서 멈췄어요. 잠시 후 다시 보내 주세요. 질문을 조금 짧게 바꿔 보내도 좋아요.";
 export const EMPTY_QUESTION_MESSAGE = "질문을 적어 주세요.";
-export const LONG_QUESTION_MESSAGE = `질문이 너무 길어요. ${QUESTION_MAX_CHARS}자 안으로 줄여서 보내 주세요.`;
+export const LONG_QUESTION_MESSAGE = "질문이 너무 길어요. 조금 짧게 바꾸어 보내도 좋아요.";
 const INPUT_ERROR_MESSAGE = "질문을 보내지 못했어요. 질문을 다시 확인해 주세요."; // 422 인데 비지도 길지도 않은 경우 (드묾)
 
 // 글자 수: backend(파이썬)와 같게 글자 단위로 센다 (이모지 하나를 2로 세지 않게)
