@@ -431,6 +431,9 @@ export default function OnboardingTour() {
   useEffect(() => {
     if (step === null) return;
     const s = step === WELCOME ? null : TOUR_STEPS[step];
+    // 투어를 시작할 때 멘토 목록을 한 번 미리 받는다. 한동안 쓰지 않아 잠든 서버는 첫 응답에 30초~1분이 걸려서,
+    // 멘토 단계 바로 앞에서 받기 시작하면 "선배 목록을 불러오고 있어요"에서 오래 멈췄다 (lib/api.ts prefetchMentors)
+    if (step === WELCOME) prefetchMentors();
     // 다음 단계가 멘토 화면이면 목록과 화면 코드를 지금 미리 받아 둔다 (넘길 때 1~2초 멈추지 않게)
     if (TOUR_STEPS[step + 1]?.page === "/mentors" && window.location.pathname !== "/mentors") {
       prefetchMentors();
