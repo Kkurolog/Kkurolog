@@ -129,9 +129,22 @@ def _to_public(raw: dict) -> Mentor:
     return Mentor.model_validate({**raw, "avatar_id": avatar_id})
 
 
+# 팀원 계정으로 만든 멘토 (서비스를 만든 팀원. 졸업생 멘토가 먼저 보이도록 목록 맨 아래에 둔다)
+TEAM_MENTOR_IDS = frozenset({"mt-01", "mt-02", "mt-03", "mt-04", "mt-05", "mt-06"})
+
+
+def _listing_rank(mentor: dict) -> int:
+    """멘토 찾아보기 순서: 0 = 연락 가능한 졸업생 멘토, 1 = 지금 연락을 받지 않는 멘토, 2 = 팀원 멘토(연락 가능 여부와 상관없이)."""
+    if mentor["id"] in TEAM_MENTOR_IDS:
+        return 2
+    return 0 if mentor.get("available") else 1
+
+
 def list_mentors() -> list[Mentor]:
-    """학생에게 보여줄 멘토 목록 (동의한 멘토만)."""
-    return [_to_public(m) for m in _consented_mentors(cached=True)]
+    """학생에게 보여줄 멘토 목록 (동의한 멘토만).
+    연락 가능한 멘토가 위, 연락을 받지 않는 멘토가 그 아래, 팀원 멘토는 맨 아래. 같은 묶음 안에서는 원래 순서(최근에 추가한 멘토가 위)."""
+    mentors = sorted(_consented_mentors(cached=True), key=_listing_rank)
+    return [_to_public(m) for m in mentors]
 
 
 def get_mentor(mentor_id: str) -> Mentor | None:

@@ -33,3 +33,19 @@ def test_mentors_have_stable_avatar():
     again = {m["id"]: m["avatar_id"] for m in client.get("/mentors").json()}
     assert first == again  # 같은 멘토는 매번 같은 그림
     assert set(first.values()) <= {f"avatar-{n}" for n in range(1, 8)}
+
+
+def test_mentor_list_order_alumni_first_team_last(monkeypatch):
+    """연락 가능한 졸업생 멘토 → 연락 안 받는 멘토 → 팀원 멘토(연락 가능해도) 순. 같은 묶음은 원래 순서."""
+    from app.services import mentors as mentor_service
+
+    base = [m for m in mentor_service._load_all_mentors() if m["consent"]][0]
+    rows = [
+        {**base, "id": "mt-03", "available": True},  # 팀원
+        {**base, "id": "mt-a1", "available": False},
+        {**base, "id": "mt-a2", "available": True},
+        {**base, "id": "mt-01", "available": True},  # 팀원
+        {**base, "id": "mt-a3", "available": True},
+    ]
+    monkeypatch.setattr(mentor_service, "_consented_mentors", lambda cached=False: rows)
+    assert [m.id for m in mentor_service.list_mentors()] == ["mt-a2", "mt-a3", "mt-a1", "mt-03", "mt-01"]
