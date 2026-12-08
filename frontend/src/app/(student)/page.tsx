@@ -114,7 +114,7 @@ function Stickers({ tucked }: { tucked: boolean }) {
 }
 
 export default function Home() {
-  const { messages, loading, ask, rate, homeVersion, currentId } = useChat();
+  const { messages, loading, progress, freshReplyId, ask, rate, homeVersion, currentId } = useChat();
   // 좁은 화면(휴대폰)에서는 입력창 안내 문구를 짧게 해서 한 줄에 들어가게 한다
   const narrow = useMediaQuery("(max-width: 639px)");
   // 휴대폰 키보드가 올라오면 노란 반원·귀퉁이를 숨겨서 입력창이 가려지지 않게 한다
@@ -176,10 +176,18 @@ export default function Home() {
     }, TYPING_SPEED_MS);
   }
 
-  // 새 메시지가 생기면 맨 아래로 스크롤
+  // 새 메시지가 생기면 맨 아래로 스크롤.
+  // 단, 방금 받은 답변은 그 답변의 머리(꾸로록)로 스크롤한다. 답변은 위에서부터 덩어리별로 나타나므로(lib/reveal.ts),
+  // 긴 답변의 맨 아래로 가면 제목이 화면 위로 지나간 채 빈 자리만 보이기 때문이다 (짧은 답변은 어차피 맨 아래와 같은 자리)
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+    const last = messages[messages.length - 1];
+    const fresh = !loading && last?.role === "assistant" && last.id === freshReplyId;
+    const target = fresh ? document.querySelector(`[data-message-id="${last.id}"]`) : bottomRef.current;
+    target?.scrollIntoView({
+      behavior: "smooth",
+      block: fresh ? "start" : "end",
+    });
+  }, [messages, loading, freshReplyId]);
 
   // 출처 패널은 '지금 보고 있는 대화'의 출처일 때만 보인다 (새 채팅·다른 대화를 열면 자동으로 닫힘)
   const sourcePanel =
@@ -265,19 +273,22 @@ export default function Home() {
       <main className="flex min-w-0 flex-1 flex-col bg-canvas">
         <div className="mx-auto flex w-full max-w-[768px] flex-1 flex-col gap-8 px-4 pt-6 pb-6 sm:px-5 sm:pt-12">
           {messages.map((message, i) => (
-            <ChatMessageView
-              key={message.id}
-              message={message}
-              isLatest={i === messages.length - 1}
-              onOpenSource={setOpenSource}
-              onContact={(mentor, order, face) => setContact({ mentor, order, face })}
-              onAsk={ask} // 예시 질문 버튼: 입력창에서 보낸 것과 똑같이 바로 보낸다
-              askDisabled={loading}
-              onRate={rate} // 답변 아래 좋아요·싫어요
-            />
+            // data-message-id: 방금 받은 답변의 머리로 스크롤할 때 찾는다. scroll-mt: 휴대폰 위쪽 막대에 가리지 않게
+            <div key={message.id} data-message-id={message.id} className="scroll-mt-20">
+              <ChatMessageView
+                message={message}
+                isLatest={i === messages.length - 1}
+                fresh={message.id === freshReplyId} // 방금 받은 답변만 덩어리별로 차례차례 나타난다
+                onOpenSource={setOpenSource}
+                onContact={(mentor, order, face) => setContact({ mentor, order, face })}
+                onAsk={ask} // 예시 질문 버튼: 입력창에서 보낸 것과 똑같이 바로 보낸다
+                askDisabled={loading}
+                onRate={rate} // 답변 아래 좋아요·싫어요
+              />
+            </div>
           ))}
-          {/* 생각 중: 꾸로록이 눈을 감고, 점 세 개가 통통 튀고, 시간이 지나면 문구가 바뀐다 */}
-          {loading && <LoadingStatus />}
+          {/* 생각 중: 꾸로록이 눈을 감고, backend 가 알려 주는 진행 단계 한 줄 + 답이 올 자리의 뼈대 */}
+          {loading && <LoadingStatus progress={progress} />}
           <div ref={bottomRef} />
         </div>
 

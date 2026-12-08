@@ -11,7 +11,8 @@ import Link from "next/link";
 import type { FeedbackRating, FeedbackReason, Mentor, MentorRecommendation, Source } from "@/lib/api";
 import type { AssistantMessage, ChatMessage } from "@/lib/types";
 import { NO_REPLY_MESSAGE } from "@/lib/useChat";
-import AnswerCards, { SourceLinks, formatSourceDate } from "./AnswerCards";
+import AnswerCards, { SourceLinks, formatSourceDate, revealCount } from "./AnswerCards";
+import { reveal } from "@/lib/reveal";
 import AnswerFeedback from "./AnswerFeedback";
 import { MiniKkuro } from "./Kkuro";
 import { ChevronRightIcon } from "./icons";
@@ -24,6 +25,7 @@ type Props = {
   // 멘토의 메일 버튼을 눌렀을 때 (메일 내용 칸은 비어 있는 채로 열린다). order·face: 그 카드의 순번과 꾸라미 얼굴 번호 (메일 창에 카드와 같은 아바타를 보여 준다)
   onContact: (mentor: Mentor, order: number, face: number) => void;
   isLatest?: boolean; // 가장 최근 메시지인지 (방금 도착한 답변에는 '찾았다!' 꾸로록이 빼꼼 나온다)
+  fresh?: boolean; // 이 화면에서 방금 받은 답변인지. 참이면 덩어리별로 차례차례 나타난다 (lib/reveal.ts)
   onAsk?: (question: string) => void; // 예시 질문 버튼을 눌렀을 때 (그 질문을 바로 보낸다)
   askDisabled?: boolean; // 답변을 기다리는 동안에는 예시 질문 버튼을 누를 수 없다
   onRate?: (messageId: string, rating: FeedbackRating, reason?: FeedbackReason) => void; // 좋아요·싫어요를 눌렀을 때
@@ -93,6 +95,7 @@ export default function ChatMessageView({
   onOpenSource,
   onContact,
   isLatest = false,
+  fresh = false,
   onAsk,
   askDisabled = false,
   onRate,
@@ -116,9 +119,15 @@ export default function ChatMessageView({
   }
 
   // 답변 맨 아래의 좋아요·싫어요. 보여 줄 답변인지는 AnswerFeedback 이 스스로 판단한다 (아니면 아무것도 그리지 않는다)
-  const feedback = onRate && (
-    <AnswerFeedback message={message} onRate={(rating, reason) => onRate(message.id, rating, reason)} />
-  );
+  // (방금 받은 답변이면 답변 글이 다 나타난 뒤 나타나도록 아래에서 appear 를 정한다)
+  const feedbackView = (appear?: ReturnType<typeof reveal>) =>
+    onRate && (
+      <AnswerFeedback
+        message={message}
+        onRate={(rating, reason) => onRate(message.id, rating, reason)}
+        appear={appear}
+      />
+    );
 
   // 근거 부족: 지어내지 않고, 선배에게 직접 묻도록 안내한다.
   // 서버 쪽 문제(temporaryError)로 답하지 못한 경우는 "자료가 없다"고 하지 않는다. 자료는 있는데 잠깐 못 찾은 것이다.
@@ -146,7 +155,7 @@ export default function ChatMessageView({
           </p>
         )}
         <MentorGrid mentors={message.mentors} onContact={onContact} />
-        {feedback}
+        {feedbackView()}
       </div>
     );
   }
@@ -160,6 +169,11 @@ export default function ChatMessageView({
       : null;
   const isAbout = Boolean(message.aboutAspect);
   const followUps = message.followUps ?? [];
+  // 덩어리별로 나타나기 (방금 받은 답변만): 답변 글의 덩어리가 다 나온 뒤(tail) 멘토 카드·예시 질문·출처·평가 버튼이 나온다
+  const aboutTexts = isAbout ? aboutParagraphs(message.content, followUps) : [];
+  const plainTexts = !cards && !isAbout ? message.content.split(/\n\s*\n/) : [];
+  const tail = cards ? revealCount(cards) : isAbout ? aboutTexts.length + 1 : plainTexts.length;
+  const after = reveal(fresh, tail);
 
   return (
     <div className="flex flex-col gap-3.5 text-[15px] leading-[26px] text-ink motion-safe:animate-rise-in">
@@ -171,33 +185,36 @@ export default function ChatMessageView({
       {/* 1) 카드형 답변: 선배별 카드로 그린다. 출처는 카드 안에만 있으므로 아래 출처 목록은 그리지 않는다 */}
       {/* 감정이 담긴 진로 고민이면 카드 위에 한 줄로 먼저 받아 준다 ("막막한 게 당연해요. …") */}
       {cards && message.preface && <p>{message.preface}</p>}
-      {cards && <AnswerCards answer={cards} onOpenSource={onOpenSource} sources={message.sources} />}
+      {cards && <AnswerCards answer={cards} onOpenSource={onOpenSource} sources={message.sources} fresh={fresh} />}
 
       {/* 2) 꾸로록 자신에 대한 설명: 다른 답변처럼 바탕 없이 글로 그린다 (흰 상자를 두지 않는다. 노트 줄 바탕을 가린다).
              선배 글이 아니라서 출처 대신 작은 안내 한 줄을 붙인다 */}
       {!cards && isAbout && (
         <>
-          {aboutParagraphs(message.content, followUps).map((paragraph, i) => (
-            <p key={i} className="whitespace-pre-wrap">
+          {aboutTexts.map((paragraph, i) => (
+            <p key={i} className={`whitespace-pre-wrap ${reveal(fresh, i).className}`} style={reveal(fresh, i).style}>
               {withEmphasis(paragraph, message.emphasis)}
             </p>
           ))}
-          <p className="text-xs leading-5 text-muted">{ABOUT_NOTICE}</p>
+          <p
+            className={`text-xs leading-5 text-muted ${reveal(fresh, aboutTexts.length).className}`}
+            style={reveal(fresh, aboutTexts.length).style}
+          >
+            {ABOUT_NOTICE}
+          </p>
         </>
       )}
 
       {/* 3) 그 외(근거 부족이 아닌 안내 문구·demo·예전 backend): 빈 줄로 나뉜 덩어리마다 문단 하나 (문단 사이 14px) */}
-      {!cards &&
-        !isAbout &&
-        message.content.split(/\n\s*\n/).map((paragraph, i) => (
-          <p key={i} className="whitespace-pre-wrap">
-            {paragraph}
-          </p>
-        ))}
+      {plainTexts.map((paragraph, i) => (
+        <p key={i} className={`whitespace-pre-wrap ${reveal(fresh, i).className}`} style={reveal(fresh, i).style}>
+          {paragraph}
+        </p>
+      ))}
 
       {/* 학생이 멘토·프로필·연락할 선배를 찾았을 때: 인터뷰 글 대신 멘토 카드를 보여 준다 */}
       {message.showMentors && (
-        <>
+        <div className={`flex flex-col gap-3.5 ${after.className}`} style={after.style}>
           {/* 선배 이야기 답변 아래에 붙는 경우(물은 주제를 직접 다룬 글이 적을 때): 멘토에게 직접 물어볼 수 있다고 알린다 */}
           {cards && <p>이 주제는 비슷한 경험을 가진 선배에게 직접 물어볼 수도 있어요. 첫 연락은 꾸로록이 대신 전해요.</p>}
           {/* 학생이 답변 속 선배를 가리켰을 때: 그 선배의 글 (누르면 원문이 열린다). 카드 답변은 출처가 이미 위에 있다 */}
@@ -213,12 +230,12 @@ export default function ChatMessageView({
               <ChevronRightIcon className="size-[15px]" />
             </Link>
           </p>
-        </>
+        </div>
       )}
 
       {/* 다음에 물어볼 예시 질문: 누르면 그 질문을 바로 보낸다 */}
       {followUps.length > 0 && onAsk && (
-        <ul className="flex flex-wrap gap-[9px]">
+        <ul className={`flex flex-wrap gap-[9px] ${after.className}`} style={after.style}>
           {followUps.map((question) => (
             <li key={question} className="max-w-full">
               <button
@@ -235,7 +252,7 @@ export default function ChatMessageView({
       )}
 
       {!cards && !isAbout && !message.showMentors && message.sources.length > 0 && (
-        <ul className="flex flex-col gap-1">
+        <ul className={`flex flex-col gap-1 ${after.className}`} style={after.style}>
           {message.sources.map((source) => (
             <li key={source.interview_id} className="flex flex-col items-start">
               <button
@@ -261,7 +278,7 @@ export default function ChatMessageView({
         </ul>
       )}
 
-      {feedback}
+      {feedbackView(after)}
     </div>
   );
 }

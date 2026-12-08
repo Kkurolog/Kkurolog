@@ -10,12 +10,14 @@
 import { useState } from "react";
 import { FEEDBACK_REASONS } from "@/lib/api";
 import type { FeedbackRating, FeedbackReason } from "@/lib/api";
+import type { RevealProps } from "@/lib/reveal";
 import type { AssistantMessage } from "@/lib/types";
 import { ThumbDownIcon, ThumbUpIcon } from "./icons";
 
 type Props = {
   message: AssistantMessage;
   onRate: (rating: FeedbackRating, reason?: FeedbackReason) => void;
+  appear?: RevealProps; // 방금 받은 답변이면 답변 글이 다 나타난 뒤에 나타난다 (lib/reveal.ts)
 };
 
 // 평가 버튼을 보여 줄 답변인지
@@ -24,7 +26,7 @@ export function canRate(message: AssistantMessage) {
   return message.answerType === "answer" || message.answerType === "no_evidence";
 }
 
-export default function AnswerFeedback({ message, onRate }: Props) {
+export default function AnswerFeedback({ message, onRate, appear }: Props) {
   // 방금 싫어요를 눌러 이유를 물어보는 중인지 (다시 열어 본 지난 대화에서는 묻지 않는다)
   const [askingReason, setAskingReason] = useState(false);
   if (!canRate(message)) return null;
@@ -34,14 +36,21 @@ export default function AnswerFeedback({ message, onRate }: Props) {
     return <p className="text-xs leading-5 text-muted">지금은 평가를 저장하지 못했어요.</p>;
   }
 
-  const buttons: { rating: FeedbackRating; label: string; Icon: typeof ThumbUpIcon }[] = [
+  const buttons: {
+    rating: FeedbackRating;
+    label: string;
+    Icon: typeof ThumbUpIcon;
+  }[] = [
     { rating: "up", label: "도움이 됐어요", Icon: ThumbUpIcon },
     { rating: "down", label: "아쉬워요", Icon: ThumbDownIcon },
   ];
   const showReasons = askingReason && rated === "down" && !message.ratingReason;
 
   return (
-    <div className="flex flex-col gap-2 text-xs leading-5 text-muted">
+    <div
+      className={`flex flex-col gap-2 text-xs leading-5 text-muted ${appear?.className ?? ""}`}
+      style={appear?.style}
+    >
       <div className="-ml-2.5 flex items-center gap-0.5 sm:-ml-2">
         {buttons.map(({ rating, label, Icon }) => (
           <button

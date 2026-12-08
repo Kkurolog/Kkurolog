@@ -25,6 +25,7 @@ has_enough_evidence 규칙 (현재 프론트와의 하위 호환):
 
 import logging
 import re
+from collections.abc import Callable
 
 from app import config
 from app.rag.conditions import IT_WORDS, TERMS
@@ -218,6 +219,7 @@ def _rag_answer(
     crisis_notice_shown: bool = False,
     more_hint_shown: bool = False,
     previous_source_ids: list[str] | None = None,
+    progress: Callable[[dict], None] | None = None,
 ) -> tuple[AskResponse, AnswerTrace]:
     from app.rag.adapter import to_ask_response
 
@@ -238,6 +240,7 @@ def _rag_answer(
         crisis_notice_shown=crisis_notice_shown,
         more_hint_shown=more_hint_shown,
         previous_source_ids=previous_source_ids,
+        progress=progress,
     )
     return to_ask_response(result), result.trace or AnswerTrace()
 
@@ -274,6 +277,7 @@ def answer_with_trace(
     crisis_notice_shown: bool = False,
     more_hint_shown: bool = False,
     previous_source_ids: list[str] | None = None,
+    progress: Callable[[dict], None] | None = None,
 ) -> tuple[AskResponse, AnswerTrace]:
     """
     질문을 받아 (답변, 처리 과정)을 돌려준다. 처리 과정(AnswerTrace)은 질문 기록(app/asklog)에만 쓴다.
@@ -281,6 +285,7 @@ def answer_with_trace(
     이어지는 질문을 이해하고 같은 답을 되풀이하지 않는 데만 쓴다. 이 값들은 따로 저장하지 않는다
     (질문과 답변 자체는 main.py 의 /ask 가 이름 없이 ask_logs 에 저장한다).
     seen_source_ids: 이 대화에서 이미 보여 준 글 번호. "다른 선배 얘기도 들려줘"일 때 그 글을 빼고 찾는다.
+    progress: 진행 단계를 받을 함수 (/ask/stream 이 쓴다). 실제 RAG 일 때만 불린다 (app/rag/pipeline.py RagPipeline.answer).
     """
 
     if looks_like_crisis(question):  # 위기 신호는 횟수 제한·RAG 보다 먼저 (main.py 는 이 경우 횟수 제한을 건너뛴다)
@@ -304,6 +309,7 @@ def answer_with_trace(
             crisis_notice_shown,
             more_hint_shown,
             previous_source_ids,
+            progress,
         )
 
     # ---- 아래는 demo 답변 ----

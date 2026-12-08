@@ -369,3 +369,45 @@ def test_l3_title_goes_out_without_author_tail():
     assert to_source(chunk).title == "나의 길 찾기"
     assert "홍길동" not in to_source(chunk).model_dump_json()
     assert to_source(chunk.model_copy(update={"visibility": "L1"})).title == ""  # 익명 글은 제목 자체를 안 내보낸다
+
+
+# ---------------------------------------------------------------------------
+# 진행 단계 알림 (/ask/stream 이 화면에 흘려 보낸다)
+# ---------------------------------------------------------------------------
+
+
+def test_progress_reports_searching_then_writing_with_post_and_senior_counts():
+    p, _ = pipeline(answer_output(["p1-02"]))
+    events = []
+    p.answer("창업 대학 갭이어 포트폴리오", progress=events.append)
+    # 의도 분석이 없으면 답의 모양·주제는 모른다
+    assert events[0] == {"stage": "searching", "format": None, "topic": None}
+    # 넘긴 글 3편은 모두 같은 선배(p-saebyeok)의 글이다
+    assert events[1] == {"stage": "writing", "posts": 3, "seniors": 1}
+    assert len(events) == 2
+
+
+def test_progress_is_not_reported_for_fixed_replies():
+    p, _ = pipeline(answer_output(["p1-02"]))
+    events = []
+    p.answer("요즘 너무 힘들어서 죽고 싶어", progress=events.append)
+    assert events == []
+
+
+def test_broken_progress_callback_does_not_break_answer():
+    p, _ = pipeline(answer_output(["p1-02"]))
+
+    def broken(_event):
+        raise RuntimeError("화면 연결 끊김")
+
+    assert p.answer("창업하고 대학 간 선배?", progress=broken).answer_type == "answer"
+
+
+def test_searching_event_hides_topic_of_emotional_question():
+    from app.rag.intent import IntentResult
+    from app.rag.pipeline import searching_event
+
+    plain = IntentResult(intent="career_question", question_type="how_to", title="포트폴리오 준비")
+    assert searching_event(plain) == {"stage": "searching", "format": "paragraph", "topic": "포트폴리오 준비"}
+    worried = IntentResult(intent="career_question", emotional_state="T4", title="진로가 막막할 때")
+    assert searching_event(worried)["topic"] is None

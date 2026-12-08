@@ -278,6 +278,24 @@ FeedbackRating = Literal["up", "down"]
 FeedbackReason = Literal["not_relevant", "too_shallow", "hard_to_read", "seems_wrong"]
 
 
+class AskProgress(BaseModel):
+    """
+    /ask/stream 이 답을 기다리는 동안 보내는 진행 단계 (한 줄에 하나, NDJSON).
+    화면은 이것으로 '지금 하는 일' 한 줄과 답이 올 자리의 뼈대(스켈레톤) 모양을 정한다.
+      start     : 요청을 받았다 (바로 보낸다. 화면이 연결됐음을 안다)
+      searching : 질문 분석이 끝나 선배 글을 찾기 시작했다 → format·topic
+      writing   : 글을 찾아 답을 쓰기 시작했다 → posts·seniors
+    고정 문구(인사·감정 안내 등)로 끝나는 질문은 start 뒤에 바로 답이 온다.
+    """
+
+    type: Literal["progress"] = "progress"
+    stage: Literal["start", "searching", "writing"]
+    format: Literal["paragraph", "cards", "mixed"] | None = Field(None, description="답의 모양 (searching). 모르면 null")
+    topic: str | None = Field(None, description="질문 주제 (searching, 예: '대학 대신 취업한 이유'). 감정이 섞인 질문이면 null")
+    posts: int | None = Field(None, description="찾은 글 수 (writing)")
+    seniors: int | None = Field(None, description="찾은 글을 쓴 선배 수 (writing)")
+
+
 class FeedbackRequest(BaseModel):
     """답변 아래 좋아요·싫어요. 누가 눌렀는지는 받지 않는다 (기록 번호만)."""
 

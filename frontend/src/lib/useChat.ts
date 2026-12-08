@@ -14,13 +14,16 @@
 "use client";
 
 import { createContext, createElement, useContext, useEffect, useRef, useState } from "react";
-import { AskError, QUESTION_MAX_CHARS, askQuestion, recommendMentors, sendFeedback } from "./api";
-import type { AskContext, AskErrorKind, FeedbackRating, FeedbackReason, Intent } from "./api";
+import { AskError, QUESTION_MAX_CHARS, askQuestionStream, recommendMentors, sendFeedback } from "./api";
+import type { AskContext, AskErrorKind, AskProgress, FeedbackRating, FeedbackReason, Intent } from "./api";
 import type { AssistantMessage, ChatMessage, Conversation } from "./types";
 
 const STORAGE_KEY = "kkurolog-chats-v1"; // 대화 기록을 저장하는 브라우저 저장소 이름 (형식이 바뀌면 v2 로)
 const CURRENT_KEY = "kkurolog-current-chat"; // 지금 보는 대화 id (sessionStorage: 이 탭에서만, 새로고침 뒤 다시 열려고)
 const MAX_CONVERSATIONS = 30; // 이보다 많으면 오래된 대화부터 지운다
+
+// 답을 기다리는 동안 마지막으로 받은 진행 단계 + 받은 시각(ms). components/LoadingStatus.tsx 가 그린다
+export type PendingProgress = AskProgress & { at: number };
 
 // 브라우저 저장소는 막혀 있거나(시크릿 모드 등) 내용이 망가져 있을 수 있어서, 실패해도 화면이 멈추지 않게 감싼다.
 // 저장소를 읽을 수 없으면 null 을 돌려준다 (그때는 화면이 들고 있는 목록을 그대로 쓴다)
@@ -197,12 +200,17 @@ function newId() {
 // 질문 하나에 대한 답변 메시지를 만든다 (인사·자기소개도 backend 가 답한다)
 // context: 이 대화의 맥락 (바로 앞 질문·답, 이미 본 글, 상담 안내를 받았는지). lib/api.ts 의 AskContext 참고
 // failedBefore: 이 대화에서 바로 앞까지 연결 실패가 연달아 난 횟수 (바로 앞 질문이 연결 실패가 아니었으면 0)
-async function buildReply(question: string, context: AskContext, failedBefore = 0): Promise<AssistantMessage> {
+async function buildReply(
+  question: string,
+  context: AskContext,
+  failedBefore = 0,
+  onProgress?: (progress: AskProgress) => void, // 기다리는 동안 backend 가 알려 주는 진행 단계 (components/LoadingStatus.tsx 가 그린다)
+): Promise<AssistantMessage> {
   try {
     // 답변과 멘토 추천을 동시에 요청한다.
     // 멘토 추천이 실패해도 답변은 보여줄 수 있게, 추천 실패는 빈 목록으로 처리한다.
     const [result, recommend] = await Promise.all([
-      askQuestion(question, context),
+      askQuestionStream(question, context, onProgress),
       recommendMentors(question).catch(() => ({ recommendations: [], is_fallback: true })),
     ]);
     // 멘토·프로필을 찾는 말이면, backend 가 정리해 준 말(mentor_query)로 멘토를 다시 추천받는다.
@@ -269,6 +277,10 @@ function useChatState() {
     rememberCurrentId(id);
   }
   const [pendingIds, setPendingIds] = useState<string[]>([]); // 답변을 기다리는 대화들
+  // 답변을 기다리는 대화마다 backend 가 마지막으로 알려 준 진행 단계 (저장하지 않는다. 답이 오면 지운다)
+  const [progressById, setProgressById] = useState<Record<string, PendingProgress>>({});
+  // 이 화면에서 방금 받은 답변의 id. 이 답변만 덩어리별로 차례차례 나타난다 (저장된 지난 답변은 그대로 보인다)
+  const [freshReplyId, setFreshReplyId] = useState<string | null>(null);
   const memory = useRef<Conversation[]>([]); // 저장소를 못 쓸 때를 대비해 화면이 들고 있는 목록
   const leaving = useRef(false); // 페이지를 떠나는 중인지 (새로고침 등). 뒤로 가기로 돌아오면 다시 false
 
@@ -321,6 +333,7 @@ function useChatState() {
   const loading = currentId !== null && pendingIds.includes(currentId);
   // 답을 받지 못한 질문 아래에는 안내를 끼워 보여 준다 (저장하지 않는다. withMissingReplies)
   const messages = withMissingReplies(current?.messages ?? [], loading);
+  const progress = loading && currentId ? (progressById[currentId] ?? null) : null;
 
   // 대화 하나에 메시지를 붙이고, 그 대화를 목록 맨 앞으로 올린다. 답이면 제목도 정한다 (withReplyTitle)
   function append(conversationId: string, message: ChatMessage) {
@@ -382,12 +395,23 @@ function useChatState() {
     // 바로 앞 질문도 연결 실패였으면 이어서 센다 ("깨어나는 중" → "거의 다 깨어났어요" → "연결이 잘 안 돼요")
     const lastReply = messages.findLast((m) => m.role === "assistant");
     const failedBefore = lastReply?.isError && lastReply.errorKind === "waking" ? (lastReply.failCount ?? 1) : 0;
-    const reply = await buildReply(question, context, failedBefore);
+    const reply = await buildReply(question, context, failedBefore, (step) =>
+      setProgressById((prev) => ({
+        ...prev,
+        [id]: { ...step, at: Date.now() },
+      })),
+    );
     // 새로고침으로 요청이 끊겨 실패한 것이면 저장하지 않는다. 질문만 남고, 다시 열면 "답을 받지 못했어요" 안내가 보인다
     // (저장하면 "꾸로록이 깨어나는 중이에요"라는 맞지 않는 안내가 대화에 남는다)
     if (reply.isError && leaving.current) return;
     append(id, reply);
+    if (!reply.isError) setFreshReplyId(reply.id);
     setPendingIds((prev) => prev.filter((p) => p !== id));
+    setProgressById((prev) => {
+      const rest = { ...prev };
+      delete rest[id];
+      return rest;
+    });
   }
 
   // 답변 하나의 평가 상태를 고친다 (어느 대화에 있든 찾아서. 대화 순서는 바꾸지 않는다)
@@ -442,7 +466,21 @@ function useChatState() {
     if (conversationId === currentId) setCurrentId(null);
   }
 
-  return { conversations, currentId, messages, loading, ask, rate, startNew, goHome, homeVersion, open, remove };
+  return {
+    conversations,
+    currentId,
+    messages,
+    loading,
+    progress,
+    freshReplyId,
+    ask,
+    rate,
+    startNew,
+    goHome,
+    homeVersion,
+    open,
+    remove,
+  };
 }
 
 type ChatState = ReturnType<typeof useChatState>;
