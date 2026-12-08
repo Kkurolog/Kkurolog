@@ -255,13 +255,18 @@ export default function ChatMessageView({
         <ul className={`flex flex-col gap-1 ${after.className}`} style={after.style}>
           {message.sources.map((source) => (
             <li key={source.interview_id} className="flex flex-col items-start">
-              <button
-                type="button"
-                onClick={() => onOpenSource(source)}
-                className="py-1.5 text-left text-brand underline-offset-4 hover:underline focus-visible:underline sm:py-0"
-              >
-                {sourceLabel(source)}
-              </button>
+              {source.excerpt || source.url ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenSource(source)}
+                  className="py-1.5 text-left text-brand underline-offset-4 hover:underline focus-visible:underline sm:py-0"
+                >
+                  {sourceLabel(source)}
+                </button>
+              ) : (
+                // 원문을 보여 주지 않는 글(L1): 패널에 보여 줄 게 없어서 눌리지 않는 글자로만
+                <span className="py-1.5 text-left text-muted sm:py-0">{sourceLabel(source)}</span>
+              )}
               {/* 원문 주소는 공개 등급 L3 글에만 온다 (익명 글은 링크가 없다) */}
               {source.url && (
                 <a

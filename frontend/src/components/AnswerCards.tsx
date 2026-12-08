@@ -89,7 +89,8 @@ function SourceChip({ source, href }: { source: Source; href: string }) {
 }
 
 // 출처 목록. 선배 카드 아래와 정리형 답변 맨 아래에서 같이 쓴다.
-// 원문이 공개된 글은 출처 칩(SourceChip), 익명 글은 "#2024년 11월 글" 글자 링크(누르면 오른쪽 출처 패널)로 보여 준다.
+// 원문이 공개된 글(L3)은 출처 칩(SourceChip), 원문 구간을 보여 주는 익명 글(L2)은 "#2024년 11월 글" 글자 링크(누르면 오른쪽 출처 패널),
+// 원문을 보여 주지 않는 글(L1)은 같은 글자를 눌리지 않게 보여 준다.
 export function SourceLinks({
   sources,
   onOpenSource,
@@ -109,8 +110,8 @@ export function SourceLinks({
           {source.visibility === "L3" && source.url ? (
             // 원문 주소가 있으면(공개 등급 L3): 출처 칩. 누르면 원문 글이 새 탭으로 열린다
             <SourceChip source={source} href={source.url} />
-          ) : (
-            // 원문 주소가 없으면(익명 글): 예전처럼 오른쪽 출처 패널을 연다 ("원문이 공개되지 않아요" 안내)
+          ) : source.excerpt ? (
+            // 원문 구간만 보여 주는 익명 글(L2): 누르면 오른쪽 출처 패널에 선배 말 구간이 열린다
             <button
               type="button"
               onClick={() => onOpenSource(source)}
@@ -118,6 +119,9 @@ export function SourceLinks({
             >
               {cardSourceLabel(source)}
             </button>
+          ) : (
+            // 원문을 보여 주지 않는 글(L1): 열 것이 없어서 눌리지 않는 글자로만 보여 준다
+            <span>{cardSourceLabel(source)}</span>
           )}
         </div>
       ))}
