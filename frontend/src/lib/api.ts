@@ -278,11 +278,11 @@ export type Mentor = {
 };
 
 // 멘토 목록을 받아온다 (참여에 동의한 멘토만 온다).
-// prefetchMentors 로 미리 받아 둔 것이 30초 안이면 그걸 한 번 쓴다 (실패했으면 새로 받는다).
+// prefetchMentors 로 미리 받아 둔 것(또는 아직 받는 중인 것)이 있으면 그걸 한 번 쓴다 (실패했으면 새로 받는다).
 export async function fetchMentors(): Promise<Mentor[]> {
   const warm = warmMentors;
   warmMentors = null;
-  if (warm && Date.now() - warm.at < WARM_MENTORS_MS) {
+  if (warm && isWarm(warm)) {
     try {
       return await warm.promise;
     } catch {
@@ -292,15 +292,32 @@ export async function fetchMentors(): Promise<Mentor[]> {
   return loadMentors();
 }
 
-// 멘토 화면으로 가기 전에 목록을 미리 받아 둔다 (온보딩 투어가 멘토 단계 바로 앞에서 부른다).
-// 멘토 목록 API 는 서버에 따라 1~2초 걸려서, 화면을 옮긴 뒤에 받으면 투어가 그만큼 멈춰 있었다
+// 멘토 화면으로 가기 전에 목록을 미리 받아 둔다. 온보딩 투어가 두 번 부른다:
+//   1) 투어를 시작할 때 — 한동안 쓰지 않아 잠든 서버는 첫 응답에 30초~1분이 걸린다. 멘토 단계까지 가는 동안 깨어나게 일찍 한 번 부른다
+//   2) 멘토 단계 바로 앞에서 — 1)이 오래돼 버려졌거나 실패했으면 다시 받는다 (서버가 깨어 있으면 1초 안)
+// 받는 중인 요청은 시간이 오래 걸려도 그대로 기다려 쓴다 (다시 보내면 깨어나길 기다린 시간이 버려진다).
+// 다 받은 목록은 30초 동안만 쓴다 (그 뒤에는 멘토 정보가 바뀌었을 수 있다)
 const WARM_MENTORS_MS = 30_000;
-let warmMentors: { at: number; promise: Promise<Mentor[]> } | null = null;
+type WarmMentors = { promise: Promise<Mentor[]>; doneAt: number | null }; // doneAt: 다 받은 시각 (받는 중이면 null)
+let warmMentors: WarmMentors | null = null;
+
+function isWarm(warm: WarmMentors): boolean {
+  return warm.doneAt === null || Date.now() - warm.doneAt < WARM_MENTORS_MS;
+}
+
 export function prefetchMentors(): void {
-  if (warmMentors && Date.now() - warmMentors.at < WARM_MENTORS_MS) return;
-  const promise = loadMentors();
-  promise.catch(() => {}); // 실패는 fetchMentors 가 다시 받으면서 처리한다 (여기서는 조용히)
-  warmMentors = { at: Date.now(), promise };
+  if (warmMentors && isWarm(warmMentors)) return;
+  const warm: WarmMentors = { promise: loadMentors(), doneAt: null };
+  warm.promise.then(
+    () => {
+      warm.doneAt = Date.now();
+    },
+    () => {
+      // 실패하면 버린다 → 다음 prefetchMentors·fetchMentors 가 새로 받는다 (여기서는 조용히. 자동으로 다시 보내지 않는다)
+      if (warmMentors === warm) warmMentors = null;
+    },
+  );
+  warmMentors = warm;
 }
 
 async function loadMentors(): Promise<Mentor[]> {
