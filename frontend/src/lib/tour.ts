@@ -35,8 +35,11 @@ export type TourStep = {
   // false 면 이 단계로 들어오거나 나갈 때 스포트라이트(구멍·노란 테두리)가 미끄러지지 않고 새 자리에 바로 생긴다.
   // 화면 반대편으로 크게 옮겨 가 어색한 단계에 쓴다 (말풍선은 그대로 사라졌다 떠오른다)
   glide?: boolean;
-  // 스포트라이트를 미끄러뜨리지 않는 넘김으로 이 단계에 들어올 때, 말풍선을 기본 기다림(NO_GLIDE_HOLD_MS)보다 이만큼(ms) 더 늦게 띄운다
+  // 스포트라이트를 미끄러뜨리지 않는 넘김으로 이 단계에 들어올 때, 말풍선을 기본 기다림(NO_GLIDE_HOLD_MS)보다 이만큼(ms) 더 늦게 띄운다.
+  // 음수면 그만큼 더 빨리 띄운다
   extraHoldMs?: number;
+  // true 면 이 단계 동안 멘토 화면의 첫 봉투를 열어 둔다 (편지지가 올라와 '메일 보내기' 버튼이 보인다)
+  openEnvelope?: boolean;
   holes: (mobile: boolean) => TourHole[];
   place: (mobile: boolean) => TourPlace; // 첫 구멍을 기준으로 말풍선을 둘 쪽 (안 들어가면 다른 쪽)
   title: string;
@@ -97,6 +100,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     page: "/mentors",
+    openEnvelope: true,
     holes: () => [{ targets: [{ tour: "first-envelope" }], shape: "rect", pad: 8, radius: 14 }],
     place: (mobile) => (mobile ? "below" : "right"),
     title: "궁금한 선배에게 메일을 보내요",
@@ -108,13 +112,15 @@ export const TOUR_STEPS: TourStep[] = [
     holes: () => [{ targets: [{ tour: "guide-corner" }], shape: "rect", pad: 4, radius: 6 }],
     place: () => "above",
     glide: false, // 멘토 봉투 → 첫 화면 오른쪽 아래 귀퉁이로 화면을 바꾸며 크게 옮겨 간다
+    extraHoldMs: -130, // 화면을 바꾸느라 이미 시간이 걸리므로 말풍선은 기다리지 않고 거의 바로 띄운다 (늦게 뜨면 멈춘 것처럼 보였다)
     title: "언제든 다시 볼 수 있어요",
     body: () => "종이 귀퉁이를 넘기면 사용 가이드를 볼 수 있어요. 이 안내도 거기서 다시 볼 수 있어요.",
   },
 ];
 
-// 멘토 화면 단계(3·4단계)의 번호. 멘토 목록을 15초 안에 못 불러오면(0명·실패 포함) 두 단계를 건너뛴다
+// 멘토 화면 단계(3·4단계)의 번호. 투어 중에는 멘토 화면이 예시 선배(lib/tourMentors.ts)를 바로 그리므로 기다릴 일이 없다.
+// 그래도 봉투가 15초 안에 안 보이면(화면 코드를 못 받은 경우 등) 두 단계를 건너뛴다
 export const MENTOR_STEPS = TOUR_STEPS.flatMap((s, i) => (s.page === "/mentors" ? [i] : []));
-export const MENTOR_WAIT_MS = 15_000; // 멘토 목록을 기다리는 최대 시간 (Render 무료 서버가 깨어나는 시간 포함)
+export const MENTOR_WAIT_MS = 15_000; // 멘토 화면의 봉투를 기다리는 최대 시간
 export const SCREEN_WAIT_MS = 6_000; // 그 밖의 화면 요소를 기다리는 최대 시간
 export const MENTOR_LOADING_TEXT = "선배 목록을 불러오고 있어요";
