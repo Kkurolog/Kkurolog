@@ -11,6 +11,7 @@ import os
 import queue
 import threading
 import time
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
@@ -37,7 +38,7 @@ from app.admin.questions import router as admin_questions_router
 from app.admin.router import router as admin_router
 from app.mail.router import router as mail_router
 from app.rate_limit import limit_ask, limit_contact, limit_feedback
-from app.services.answer import answer_with_trace, is_crisis_followup, looks_like_crisis
+from app.services.answer import answer_with_trace, is_crisis_followup, looks_like_crisis, start_rag_warm_up
 from app.services.contact import deliver_contact_request
 from app.services.mentors import get_mentor, list_mentors, recommend_mentors
 
@@ -46,7 +47,21 @@ load_dotenv()
 
 logger = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="꾸로록 API", version="0.1.0")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """
+    서버가 뜰 때 한 번 도는 준비.
+    RAG 파이프라인을 따로 도는 스레드에서 미리 만든다 (services/answer.warm_up_rag_pipeline).
+    안 그러면 배포·재시작 뒤 첫 질문을 한 학생이 그 준비 시간만큼 더 기다린다.
+    스레드라서 서버는 바로 뜨고 /health 도 바로 답한다. RAG_ENABLED=false(demo)면 아무것도 하지 않는다.
+    """
+    start_rag_warm_up()
+    yield
+
+
+app = FastAPI(title="꾸로록 API", version="0.1.0", lifespan=lifespan)
 
 # CORS: 프론트엔드(다른 주소)에서 이 API를 호출할 수 있게 허용
 frontend_origins = os.getenv("FRONTEND_ORIGINS", "http://localhost:3000").split(",")
