@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.mail import apps_script, store as store_module, timeutil
 from app.mail.apps_script import MailSendError
 from app.mail.mail_settings import DEFAULTS
@@ -128,6 +129,9 @@ def env(monkeypatch):
     monkeypatch.setattr(apps_script, "send_mail", mail.send_mail)
     monkeypatch.setattr(apps_script, "get_quota", mail.get_quota)
     monkeypatch.setattr(timeutil, "now", lambda: clock["now"])
+    # 이 파일은 '같은 답장 메일 주소' 제한을 가짜 시계(clock)로 본다. IP 기준 분당 제한(rate_limit.limit_contact)은
+    # 진짜 시계로 세어서, 몇 시간에 걸친 요청을 한꺼번에 보내는 테스트를 막는다. 그래서 여기서는 꺼 둔다 (test_contact.py 가 본다)
+    monkeypatch.setattr(config, "CONTACT_LIMIT_IP_PER_MINUTE", 0)
     return {"store": store, "mail": mail, "clock": clock}
 
 
