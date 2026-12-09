@@ -33,7 +33,7 @@ from app import config
 from app.rag.conditions import IT_WORDS, TERMS
 from app.rag.greeting import normalize
 from app.rag.intent import COACH, INTRO_MESSAGE, fast_path_intent, template_for
-from app.rag.models import AnswerTrace
+from app.rag.models import AnswerTrace, error_name
 from app.schemas import AnswerType, AskResponse, Source
 
 logger = logging.getLogger("uvicorn.error")
@@ -261,11 +261,13 @@ def _rag_answer(
 
     try:
         pipeline = get_rag_pipeline()
-    except Exception:
+    except Exception as err:
         logger.exception("RAG 파이프라인을 만들지 못했어요 (requirements-rag.txt 설치, API 키를 확인하세요)")
         answer = _special_answer("no_evidence", TEMPORARY_ERROR_MESSAGE)
         answer.temporary_error = True  # '자료가 없다'가 아니라 '잠깐 문제가 생겼다'로 화면에 보이게 한다
-        return answer, AnswerTrace(route="error", fixed_reply="temporary_error")
+        return answer, AnswerTrace(
+            route="error", fixed_reply="temporary_error", error_stage="build", error_type=error_name(err)
+        )
     # pipeline.answer 는 스스로 오류를 처리한다
     result = pipeline.answer(
         question,

@@ -237,7 +237,7 @@ import_files ── (공개하면) sources·people·chunks·interview_status 를
 | `intent`, `about_aspect`, `question_type`, `answer_format`, `emotional_state`, `user_context`, `topic_indirect` | 의도 분석 결과 (무엇을 묻는지, 어떤 형식의 답이 맞는지, 감정 상태 등) | 의도 분류가 맞았는지 점검 |
 | `temporary_error`, `no_more`, `sensitive` | 일시 오류였는지, 더 보여 줄 이야기가 없었는지, 민감한 내용인지 | 관리자 목록 표시·가리기 |
 | `answer`, `fixed_reply` | 나간 답변 글, 고정 문구였다면 어느 문구인지 | 관리자 상세 |
-| `retrieval` | 검색 결과 (어느 조각이 몇 점으로 잡혔나) + 질문이 건 시간·정리 조건(`years`·`recent`·`overview`·`topic_free`) + `pinned`(학생이 앞 답변의 선배를 가리켜서 그 선배의 글로 답했는지) | 검색 품질 점검 |
+| `retrieval` | 검색 결과 (어느 조각이 몇 점으로 잡혔나) + 질문이 건 시간·정리 조건(`years`·`recent`·`overview`·`topic_free`) + `pinned`(학생이 앞 답변의 선배를 가리켜서 그 선배의 글로 답했는지) + 일시 오류로 끝났으면 `error_stage`(어느 단계: build·retrieve·context·generate)·`error_type`(오류 종류 이름, 예: `httpx.ConnectError`. 메시지는 넣지 않는다) | 검색 품질 점검 |
 | `used_source_ids`, `used_chunk_ids` | 답변에 실제로 쓴 글·조각 | 어떤 글이 자주 쓰이는지 |
 | `total_ms`, `timings` | 걸린 시간 (전체, 단계별) | 속도 점검 |
 | `answer_model`, `intent_model`, `input_tokens`, `output_tokens`, `usage` | 쓴 모델과 토큰 수 | 비용 점검 |
