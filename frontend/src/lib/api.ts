@@ -154,6 +154,9 @@ export type AskContext = {
   seenSourceIds?: string[]; // 이미 본 글 번호 ("다른 선배 얘기도 들려줘"일 때 그 글을 빼고 찾게)
   safetyNoticeShown?: boolean; // 상담 번호를 이미 받았는지 (가벼운 안내의 번호 줄을 되풀이하지 않게)
   previousSourceIds?: string[]; // 바로 앞 답변에 쓴 글 번호 (보인 순서). 멘토를 찾을 때 그 선배와 비슷한 멘토를 고르게
+  // [추가] 위 글들의 선배 라벨 ("선배 A", 같은 순서·같은 개수). "선배 C는 대학에 갔어?"처럼 앞 답의 선배를 가리켜
+  // 다시 물으면 backend 가 그 선배의 글로 답한다. 라벨이 없는 글이 하나라도 있으면 보내지 않는다 (빈 목록)
+  previousSourceLabels?: string[];
   moreHintShown?: boolean; // "다른 선배 이야기도 더 있어요"를 이미 봤는지 (대화당 한 번만 붙이게)
   crisisNoticeShown?: boolean; // 위기 안내 전체 문구를 이미 받았는지 (받았을 때만 짧은 형태로 다시 준다)
 };
@@ -198,6 +201,7 @@ function askInit(question: string, context: AskContext): RequestInit {
       crisis_notice_shown: context.crisisNoticeShown ?? false,
       more_hint_shown: context.moreHintShown ?? false,
       previous_source_ids: (context.previousSourceIds ?? []).slice(0, 10),
+      previous_source_labels: (context.previousSourceLabels ?? []).slice(0, 10),
     }),
     signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
   };

@@ -75,12 +75,16 @@ class RagSettings:
     # ---- 대기 시간 상한 (초) ----
     # SDK 기본값은 10분이라, 학생이 답을 너무 오래 기다리지 않게 줄인다.
     # SDK 는 실패하면 기본 2번 다시 시도해서 최악의 대기 시간이 이 값의 약 3배가 된다.
-    # 그래서 다시 시도는 1번으로 줄였다 → 최악: 분석 10 + 임베딩 15×2 + 답변 60×2 = 약 160초
+    # 그래서 다시 시도는 1번으로 줄였다 → 최악: 분석 10 + 임베딩 15×2 + 답변 60×2 = 약 160초 (+ 아래 DB 시간)
     # (frontend/src/lib/api.ts 의 ASK_TIMEOUT_MS 는 이보다 길게 둔다)
     embedding_timeout_seconds: float = 15.0
     claude_timeout_seconds: float = 60.0
     embedding_max_retries: int = 1
     claude_max_retries: int = 1
+    # DB(Supabase) 검색·조각 읽기 한 번의 상한. 정하지 않으면 라이브러리 기본값(120초)이라, DB 가 멈추면 화면(180초)이 먼저 끊긴다.
+    # 보통 0.2~1초에 끝난다. 연결이 끊겨서 바로 실패한 경우만 한 번 다시 시도한다 (시간 초과는 다시 시도하지 않는다 → 더 길어지지 않게)
+    store_timeout_seconds: float = 10.0
+    store_max_retries: int = 1
 
     @classmethod
     def from_env(cls) -> "RagSettings":

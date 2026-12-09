@@ -33,7 +33,7 @@ from app import config
 from app.rag.conditions import IT_WORDS, TERMS
 from app.rag.greeting import normalize
 from app.rag.intent import COACH, INTRO_MESSAGE, fast_path_intent, template_for
-from app.rag.models import AnswerTrace
+from app.rag.models import AnswerTrace, error_name
 from app.schemas import AnswerType, AskResponse, Source
 
 logger = logging.getLogger("uvicorn.error")
@@ -255,16 +255,19 @@ def _rag_answer(
     more_hint_shown: bool = False,
     previous_source_ids: list[str] | None = None,
     progress: Callable[[dict], None] | None = None,
+    previous_source_labels: list[str] | None = None,
 ) -> tuple[AskResponse, AnswerTrace]:
     from app.rag.adapter import to_ask_response
 
     try:
         pipeline = get_rag_pipeline()
-    except Exception:
+    except Exception as err:
         logger.exception("RAG 파이프라인을 만들지 못했어요 (requirements-rag.txt 설치, API 키를 확인하세요)")
         answer = _special_answer("no_evidence", TEMPORARY_ERROR_MESSAGE)
         answer.temporary_error = True  # '자료가 없다'가 아니라 '잠깐 문제가 생겼다'로 화면에 보이게 한다
-        return answer, AnswerTrace(route="error", fixed_reply="temporary_error")
+        return answer, AnswerTrace(
+            route="error", fixed_reply="temporary_error", error_stage="build", error_type=error_name(err)
+        )
     # pipeline.answer 는 스스로 오류를 처리한다
     result = pipeline.answer(
         question,
@@ -275,6 +278,7 @@ def _rag_answer(
         crisis_notice_shown=crisis_notice_shown,
         more_hint_shown=more_hint_shown,
         previous_source_ids=previous_source_ids,
+        previous_source_labels=previous_source_labels,
         progress=progress,
     )
     return to_ask_response(result), result.trace or AnswerTrace()
@@ -289,6 +293,7 @@ def make_answer(
     crisis_notice_shown: bool = False,
     more_hint_shown: bool = False,
     previous_source_ids: list[str] | None = None,
+    previous_source_labels: list[str] | None = None,
 ) -> AskResponse:
     """answer_with_trace 의 답변만 (처리 과정이 필요 없는 곳에서 쓴다)."""
     return answer_with_trace(
@@ -300,6 +305,7 @@ def make_answer(
         crisis_notice_shown,
         more_hint_shown,
         previous_source_ids,
+        previous_source_labels=previous_source_labels,
     )[0]
 
 
@@ -313,6 +319,7 @@ def answer_with_trace(
     more_hint_shown: bool = False,
     previous_source_ids: list[str] | None = None,
     progress: Callable[[dict], None] | None = None,
+    previous_source_labels: list[str] | None = None,
 ) -> tuple[AskResponse, AnswerTrace]:
     """
     질문을 받아 (답변, 처리 과정)을 돌려준다. 처리 과정(AnswerTrace)은 질문 기록(app/asklog)에만 쓴다.
@@ -320,6 +327,8 @@ def answer_with_trace(
     이어지는 질문을 이해하고 같은 답을 되풀이하지 않는 데만 쓴다. 이 값들은 따로 저장하지 않는다
     (질문과 답변 자체는 main.py 의 /ask 가 이름 없이 ask_logs 에 저장한다).
     seen_source_ids: 이 대화에서 이미 보여 준 글 번호. "다른 선배 얘기도 들려줘"일 때 그 글을 빼고 찾는다.
+    previous_source_ids·previous_source_labels: 바로 앞 답변에 쓴 글 번호와 그 글의 선배 라벨 ("선배 A").
+      "선배 C는 대학에 갔어?"처럼 앞 답변의 선배를 가리켰을 때 그 선배의 글로 답하는 데 쓴다. 저장하지 않는다.
     progress: 진행 단계를 받을 함수 (/ask/stream 이 쓴다). 실제 RAG 일 때만 불린다 (app/rag/pipeline.py RagPipeline.answer).
     """
 
@@ -345,6 +354,7 @@ def answer_with_trace(
             more_hint_shown,
             previous_source_ids,
             progress,
+            previous_source_labels,
         )
 
     # ---- 아래는 demo 답변 ----

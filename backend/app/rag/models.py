@@ -42,6 +42,16 @@ def usage_from(response: object, model: str) -> Usage | None:
     )
 
 
+def error_name(err: BaseException) -> str:
+    """
+    오류의 종류 이름 (예: "httpx.ConnectError", "openai.APIConnectionError"). 질문 기록에 남기는 용도다.
+    패키지 이름을 앞에 붙인다: OpenAI 와 Anthropic 은 같은 이름의 오류(APIConnectionError)를 쓴다.
+    오류 메시지는 넣지 않는다 (모델 출력이나 질문 글의 조각이 섞여 있을 수 있다).
+    """
+    kind = type(err)
+    return f"{kind.__module__.split('.')[0]}.{kind.__name__}"
+
+
 class AnswerTrace(BaseModel):
     """
     답변 하나가 만들어진 과정. 질문 기록(ask_logs, app/asklog/recorder.py)에 남기는 용도다.
@@ -59,6 +69,10 @@ class AnswerTrace(BaseModel):
     standalone_question: str | None = None  # 이어지는 질문을 혼자서도 뜻이 통하게 고쳐 쓴 것
     # 검색 결과: {hits, top_score, posts: [{source_id, score, tagged, nicknames}], tag_search, career_paths, career_fields, excluded_seen}
     retrieval: dict | None = None
+    # 일시 오류로 끝났을 때만: 어느 단계에서(build·retrieve·context·generate), 어떤 종류의 오류였는지 (예: "httpx.ConnectError").
+    # 오류 종류 이름만 적는다. 오류 메시지·질문 글은 넣지 않는다. 질문 기록에는 retrieval 칸 안에 함께 저장한다 (asklog/recorder.py)
+    error_stage: str | None = None
+    error_type: str | None = None
     used_chunk_ids: list[str] = Field(default_factory=list)  # 답변이 실제로 근거로 삼은 조각
     # 카드마다: 본문과 그 카드가 인용한 원문 사이의 가장 긴 연속 일치 글자 수 (cards.card_copy_lengths). 기록만 한다
     copy_lengths: list[int] = Field(default_factory=list)
