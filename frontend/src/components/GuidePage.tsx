@@ -2,6 +2,7 @@
 // - 평소: 귀퉁이가 살짝 접혀 있다 (흰 접힌 면 + 뒷장의 블루와 '?'). 마우스를 올리면 조금 더 들린다.
 // - 귀퉁이를 왼쪽 위로 끌면 종이가 넘어가듯 뒷장(가이드)이 드러난다. 충분히 끌고 놓으면 끝까지 넘어가고,
 //   조금만 끌고 놓으면 제자리로 돌아간다. 귀퉁이(흰 접힌 면이나 블루 '?' 어디든)를 눌러도 넘어간다.
+//   손가락이 10px 안에서만 움직였으면 끌기가 아니라 누르기로 본다 (휴대폰에서 톡 눌러도 바로 펼쳐지게).
 // - 가이드 왼쪽 위 ← 를 누르면 종이만 다시 덮인다.
 // - 처음 방문 인트로(FirstVisitIntro) 중에는 귀퉁이가 펼쳐져(접히지 않은 상태) 있다가, 화면이 나타날 때 같이 접힌다.
 // - 가이드에서 '시작하기'를 누르면 종이가 다시 덮이고 바로 질문을 쓸 수 있게 입력창에 커서가 간다.
@@ -51,6 +52,7 @@ export default function GuidePage() {
   const frame = useRef<number | null>(null);
   const dragging = useRef(false);
   const moved = useRef(false); // 끌었는지(=클릭이 아닌지)
+  const start = useRef({ x: 0, y: 0 }); // 누르기 시작한 손가락(마우스) 위치. 이만큼 움직여야 '끌기'로 본다
   const narrow = useMediaQuery("(max-width: 639px)");
   const { rest: REST, hover: HOVER } = narrow ? SIZES.narrow : SIZES.wide;
   // 넘김 크기. null 이면 '평소 접힌 크기(REST)' — 화면 크기가 바뀌면 그에 맞는 크기로 자동으로 따라간다
@@ -196,20 +198,27 @@ export default function GuidePage() {
   }, []);
 
   // --- 귀퉁이 끌기 ---
+  // 손가락이 이보다 덜 움직이면 '끌기'가 아니라 '누르기'로 본다 (터치는 누르는 동안 몇 px 흔들린다)
+  const TAP_SLOP = 10;
+
   function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     if (open) return;
     dragging.current = true;
     moved.current = false;
+    start.current = { x: e.clientX, y: e.clientY };
     if (frame.current) cancelAnimationFrame(frame.current);
     e.currentTarget.setPointerCapture(e.pointerId);
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
     if (!dragging.current) return;
+    // 누른 자리에서 조금 움직인 건 무시한다. 전에는 손가락 위치와 지금 넘김 크기를 비교해서,
+    // 휴대폰에서 귀퉁이를 톡 눌러도 '조금 끌다 놓음'으로 보고 제자리로 돌아가는 일이 잦았다
+    if (!moved.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) < TAP_SLOP) return;
+    moved.current = true;
     const { w, h, left, top } = size();
     // 꼭짓점이 손가락(마우스) 위치까지 접혀 올라간다고 보고, 가로·세로 거리의 평균으로 넘김 크기를 정한다
     const next = ((left + w - e.clientX) + (top + h - e.clientY)) / 2;
-    if (Math.abs(next - peelRef.current) > 4) moved.current = true;
     setPeel(Math.max(REST, Math.min(next, w + h)));
   }
 
@@ -398,17 +407,19 @@ export default function GuidePage() {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            onPointerEnter={() => !dragging.current && peelRef.current <= HOVER && animateTo(HOVER, 250)}
-            onPointerLeave={() => !dragging.current && peelRef.current <= HOVER && animateTo(REST, 250, undefined, true)}
+            // 마우스를 올렸을 때만 살짝 들린다 (터치는 누르기 직전에 enter 가 와서 넘김과 엉킨다)
+            onPointerEnter={(e) => e.pointerType === "mouse" && !dragging.current && peelRef.current <= HOVER && animateTo(HOVER, 250)}
+            onPointerLeave={(e) => e.pointerType === "mouse" && !dragging.current && peelRef.current <= HOVER && animateTo(REST, 250, undefined, true)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 openGuide();
               }
             }}
-            className="pointer-events-auto absolute right-0 bottom-0 cursor-grab touch-none focus-visible:outline-none active:cursor-grabbing"
+            className="pointer-events-auto absolute right-0 bottom-0 cursor-grab touch-none focus-visible:outline-none active:cursor-grabbing max-sm:before:absolute max-sm:before:-top-4 max-sm:before:-left-4 max-sm:before:right-0 max-sm:before:bottom-0"
             style={{ width: Math.max(peel, REST), height: Math.max(peel, REST) }}
           >
+            {/* 휴대폰: 누르는 자리를 위·왼쪽으로 16px 넓힌다 (before, 보이지 않음). 귀퉁이가 56px 라 손가락이 빗나가기 쉽다 */}
             {/* 휴대폰은 귀퉁이가 작아서(56px) '?'를 작게, 꼭짓점 쪽으로 붙인다. 안 그러면 흰 접힌 면에 겹쳐 잘려 보인다 */}
             <span
               aria-hidden="true"
