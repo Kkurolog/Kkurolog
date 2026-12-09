@@ -88,7 +88,7 @@ from app.rag.messages import (
     looks_like_crisis,  # 위기 신호 판정은 app/services/answer.py 의 함수 하나만 쓴다
 )
 from app.rag.models import AnswerTrace, Chunk, RagAnswer, RagSource, ScoredChunk, error_name
-from app.rag.pointing import label_map, labels_for_posts, pointed_seniors
+from app.rag.pointing import Pointed, label_map, labels_for_posts, pointed_seniors
 from app.rag.store import PUBLIC_VISIBILITY, VectorStore
 
 logger = logging.getLogger("uvicorn.error")
@@ -678,6 +678,28 @@ class RagPipeline:
         return join_mentor_query(question, [*mentor_words(tags), *extra])
 
     # ---- 멘토 요청 ----
+    def head_chunks(self, source_ids: list[str]) -> list[Chunk]:
+        """글마다 첫 조각 (그 글의 선배가 간 길·분야 태그를 읽는 데 쓴다). 읽지 못한 글은 건너뛴다."""
+        heads: list[Chunk] = []
+        for source_id in source_ids:
+            try:
+                found = [c for c in self.store.get_chunks(source_id, [1]) if c.visibility in PUBLIC_VISIBILITY]
+            except Exception:
+                logger.exception("앞 답변의 글을 읽지 못했어요 (%s) → 그 글 없이 진행", source_id)
+                found = []
+            heads += found[:1]
+        return heads
+
+    def no_more_mentor_query(self, question: str, source_ids: list[str]) -> str | None:
+        """
+        "여기까지예요" 답에서 멘토 추천에 넘길 말: 학생의 말 + 앞 답변에 나온 선배들이 간 길·분야.
+        ("선배 C는 뭐 해?" 같은 말에는 주제 낱말이 없어서, 학생의 말만으로 고르면 아무 멘토나 나온다)
+        앞 답변의 글이 없거나 길·분야를 읽지 못하면 None (화면은 학생의 말로 추천받는다).
+        """
+        targets = list(dict.fromkeys(source_ids))[:MAX_MENTOR_TARGETS]
+        words = mentor_words([t for c in self.head_chunks(targets) for t in [*c.career_paths, *c.career_fields]])
+        return join_mentor_query(question, words) if words else None
+
     def mentor_answer(self, intent: IntentResult, question: str, previous_source_ids: list[str], meta: dict) -> RagAnswer:
         """
         멘토·프로필·연락할 선배를 찾는 말에 대한 답. 화면이 이 글 아래에 멘토 카드를 그린다 (mentor_query 로 추천받는다).
@@ -690,14 +712,7 @@ class RagPipeline:
         index = intent.shown_index
         if intent.points_at_shown and index and 1 <= index <= len(targets):
             targets = [targets[index - 1]]
-        heads: list[Chunk] = []
-        for source_id in targets:
-            try:
-                found = [c for c in self.store.get_chunks(source_id, [1]) if c.visibility in PUBLIC_VISIBILITY]
-            except Exception:
-                logger.exception("멘토 요청: 앞 답변의 글을 읽지 못했어요 (%s) → 그 글 없이 진행", source_id)
-                found = []
-            heads += found[:1]
+        heads = self.head_chunks(targets)
         words = mentor_words([t for c in heads for t in [*c.career_paths, *c.career_fields]])
         pointed = intent.points_at_shown and bool(heads)
         return RagAnswer(
@@ -792,12 +807,20 @@ class RagPipeline:
 
         is_follow_up = False
         seen = set(seen_source_ids or [])
+        pointed: list[Pointed] = []  # 학생이 가리킨 앞 답변의 선배 (검색 직전에 채운다)
 
         def no_evidence() -> RagAnswer:
             # 방금 답을 받고 이어서 물은 학생에게는 "자료가 없어요"가 아니라 "여기까지예요"로 안내한다
             trace.fixed_reply = "no_more" if is_follow_up else "no_evidence"
             if is_follow_up:
-                return RagAnswer(answer_type="no_evidence", answer=NO_MORE_MESSAGE, no_more=True, **meta)
+                # 아래에 그리는 멘토 카드는 앞 답변의 선배(가리켰으면 그 선배)와 같은 길·분야의 멘토로 고르게 한다
+                try:
+                    targets = [p.source_id for p in pointed] or list(previous_source_ids or [])
+                    query = self.no_more_mentor_query(question, targets)
+                except Exception:  # 멘토 추천에 넘길 말을 못 만들어도 안내는 나가야 한다
+                    logger.exception("여기까지예요: 멘토 추천에 넘길 말을 만들지 못했어요 → 학생의 말로 추천")
+                    query = None
+                return RagAnswer(answer_type="no_evidence", answer=NO_MORE_MESSAGE, no_more=True, mentor_query=query, **meta)
             return RagAnswer(answer_type="no_evidence", answer=NO_EVIDENCE_MESSAGE, **meta)
 
         # T0 (급박한 위기): 정규식에 걸리면 모델을 부르지 않고 바로 안내한다 (모델이 실패해도 작동해야 한다)

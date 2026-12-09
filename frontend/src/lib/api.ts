@@ -65,7 +65,8 @@ export type AskResponse = {
   temporary_error?: boolean;
   // [추가] 이어지는 질문("다른 선배 얘기도 들려줘")에 더 전할 이야기가 없는지. true 면 "여기까지예요"로 안내한다
   // [추가] 학생이 멘토·프로필·연락할 선배를 찾았을 때 true. 답변 글 아래에 멘토 카드를 그린다.
-  // 멘토는 mentor_query 로 recommendMentors 를 불러서 받는다 (이어지는 말이면 앞 질문의 주제가 들어 있다)
+  // 멘토는 mentor_query 로 recommendMentors 를 불러서 받는다 (이어지는 말이면 앞 질문의 주제가 들어 있다).
+  // "여기까지예요"(no_more) 답에도 mentor_query 가 올 수 있다: 앞 답변에 나온 선배의 길·분야가 붙은 말 (show_mentors 는 false)
   // [추가] 답의 모양. 선배 이야기로 답했을 때만 온다
   //   paragraph: 문단형 (방법·팁 질문) / cards: 선배별 카드 / mixed: 위에 공통 방법 문단 + 아래 선배별 카드
   answer_format?: "paragraph" | "cards" | "mixed" | null;
