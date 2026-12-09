@@ -12,7 +12,6 @@
 import type { CSSProperties } from "react";
 import type { AnswerCard, Source, StructuredAnswer } from "@/lib/api";
 import { reveal } from "@/lib/reveal";
-import SeniorAvatar from "./SeniorAvatar";
 
 type Props = {
   answer: StructuredAnswer;
@@ -147,7 +146,7 @@ function Card({
   fresh?: boolean; // 방금 받은 답변이면 덩어리별로 나타난다
   start?: number; // 이 카드의 첫 덩어리 순번 (lib/reveal.ts)
 }) {
-  // 카드 제목 앞에는 "선배 A" 라벨을 붙인다. (예전에 저장된 대화에는 라벨이 없어서 별명을 쓰고, 그것도 없으면 길 이름만 쓴다)
+  // 카드 이름은 "선배 A" 라벨. (예전에 저장된 대화에는 라벨이 없어서 별명을 쓰고, 그것도 없으면 길 이름을 쓴다)
   const name = card.senior_label ?? (card.nickname ? `${card.nickname} 선배` : null);
   // 예전에 저장된 대화에는 status_short 가 없어서, 그때는 one_liner 를 그대로 보여 준다.
   const status = card.status_short ?? card.one_liner;
@@ -163,33 +162,19 @@ function Card({
         </div>
       )}
       <article>
+        {/* 이름 줄: "선배 A" 옆에 그때의 상태를 회색 해시태그로 붙인다. 동그라미 얼굴과 길 이름(card.label)은 뺐다 (2026-12-09 피드백).
+            예전에 저장된 대화처럼 라벨이 없으면 길 이름을 대신 쓴다. 인터뷰한 해는 '원문 보기' 칩에 이미 있어서 따로 쓰지 않는다 */}
         <header
-          className={`flex items-center gap-3.5 ${reveal(fresh, start).className}`}
+          className={`flex flex-wrap items-baseline gap-x-3 gap-y-0.5 ${reveal(fresh, start).className}`}
           style={reveal(fresh, start).style}
         >
-          <SeniorAvatar order={order} />
-          <div className="min-w-0">
-            {/* 첫 줄: "선배 A · 창업을 꿈으로 키운 길". 라벨은 굵게, 길 이름은 보통 굵기 */}
-            <h3 className="text-[17px] leading-7 break-keep text-ink">
-              {name && (
-                <>
-                  <span className="font-bold">{name}</span>
-                  <span aria-hidden="true" className="text-muted"> · </span>
-                </>
-              )}
-              <span className={name ? "text-body" : "font-bold"}>{card.label}</span>
-            </h3>
-            {/* 둘째 줄: 그때의 상태를 회색 해시태그로 (C안). 인터뷰한 해는 '원문 보기' 칩에 이미 있어서 따로 쓰지 않는다 */}
-            {status && (
-              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] leading-6 text-c-gray">
-                {statusTags(status).map((tag) => (
-                  <span key={tag} className="break-keep">
-                    {tag}
-                  </span>
-                ))}
-              </p>
-            )}
-          </div>
+          <h3 className="text-[17px] leading-7 font-bold break-keep text-ink">{name ?? card.label}</h3>
+          {status &&
+            statusTags(status).map((tag) => (
+              <span key={tag} className="text-[13px] leading-6 break-keep text-c-gray">
+                {tag}
+              </span>
+            ))}
         </header>
 
         {/* 본문 조각마다 문단 하나. 줄 노트(C안): 글 한 줄마다 아래에 연한 줄을 긋는다 (globals.css note-lines).
