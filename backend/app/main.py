@@ -126,6 +126,7 @@ def answer_and_log(request: AskRequest, background, started: float, progress=Non
         request.more_hint_shown,
         request.previous_source_ids,
         progress=progress,
+        previous_source_labels=request.previous_source_labels,
     )
     total_ms = round((time.perf_counter() - started) * 1000)
     # 민감한 답(위기·감정 안내 등)인지. 질문 기록과 같은 기준을 쓴다. 프론트는 이 대화의 제목에 학생 글을 쓰지 않는다
