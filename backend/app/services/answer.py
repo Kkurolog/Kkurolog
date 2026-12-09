@@ -25,6 +25,8 @@ has_enough_evidence 규칙 (현재 프론트와의 하위 호환):
 
 import logging
 import re
+import threading
+import time
 from collections.abc import Callable
 
 from app import config
@@ -190,8 +192,10 @@ def _special_answer(answer_type: AnswerType, message: str) -> AskResponse:
     )
 
 
-# 실제 RAG 파이프라인 (처음 쓸 때 한 번만 만든다)
+# 실제 RAG 파이프라인 (한 번만 만든다. 서버가 뜰 때 warm_up_rag_pipeline 이 미리 만들고, 못 만들었으면 첫 질문 때 만든다)
 _pipeline = None
+# 만드는 동안 다른 요청이 또 만들지 않게 하는 잠금. 미리 만드는 중에 첫 질문이 오면 그 질문은 끝나기를 기다렸다가 같은 것을 쓴다
+_pipeline_lock = threading.Lock()
 
 
 def get_rag_pipeline():
@@ -203,11 +207,42 @@ def get_rag_pipeline():
     if not config.RAG_ENABLED:
         return None
     if _pipeline is None:
-        # 여기서 import 한다: app.rag.messages 가 이 파일을 import 하므로, 파일 맨 위에서 하면 서로 물고 물린다
-        from app.rag.pipeline import build_pipeline_from_env
+        with _pipeline_lock:
+            if _pipeline is None:  # 기다리는 사이에 다른 쪽이 이미 만들었을 수 있다
+                # 여기서 import 한다: app.rag.messages 가 이 파일을 import 하므로, 파일 맨 위에서 하면 서로 물고 물린다
+                from app.rag.pipeline import build_pipeline_from_env
 
-        _pipeline = build_pipeline_from_env(local_chunks_path=config.RAG_LOCAL_CHUNKS)
+                _pipeline = build_pipeline_from_env(local_chunks_path=config.RAG_LOCAL_CHUNKS)
     return _pipeline
+
+
+def warm_up_rag_pipeline() -> bool:
+    """
+    RAG 파이프라인을 미리 만들어 둔다. 만들었으면(또는 이미 있으면) True.
+
+    왜: 파이프라인을 만들 때 OpenAI·Anthropic·Supabase 패키지를 처음 읽어 들이는데, 작은 서버에서는 이게 오래 걸린다.
+        첫 질문이 올 때 만들면 그 학생만 그만큼 더 기다린다 (질문 기록에서 배포·재시작 뒤 첫 질문이 약 20초 더 걸렸다).
+    - RAG_ENABLED=false 면 아무것도 하지 않는다 (demo).
+    - 실패해도 서버는 그대로 뜬다. 오류 종류만 로그에 남기고, 첫 질문 때 get_rag_pipeline 이 다시 시도한다.
+    - 만들기만 한다. 유료 API·DB 를 부르지 않는다.
+    """
+    if not config.RAG_ENABLED:
+        return False
+    started = time.perf_counter()
+    try:
+        get_rag_pipeline()
+    except Exception as err:
+        logger.warning("RAG 파이프라인을 미리 만들지 못했어요 (첫 질문 때 다시 시도): %s", type(err).__name__)
+        return False
+    logger.info("RAG 파이프라인 준비 끝 (%.1f초)", time.perf_counter() - started)
+    return True
+
+
+def start_rag_warm_up() -> threading.Thread:
+    """서버가 뜰 때 부른다 (main.py lifespan). 따로 도는 스레드에서 미리 만들어서 서버가 뜨는 것을 막지 않는다."""
+    thread = threading.Thread(target=warm_up_rag_pipeline, name="rag-warm-up", daemon=True)
+    thread.start()
+    return thread
 
 
 def _rag_answer(
