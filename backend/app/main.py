@@ -127,6 +127,7 @@ def answer_and_log(request: AskRequest, background, started: float, progress=Non
         request.previous_source_ids,
         progress=progress,
         previous_source_labels=request.previous_source_labels,
+        senior_labels=[(item.source_id, item.label) for item in request.senior_labels],
         seen_chunk_ids=request.seen_chunk_ids,
     )
     total_ms = round((time.perf_counter() - started) * 1000)

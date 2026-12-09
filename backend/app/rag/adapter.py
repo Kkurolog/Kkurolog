@@ -90,7 +90,8 @@ def to_ask_response(result: RagAnswer) -> AskResponse:
         answer_format=result.answer_format,
         question_type=result.question_type,
         topic_indirect=result.topic_indirect,
-        show_mentors=result.mentor_query is not None,
+        # 근거 부족 답("여기까지예요")은 원래 멘토 카드를 그린다. mentor_query 는 그 멘토를 고를 말로만 쓴다 (show_mentors 는 그대로 false)
+        show_mentors=result.mentor_query is not None and result.answer_type != "no_evidence",
         mentor_query=result.mentor_query,
         used_chunk_ids=list(dict.fromkeys(s.chunk_id for s in result.sources)) if is_answer else [],
     )

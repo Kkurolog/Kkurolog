@@ -70,6 +70,21 @@ export function sourceLabel(source: Source) {
   return `출처 · ${source.alumni} · ${source.interview_id}`;
 }
 
+// 멘토 찾아보기(/mentors)로 가는 글자 링크. 멘토 카드 아래, 또는 보여 줄 멘토 카드가 없을 때 쓴다.
+function MentorListLink({ label }: { label: string }) {
+  return (
+    <p className="mt-1 text-[15px] leading-[22px]">
+      <Link
+        href="/mentors"
+        className="inline-flex items-center gap-[3px] font-bold text-c-blue underline-offset-4 hover:underline focus-visible:underline"
+      >
+        {label}
+        <ChevronRightIcon className="size-[15px]" />
+      </Link>
+    </p>
+  );
+}
+
 // 추천 멘토 카드 묶음 (최대 3명). 근거 부족일 때와, 학생이 멘토·프로필을 찾았을 때(showMentors) 쓴다.
 // 디자인팀 확정안('C안 · 가로형 카드'): 멘토마다 가로로 긴 카드 하나, 카드 3개를 세로로 쌓는다 (카드 사이 10px).
 function MentorGrid({ mentors, onContact }: { mentors: MentorRecommendation[]; onContact: Props["onContact"] }) {
@@ -155,6 +170,8 @@ export default function ChatMessageView({
           </p>
         )}
         <MentorGrid mentors={message.mentors} onContact={onContact} />
+        {/* "여기까지예요"인데 앞 답변의 선배와 닮은 멘토가 없을 때: 아무 멘토나 대신 보여 주지 않고 멘토 리스트로 안내한다 */}
+        {message.noMore && message.mentors.length === 0 && <MentorListLink label="멘토 리스트에서 찾아보기" />}
         {feedbackView()}
       </div>
     );
@@ -220,15 +237,7 @@ export default function ChatMessageView({
           {!cards && <SourceLinks sources={message.sources} onOpenSource={onOpenSource} />}
           {message.mentors.length === 0 && <p>지금은 연락할 수 있는 멘토를 찾지 못했어요.</p>}
           <MentorGrid mentors={message.mentors} onContact={onContact} />
-          <p className="mt-1 text-[15px] leading-[22px]">
-            <Link
-              href="/mentors"
-              className="inline-flex items-center gap-[3px] font-bold text-c-blue underline-offset-4 hover:underline focus-visible:underline"
-            >
-              멘토 리스트에서 더 찾아보기
-              <ChevronRightIcon className="size-[15px]" />
-            </Link>
-          </p>
+          <MentorListLink label="멘토 리스트에서 더 찾아보기" />
         </div>
       )}
 

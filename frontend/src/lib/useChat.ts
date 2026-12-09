@@ -211,15 +211,17 @@ async function buildReply(
     // 멘토 카드는 근거 부족 답변과, 멘토를 찾는 답(show_mentors)에서만 그린다 (components/ChatMessageView.tsx).
     // 그래서 그런 답일 때만 멘토를 추천받는다. 예전에는 질문마다 답변과 함께 요청하고 둘 다 오기를 기다려서,
     // 멘토 카드를 그리지 않는 답변도 추천이 늦으면 같이 늦게 떴다.
-    // 멘토·프로필을 찾는 말이면 backend 가 정리해 준 말(mentor_query)로 추천받는다
-    // ("프로필 추천해줘"처럼 이어지는 말에는 주제가 없어서, 질문 글로 추천받으면 '다양한 멘토'가 나올 수 있다).
+    // backend 가 정리해 준 말(mentor_query)이 있으면 그 말로 추천받는다: 멘토·프로필을 찾는 말, 그리고 "여기까지예요" 답
+    // ("프로필 추천해줘", "선배 C는 뭐 해?"처럼 이어지는 말에는 주제가 없어서, 질문 글로 추천받으면 아무 멘토나 나온다.
+    //  mentor_query 에는 앞 답변에 나온 선배의 길·분야가 붙어 있다).
     // 추천이 실패해도 답변은 보여 준다 (빈 목록).
     let mentors: AssistantMessage["mentors"] = [];
     if (!result.has_enough_evidence || result.show_mentors) {
-      const query = result.show_mentors && result.mentor_query ? result.mentor_query : question;
-      mentors = await recommendMentors(query)
-        .then((r) => r.recommendations)
-        .catch(() => []);
+      const recommend = await recommendMentors(result.mentor_query || question).catch(() => null);
+      mentors = recommend?.recommendations ?? [];
+      // "여기까지예요": 앞 답변의 선배와 닮은 멘토가 없으면(is_fallback) 아무 멘토나 대신 보여 주지 않는다.
+      // 화면은 멘토 카드 없이 '멘토 리스트에서 찾아보기'만 남긴다 (components/ChatMessageView.tsx)
+      if (result.no_more && recommend?.is_fallback) mentors = [];
     }
     return {
       id: newId(),
@@ -373,6 +375,20 @@ function useChatState() {
     const previousSourceLabels = previousSources.every((s) => s.senior_label)
       ? previousSources.map((s) => s.senior_label as string)
       : [];
+    // 이 대화에서 글마다 보여 준 선배 라벨 (처음 보인 것). backend 가 같은 글에 같은 라벨을 다시 붙인다:
+    // 앞에서 '선배 C'였던 글은 뒤의 답에서도 '선배 C', 처음 나오는 글은 아직 쓰지 않은 글자.
+    const seniorLabels: { source_id: string; label: string }[] = [];
+    for (const m of before) {
+      if (m.role !== "assistant") continue;
+      // 앞 답변들이 이미 쓴 라벨. 예전 답변(답마다 A 부터 다시 붙이던 때)의 라벨이 다른 글과 겹치면 처음 것만 보낸다.
+      // 한 답변 안에서는 두 글이 같은 라벨일 수 있다 (한 선배의 글 두 편).
+      const taken = new Set(seniorLabels.map((x) => x.label));
+      for (const s of m.sources) {
+        if (!s.senior_label || taken.has(s.senior_label)) continue;
+        if (seniorLabels.some((x) => x.source_id === s.interview_id)) continue;
+        seniorLabels.push({ source_id: s.interview_id, label: s.senior_label });
+      }
+    }
     const moreHintShown = before.some((m) => m.role === "assistant" && m.moreHint);
     const crisisNoticeShown = before.some((m) => m.role === "assistant" && m.crisisNotice);
     return {
@@ -385,6 +401,7 @@ function useChatState() {
       moreHintShown,
       previousSourceIds,
       previousSourceLabels,
+      seniorLabels,
     };
   }
 
