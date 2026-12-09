@@ -5,12 +5,10 @@
 //   카드 뼈대는 선배가 몇 명이든 늘 1장만 그린다 (실제 카드 수는 답이 와야 안다. 디자인 피드백 2026-12-09)
 // 실제 답(components/AnswerCards.tsx)의 크기·간격과 비슷하게 그려서, 답이 오면 그 자리에 채워지는 것처럼 보이게 한다.
 // 화면 읽기 프로그램에는 읽히지 않는다 (aria-hidden). 기다리는 중이라는 안내는 단계 문구(role="status")가 맡는다.
-import type { CSSProperties } from "react";
 import type { AskProgress } from "@/lib/api";
 
 const BAR = "skeleton motion-safe:animate-shimmer"; // 회색 막대
 const HL = "skeleton-hl motion-safe:animate-shimmer"; // 노란 막대 (답변 제목 자리)
-const ROUND: CSSProperties = { borderRadius: 9999 }; // 아바타 자리
 
 function Lines({ widths }: { widths: string[] }) {
   return (
@@ -33,17 +31,14 @@ function HeadSkeleton({ withCompare }: { withCompare: boolean }) {
   );
 }
 
-// 선배 카드 한 장 (아바타 + 이름 줄·해시태그 + 본문 3줄). 출처 칩 자리는 그리지 않는다 (두껍고 눈에 띈다는 피드백, 2026-12-09)
+// 선배 카드 한 장 (이름·해시태그 한 줄 + 본문 3줄). 출처 칩 자리는 그리지 않는다 (두껍고 눈에 띈다는 피드백, 2026-12-09)
 function CardSkeleton() {
   return (
     <div className="motion-safe:animate-fade-in">
       <div>
-        <div className="flex items-center gap-3.5">
-          <div className={`size-12 shrink-0 ${BAR}`} style={ROUND} />
-          <div className="flex flex-1 flex-col gap-2">
-            <div className={`h-4 w-[44%] ${BAR}`} />
-            <div className={`h-3 w-[28%] ${BAR}`} />
-          </div>
+        <div className="flex items-center gap-3">
+          <div className={`h-4 w-20 ${BAR}`} />
+          <div className={`h-3 w-28 ${BAR}`} />
         </div>
         <div className="mt-5">
           <Lines widths={["100%", "93%", "58%"]} />
