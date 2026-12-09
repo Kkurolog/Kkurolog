@@ -10,7 +10,7 @@ import type { AskProgress } from "@/lib/api";
 
 const BAR = "skeleton motion-safe:animate-shimmer"; // 회색 막대
 const HL = "skeleton-hl motion-safe:animate-shimmer"; // 노란 막대 (답변 제목 자리)
-const ROUND: CSSProperties = { borderRadius: 9999 }; // 아바타·출처 칩 자리
+const ROUND: CSSProperties = { borderRadius: 9999 }; // 아바타 자리
 
 function Lines({ widths }: { widths: string[] }) {
   return (
@@ -33,7 +33,7 @@ function HeadSkeleton({ withCompare }: { withCompare: boolean }) {
   );
 }
 
-// 선배 카드 한 장 (아바타 + 이름 줄·해시태그 + 본문 3줄 + 출처 칩)
+// 선배 카드 한 장 (아바타 + 이름 줄·해시태그 + 본문 3줄). 출처 칩 자리는 그리지 않는다 (두껍고 눈에 띈다는 피드백, 2026-12-09)
 function CardSkeleton() {
   return (
     <div className="motion-safe:animate-fade-in">
@@ -48,7 +48,6 @@ function CardSkeleton() {
         <div className="mt-5">
           <Lines widths={["100%", "93%", "58%"]} />
         </div>
-        <div className={`mt-4 h-[34px] w-56 max-w-full ${BAR}`} style={ROUND} />
       </div>
     </div>
   );
