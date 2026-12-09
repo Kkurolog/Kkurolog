@@ -158,6 +158,9 @@ export type AskContext = {
   // [추가] 위 글들의 선배 라벨 ("선배 A", 같은 순서·같은 개수). "선배 C는 대학에 갔어?"처럼 앞 답의 선배를 가리켜
   // 다시 물으면 backend 가 그 선배의 글로 답한다. 라벨이 없는 글이 하나라도 있으면 보내지 않는다 (빈 목록)
   previousSourceLabels?: string[];
+  // [추가] 이 대화에서 글마다 보여 준 선배 라벨 (처음 보인 순서). backend 가 같은 글에 같은 라벨을 다시 붙인다
+  // (앞에서 '선배 C'였던 글은 뒤의 답에서도 '선배 C'. 처음 나오는 글은 아직 쓰지 않은 글자)
+  seniorLabels?: { source_id: string; label: string }[];
   moreHintShown?: boolean; // "다른 선배 이야기도 더 있어요"를 이미 봤는지 (대화당 한 번만 붙이게)
   crisisNoticeShown?: boolean; // 위기 안내 전체 문구를 이미 받았는지 (받았을 때만 짧은 형태로 다시 준다)
 };
@@ -203,6 +206,7 @@ function askInit(question: string, context: AskContext): RequestInit {
       more_hint_shown: context.moreHintShown ?? false,
       previous_source_ids: (context.previousSourceIds ?? []).slice(0, 10),
       previous_source_labels: (context.previousSourceLabels ?? []).slice(0, 10),
+      senior_labels: (context.seniorLabels ?? []).slice(0, 60), // backend 가 받는 최대 개수
     }),
     signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
   };

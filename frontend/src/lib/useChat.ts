@@ -369,6 +369,20 @@ function useChatState() {
     const previousSourceLabels = previousSources.every((s) => s.senior_label)
       ? previousSources.map((s) => s.senior_label as string)
       : [];
+    // 이 대화에서 글마다 보여 준 선배 라벨 (처음 보인 것). backend 가 같은 글에 같은 라벨을 다시 붙인다:
+    // 앞에서 '선배 C'였던 글은 뒤의 답에서도 '선배 C', 처음 나오는 글은 아직 쓰지 않은 글자.
+    const seniorLabels: { source_id: string; label: string }[] = [];
+    for (const m of before) {
+      if (m.role !== "assistant") continue;
+      // 앞 답변들이 이미 쓴 라벨. 예전 답변(답마다 A 부터 다시 붙이던 때)의 라벨이 다른 글과 겹치면 처음 것만 보낸다.
+      // 한 답변 안에서는 두 글이 같은 라벨일 수 있다 (한 선배의 글 두 편).
+      const taken = new Set(seniorLabels.map((x) => x.label));
+      for (const s of m.sources) {
+        if (!s.senior_label || taken.has(s.senior_label)) continue;
+        if (seniorLabels.some((x) => x.source_id === s.interview_id)) continue;
+        seniorLabels.push({ source_id: s.interview_id, label: s.senior_label });
+      }
+    }
     const moreHintShown = before.some((m) => m.role === "assistant" && m.moreHint);
     const crisisNoticeShown = before.some((m) => m.role === "assistant" && m.crisisNotice);
     return {
@@ -380,6 +394,7 @@ function useChatState() {
       moreHintShown,
       previousSourceIds,
       previousSourceLabels,
+      seniorLabels,
     };
   }
 
