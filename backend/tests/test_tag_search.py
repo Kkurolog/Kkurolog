@@ -16,14 +16,17 @@ from app.rag.intent import (
     ClaudeIntentAnalyzer,
     IntentResult,
 )
-from app.rag.models import ScoredChunk
+from app.rag.models import Chunk, ScoredChunk
 from app.rag.pipeline import RagPipeline, pick_posts
 from app.rag.store import InMemoryVectorStore
 from tests.test_rag_pipeline import FakeEmbedder, FakeGenerator, answer_output, make_chunk
 
 
 def chunk(source_id, text, paths, fields=()):
-    return make_chunk(source_id, 1, text).model_copy(update={"career_paths": list(paths), "career_fields": list(fields)})
+    # 글마다 다른 사람이다 (make_chunk 는 모든 조각을 같은 person_id 로 만든다 → 그대로 두면 pick_posts 가 한 사람의 글로 본다)
+    return make_chunk(source_id, 1, text).model_copy(
+        update={"person_id": f"p-{source_id}", "career_paths": list(paths), "career_fields": list(fields)}
+    )
 
 
 # FakeEmbedder 는 '창업·대학·갭이어·포트폴리오' 낱말이 있는지만 본다.
@@ -152,3 +155,57 @@ def test_prompt_and_schema_list_every_tag_code():
     assert INTENT_SCHEMA["properties"]["career_paths"]["items"]["enum"] == list(CAREER_PATH_TAGS)
     assert INTENT_SCHEMA["properties"]["career_fields"]["items"]["enum"] == list(CAREER_FIELD_TAGS)
     assert "etc" not in CAREER_PATH_TAGS and "etc" not in CAREER_FIELD_TAGS
+
+
+# ---- 글 고르기: 한 사람에게는 자리를 하나만 먼저 준다 ----
+
+
+def by(chunk: Chunk, person_id: str, source_id: str | None = None) -> Chunk:
+    """같은 조각을 다른 사람·다른 글의 것으로 바꾼 사본."""
+    return chunk.model_copy(update={"person_id": person_id, "source_id": source_id or chunk.source_id})
+
+
+def test_pick_posts_gives_one_seat_per_person_first():
+    """글이 두 편인 선배의 글이 둘 다 상위여도, 다른 선배의 글이 있으면 사람마다 한 편씩 먼저 고른다."""
+    hits = [
+        ScoredChunk(chunk=by(TALKER, "p1", "essay"), score=0.9),
+        ScoredChunk(chunk=by(TALKER, "p1", "interview"), score=0.8),  # 같은 사람의 두 번째 글
+        ScoredChunk(chunk=by(OTHER, "p2"), score=0.7),
+        ScoredChunk(chunk=by(FOUNDER_A, "p3"), score=0.6),
+    ]
+    assert pick_posts(hits, 3) == ["essay", "other", "founderA"]
+    # 다른 선배의 글이 모자라면 같은 사람의 글로 채운다 (넘기는 글 수는 줄지 않는다)
+    assert pick_posts(hits[:3], 3) == ["essay", "other", "interview"]
+    assert pick_posts(hits[:2], 3) == ["essay", "interview"]
+
+
+def test_tagged_seats_go_to_different_people():
+    """태그가 맞는 자리 두 개를 한 사람의 글 두 편이 다 가져가지 않는다."""
+    hits = [
+        ScoredChunk(chunk=by(TALKER, "p0"), score=1.0),
+        ScoredChunk(chunk=by(FOUNDER_A, "p1", "founderA-essay"), score=0.70),
+        ScoredChunk(chunk=by(FOUNDER_A, "p1", "founderA-interview"), score=0.65),
+        ScoredChunk(chunk=by(FOUNDER_B, "p2"), score=0.58),
+    ]
+    tagged = {"founderA-essay", "founderA-interview", "founderB"}
+    assert pick_posts(hits, 3, tagged, reserved=2) == ["founderA-essay", "founderB", "talker"]
+
+
+def test_pick_posts_without_person_id_is_unchanged():
+    """person_id 가 없는 조각(예전 데이터·로컬 파일)은 글번호를 사람으로 본다 → 예전과 같이 글마다 한 자리."""
+    hits = [ScoredChunk(chunk=by(TALKER, ""), score=1.0), ScoredChunk(chunk=by(OTHER, ""), score=0.7)]
+    assert pick_posts(hits, 3) == ["talker", "other"]
+
+
+def test_pick_posts_by_date_one_seat_per_person_first():
+    """최신순으로 고를 때도 같다: 가장 최근 글 두 편이 한 사람 것이면 두 번째 글은 다른 선배 뒤로 간다."""
+    def dated(chunk, person_id, source_id, day):
+        return by(chunk, person_id, source_id).model_copy(update={"published_at": day})
+
+    hits = [
+        ScoredChunk(chunk=dated(TALKER, "p1", "new1", "2026-11-01"), score=0.6),
+        ScoredChunk(chunk=dated(TALKER, "p1", "new2", "2026-10-01"), score=0.9),
+        ScoredChunk(chunk=dated(OTHER, "p2", "old", "2023-05-01"), score=0.7),
+    ]
+    assert pick_posts(hits, 2, by_date=True) == ["new1", "old"]
+    assert pick_posts(hits, 3, by_date=True) == ["new1", "old", "new2"]

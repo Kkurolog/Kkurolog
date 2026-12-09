@@ -66,7 +66,7 @@ backend/
 | `POST /ask/feedback` | `{log_id, rating: "up"\|"down", reason?}` (reason 은 `not_relevant`·`too_shallow`·`hard_to_read`·`seems_wrong` 중 하나, 싫어요에만) | 200 `{status: "saved"}` / 404 없는 기록 / 409 평가를 받지 않는 답변(위기·감정·고정 문구·일시 오류) / 410 24시간 지난 기록 / 422 값 오류 / 429 너무 자주 / 502 DB 문제 |
 | `GET /mentors` | - | `Mentor[]` (동의한 멘토만. `email`, `consent` 필드 없음) |
 | `POST /mentors/recommend` | `{question}` | `{recommendations: [{mentor, reason, matched_tags}], is_fallback}` 최대 3명, 연락 가능한 멘토만. `matched_tags` = 질문과 실제로 맞은 경험 태그(최대 2개, 대신 보여 줄 때는 빈 목록) |
-| `POST /contact-requests` | `{mentor_id, sender_name, reply_email, subject, message}` | 201 `{status: "delivered", message}` / 404 없는 멘토 / 409 연락 불가 / 422 입력 오류 / (MAIL_ENABLED) 429 너무 자주·503 발송 실패·502 연결 문제 (`detail`에 학생용 문구) |
+| `POST /contact-requests` | `{mentor_id, sender_name, reply_email, subject, message}` | 201 `{status: "delivered", message}` / 404 없는 멘토 / 409 연락 불가 / 422 입력 오류 / 429 같은 인터넷(IP)·전체에서 문의가 너무 많음 (`rate_limit.limit_contact`) / (MAIL_ENABLED) 429 같은 메일로 너무 자주·503 발송 실패·502 연결 문제 (`detail`에 학생용 문구) |
 | `POST /internal/mail/inbound` | Apps Script 전용. 헤더 `X-Kkurolog-Mail-Secret` | 멘토·학생 답장 후보 처리 결과 (apps-script/docs/API.md 2장) |
 | `POST /internal/mail/reminders` | Apps Script 전용. 헤더 `X-Kkurolog-Mail-Secret` | `{summary}` |
 | `POST /admin/login` 외 `/admin/*` | 관리자 페이지 전용. `Authorization: Bearer <token>` | apps-script/docs/ADMIN_API.md |

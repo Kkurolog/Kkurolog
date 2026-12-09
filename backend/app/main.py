@@ -37,7 +37,7 @@ from app.admin.imports import router as admin_imports_router
 from app.admin.questions import router as admin_questions_router
 from app.admin.router import router as admin_router
 from app.mail.router import router as mail_router
-from app.rate_limit import limit_ask, limit_feedback
+from app.rate_limit import limit_ask, limit_contact, limit_feedback
 from app.services.answer import answer_with_trace, is_crisis_followup, looks_like_crisis, start_rag_warm_up
 from app.services.contact import deliver_contact_request
 from app.services.mentors import get_mentor, list_mentors, recommend_mentors
@@ -225,12 +225,13 @@ def mentors_recommend(request: RecommendRequest) -> RecommendResponse:
 
 
 @app.post("/contact-requests", response_model=ContactResponse, status_code=201)
-def contact_requests(request: ContactRequest) -> ContactResponse:
+def contact_requests(request: ContactRequest, http_request: Request) -> ContactResponse:
     """
     학생이 멘토에게 보내는 첫 연락을 받아 꾸로록이 전달한다. (MAIL_ENABLED=true 일 때만 실제 메일)
     - 입력 형식이 틀리면 422 (이메일 형식, 길이 등은 schemas.ContactRequest 가 검사)
     - 없는 멘토(또는 동의하지 않은 멘토)면 404
     - 지금 연락을 받지 않는 멘토면 409
+    - 같은 인터넷(IP)이나 서비스 전체에서 문의가 너무 많으면 429 (rate_limit.limit_contact, 수치는 config.py 의 CONTACT_LIMIT_*)
     - (MAIL_ENABLED=true) 같은 메일로 너무 자주 보내면 429, 메일 발송 실패 503, 메일·DB 연결 문제 502
     """
     mentor = get_mentor(request.mentor_id)
@@ -239,5 +240,7 @@ def contact_requests(request: ContactRequest) -> ContactResponse:
     if not mentor.available:
         raise HTTPException(status_code=409, detail="이 선배는 지금 연락을 받지 않아요.")
 
+    # 메일이 실제로 나가기 직전에 센다 (없는 멘토·연락 불가 멘토로 끝난 요청은 세지 않는다)
+    limit_contact(http_request)
     deliver_contact_request(request, mentor)
     return ContactResponse(status="delivered", message=f"{mentor.name} 선배에게 전달했어요.")

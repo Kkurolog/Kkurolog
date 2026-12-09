@@ -80,16 +80,38 @@ def feedback_limits() -> Limits:
     )
 
 
+def contact_limits() -> Limits:
+    """/contact-requests(멘토 문의 메일)의 상한 (app/config.py). 브라우저 ID 기준은 쓰지 않는다 (limit_contact 참고)."""
+    return Limits(
+        0,  # 브라우저 ID 기준 두 칸은 쓰이지 않는다 (limit_contact 가 ID 를 넘기지 않는다)
+        config.CONTACT_LIMIT_GLOBAL_PER_DAY,
+        config.CONTACT_LIMIT_IP_PER_MINUTE,
+        config.CONTACT_LIMIT_IP_PER_DAY,
+        config.CONTACT_LIMIT_GLOBAL_PER_DAY,
+    )
+
+
+class Messages(NamedTuple):
+    """제한에 걸렸을 때 학생에게 보여 줄 문구 묶음. 기본값은 /ask(질문)용이다."""
+
+    client_minute: str = LIMIT_MESSAGE
+    client_day: str = DAILY_LIMIT_MESSAGE
+    ip_minute: str = IP_LIMIT_MESSAGE
+    ip_day: str = IP_DAILY_LIMIT_MESSAGE
+    global_day: str = GLOBAL_LIMIT_MESSAGE
+
+
 class RateLimiter:
     """
     대상(익명 ID, IP, 전체)마다 최근 60초 동안의 요청 시각과 오늘 횟수를 기억한다.
     clock 은 테스트에서 시간을 직접 움직이려고 바꿔 끼울 수 있게 했다.
     """
 
-    def __init__(self, clock=time.time, limits=None) -> None:
+    def __init__(self, clock=time.time, limits=None, messages: Messages | None = None) -> None:
         self._clock = clock
         # 상한을 돌려주는 함수 (요청마다 읽는다 → .env·테스트에서 바꾼 값이 바로 적용된다). 기본은 /ask 의 상한
         self._limits = limits or ask_limits
+        self._messages = messages or Messages()
         self._lock = threading.Lock()  # FastAPI 가 요청을 동시에 처리할 수 있어서 잠금을 건다
         self._recent: dict[str, deque[float]] = {}  # 대상 → 최근 60초 안의 요청 시각들
         self._today: dict[str, int] = {}  # 대상 → 오늘 횟수
@@ -109,16 +131,17 @@ class RateLimiter:
         """
         now = self._clock()
         limits = self._limits()
+        text = self._messages
 
         # (대상, 60초 상한, 하루 상한, 60초 상한 문구, 하루 상한 문구). 60초 상한 0 은 '분당 제한 없음'
         rules: list[tuple[str, int, int, str, str]] = [
-            ("global", 0, limits.global_per_day, LIMIT_MESSAGE, GLOBAL_LIMIT_MESSAGE),
-            (f"ip:{ip}", limits.ip_per_minute, limits.ip_per_day, IP_LIMIT_MESSAGE, IP_DAILY_LIMIT_MESSAGE),
+            ("global", 0, limits.global_per_day, text.client_minute, text.global_day),
+            (f"ip:{ip}", limits.ip_per_minute, limits.ip_per_day, text.ip_minute, text.ip_day),
         ]
         if client_id:
             rules.append(
                 (f"client:{client_id}", limits.client_per_minute, limits.client_per_day,
-                 LIMIT_MESSAGE, DAILY_LIMIT_MESSAGE)
+                 text.client_minute, text.client_day)
             )
 
         with self._lock:
@@ -204,3 +227,21 @@ def limit_feedback(request: Request) -> None:
         feedback_limiter.check_and_count(client_id(request), client_ip(request))
     except HTTPException as err:
         raise HTTPException(status_code=429, detail=FEEDBACK_LIMIT_MESSAGE, headers=err.headers) from None
+
+
+# 멘토 문의는 요청 하나마다 실제 메일이 나간다 (멘토 + 학생 사본). '같은 답장 메일 주소' 제한(mail/contact_flow.py)은
+# 주소 칸만 바꾸면 피할 수 있어서, IP·전체 기준으로 한 번 더 센다. /ask 와 카운터가 따로다.
+CONTACT_MESSAGES = Messages(
+    ip_minute="지금 같은 인터넷(와이파이)에서 문의가 몰리고 있어요. 잠시 후 다시 시도해 주세요.",
+    ip_day="오늘은 같은 인터넷(와이파이)에서 보낸 문의가 많아 더 받을 수 없어요. 내일 다시 시도해 주세요.",
+    global_day="오늘은 문의가 많아 더 받을 수 없어요. 내일 다시 시도해 주세요.",
+)
+contact_limiter = RateLimiter(limits=contact_limits, messages=CONTACT_MESSAGES)
+
+
+def limit_contact(request: Request) -> None:
+    """
+    /contact-requests 라우트 안에서 부른다 (입력 검사·멘토 확인 다음, 메일을 보내기 전). 제한을 넘으면 429.
+    브라우저 익명 ID 는 보지 않는다: 문의 화면은 그 헤더를 보내지 않고, 보내더라도 마음대로 바꿀 수 있다.
+    """
+    contact_limiter.check_and_count(None, client_ip(request))

@@ -15,7 +15,10 @@ from tests.test_rag_pipeline import FakeEmbedder, FakeGenerator, answer_output, 
 
 
 def dated(source_id, text, published_at, paths=("startup",)):
-    return make_chunk(source_id, 1, text).model_copy(update={"published_at": published_at, "career_paths": list(paths)})
+    # 글마다 다른 사람이다 (make_chunk 는 모든 조각을 같은 person_id 로 만든다 → 그대로 두면 pick_posts 가 한 사람의 글로 본다)
+    return make_chunk(source_id, 1, text).model_copy(
+        update={"person_id": f"p-{source_id}", "published_at": published_at, "career_paths": list(paths)}
+    )
 
 
 # 질문 "창업" 과의 유사도: 창업 이야기 1.0 / 창업 대학 0.71 / 갭이어 0
