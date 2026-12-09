@@ -13,6 +13,13 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class SeniorLabel(BaseModel):
+    """글 하나와 그 글의 선배를 화면에서 부른 라벨 (AskRequest.senior_labels)."""
+
+    source_id: str = Field(..., min_length=1, max_length=40, description="글 번호 (Source.interview_id)")
+    label: str = Field(..., min_length=1, max_length=10, description="선배 라벨", examples=["선배 C"])
+
+
 class AskRequest(BaseModel):
     """
     학생이 보내는 질문.
@@ -55,6 +62,11 @@ class AskRequest(BaseModel):
     # 보내지 않으면 보인 순서대로 A·B·C 로 본다 (예전 화면도 그대로 동작)
     previous_source_labels: list[Annotated[str, Field(max_length=10)]] = Field(
         default_factory=list, max_length=10, description="바로 앞 답변에 쓴 글의 선배 라벨"
+    )
+    # [추가] 이 대화에서 글마다 보여 준 선배 라벨 (처음 보인 순서). 한 대화 안에서 같은 글에 같은 라벨을 쓰는 데 쓴다:
+    # 앞에서 '선배 C'였던 글은 뒤의 답에서도 '선배 C'로, 처음 나오는 글은 아직 쓰지 않은 글자로 부른다. 저장하지 않는다
+    senior_labels: list[SeniorLabel] = Field(
+        default_factory=list, max_length=60, description="이 대화에서 글마다 보여 준 선배 라벨"
     )
 
 

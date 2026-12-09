@@ -13,6 +13,8 @@
 """
 
 import re
+from collections.abc import Iterable
+from string import ascii_uppercase
 from typing import NamedTuple
 
 MAX_POINTED = 3  # 한 번에 가리킬 수 있는 선배 수 ("선배 A랑 선배 C 비교해줘")
@@ -82,21 +84,62 @@ def shown_seniors(source_ids: list[str] | None, labels: list[str] | None = None)
     return [Pointed(source_id, f"선배 {chr(ord('A') + i)}") for i, source_id in enumerate(distinct)]
 
 
+def label_map(pairs: Iterable[tuple[str, str]] | None) -> dict[str, str]:
+    """
+    이 대화에서 글마다 보여 준 선배 라벨 {글번호: "선배 C"} (화면이 보낸 것: 요청의 senior_labels).
+    '선배 X' 모양이 아닌 라벨은 버린다 (라벨이 답변 모델에 넘기는 글의 이름이 된다). 같은 글이 두 번 오면 처음 것.
+    """
+    known: dict[str, str] = {}
+    for source_id, label in pairs or []:
+        if source_id and _SENIOR_LABEL.match(label or ""):
+            known.setdefault(source_id, label)
+    return known
+
+
+def labels_for_posts(source_ids: list[str], known: dict[str, str]) -> dict[str, str] | None:
+    """
+    이번 답에 넘길 글마다 붙일 라벨. 한 대화 안에서는 같은 글에 같은 라벨을 쓴다:
+    - 이 대화에서 이미 보여 준 글은 그때의 라벨 그대로
+    - 처음 나오는 글은 이 대화에서 아직 쓰지 않은 글자 (A·B·C 를 이미 썼으면 D 부터)
+    한 답 안에서 라벨이 겹치지 않게 한다. 남은 글자가 모자라면 None (A 부터 다시 매긴다).
+    """
+    taken = set(known.values())
+    free = (f"선배 {letter}" for letter in ascii_uppercase if f"선배 {letter}" not in taken)
+    labels: dict[str, str] = {}
+    for source_id in source_ids:
+        label = known.get(source_id)
+        if label is None or label in labels.values():
+            label = next(free, None)
+            if label is None:
+                return None
+        labels[source_id] = label
+    return labels
+
+
 def pointed_seniors(
-    text: str, previous_source_ids: list[str] | None, previous_source_labels: list[str] | None = None
+    text: str,
+    previous_source_ids: list[str] | None,
+    previous_source_labels: list[str] | None = None,
+    known: dict[str, str] | None = None,
 ) -> list[Pointed]:
     """
-    학생이 가리킨 앞 답변의 선배들 (가리키지 않았으면 빈 목록). 앞 답변에 보인 순서대로 돌려준다.
-    앞 답변에 없는 선배("선배 E"인데 선배가 세 명)는 버린다. 가리킨 선배가 너무 많으면 고정하지 않는다.
+    학생이 가리킨 선배들 (가리키지 않았으면 빈 목록). 앞 답변에 보인 순서대로 돌려준다.
+    - "선배 C": 바로 앞 답변의 선배 C. 거기에 없으면 이 대화의 더 앞 답변에 나온 선배 C (known = 글번호 → 라벨).
+    - "두 번째 선배", "마지막 선배": 바로 앞 답변에 보인 순서.
+    어디에도 없는 선배("선배 E"인데 선배가 세 명)는 버린다. 가리킨 선배가 너무 많으면 고정하지 않는다.
     """
     shown = shown_seniors(previous_source_ids, previous_source_labels)
-    if not shown:
-        return []
     by_label = {senior.label: senior for senior in shown}
+    earlier: dict[str, Pointed] = {}
+    for source_id, label in (known or {}).items():
+        earlier.setdefault(label, Pointed(source_id, label))
     picked: list[Pointed] = []
     for kind, number in pointers(text):
         if kind == "letter":
-            senior = by_label.get(f"선배 {chr(ord('A') + number - 1)}")
+            label = f"선배 {chr(ord('A') + number - 1)}"
+            senior = by_label.get(label) or earlier.get(label)
+        elif not shown:
+            senior = None
         elif number == LAST:
             senior = shown[-1]
         else:
@@ -105,4 +148,4 @@ def pointed_seniors(
             picked.append(senior)
     if not picked or len(picked) > MAX_POINTED:
         return []
-    return [senior for senior in shown if senior in picked]
+    return [senior for senior in shown if senior in picked] + [senior for senior in picked if senior not in shown]
