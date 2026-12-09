@@ -262,17 +262,19 @@ html[data-tour-open] [data-guide-hint] {
 
 /*
   선배 이야기 본문의 노트 줄 (디자인팀 확정안 C안). 채팅 화면은 바탕 전체에 줄을 깔지 않고, 선배 글 본문에만 줄을 긋는다.
-  글 한 줄(28px)마다 그 줄 아래에 1px 줄 + 맨 위에 줄 하나. 문단 사이 빈 줄(28px)에도 줄이 이어진다.
+  글 한 줄(28px)마다 그 줄 아래에 1px 줄. 맨 위(첫 줄 위)에는 줄을 긋지 않는다 → 첫 문장은 밑줄만으로 시작한다. 문단 사이 빈 줄(28px)에도 줄이 이어진다.
   이 클래스를 붙인 상자의 line-height 와 문단 간격을 28px 로 맞춰야 글자가 줄 위에 앉는다 (components/AnswerCards.tsx).
 */
 @utility note-lines {
-  background-image:
-    linear-gradient(var(--color-c-note-line), var(--color-c-note-line)),
-    repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--color-c-note-line) 27px, var(--color-c-note-line) 28px);
-  background-size:
-    100% 1px,
-    100% 28px;
-  background-repeat: no-repeat, repeat-y;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 27px,
+    var(--color-c-note-line) 27px,
+    var(--color-c-note-line) 28px
+  );
+  background-size: 100% 28px;
+  background-repeat: repeat-y;
 }
 
 /*
