@@ -88,7 +88,7 @@ from app.rag.messages import (
     looks_like_crisis,  # 위기 신호 판정은 app/services/answer.py 의 함수 하나만 쓴다
 )
 from app.rag.models import AnswerTrace, Chunk, RagAnswer, RagSource, ScoredChunk, error_name
-from app.rag.pointing import pointed_seniors
+from app.rag.pointing import label_map, labels_for_posts, pointed_seniors
 from app.rag.store import PUBLIC_VISIBILITY, VectorStore
 
 logger = logging.getLogger("uvicorn.error")
@@ -721,6 +721,7 @@ class RagPipeline:
         previous_source_ids: list[str] | None = None,
         progress: Callable[[dict], None] | None = None,
         previous_source_labels: list[str] | None = None,
+        senior_labels: list[tuple[str, str]] | None = None,
     ) -> RagAnswer:
         """
         previous_question: 같은 대화의 바로 앞 질문. "더 자세히 알려줘" 같은 이어지는 질문을 이해하는 데 쓴다.
@@ -732,6 +733,8 @@ class RagPipeline:
         previous_source_ids: 바로 앞 답변에 쓴 글 번호 (화면에 보인 순서). 멘토 요청에서 '그 선배와 비슷한 멘토'를 고르는 데 쓴다.
         previous_source_labels: 그 글들의 선배 라벨 ("선배 A", 같은 순서). 학생이 앞 답변의 선배를 가리켜 다시 물으면
           ("선배 C는 대학에 갔어?") 그 선배의 글로 답하고, 답에서도 같은 라벨로 부른다 (app/rag/pointing.py).
+        senior_labels: 이 대화에서 글마다 보여 준 선배 라벨 [(글 번호, "선배 C")]. 한 대화 안에서는 같은 글에 같은 라벨을 쓴다:
+          앞에서 '선배 C'였던 글은 이번 답에서도 '선배 C', 처음 나오는 글은 아직 쓰지 않은 글자 (예: D 부터).
         progress: 진행 단계를 받을 함수 (/ask/stream 이 화면에 흘려 보낸다). None 이면 알리지 않는다.
           선배 글을 찾아 답하는 길에서만 두 번 부른다 (고정 문구로 끝나는 길은 금방 끝나서 알리지 않는다):
             {"stage": "searching", "format": 답의 모양 | None, "topic": 질문 주제 | None}  검색 시작 (질문 분석 직후)
@@ -752,6 +755,7 @@ class RagPipeline:
                 previous_source_ids,
                 progress,
                 previous_source_labels,
+                senior_labels,
             )
         result.trace = trace
         return result
@@ -769,6 +773,7 @@ class RagPipeline:
         previous_source_ids: list[str] | None,
         progress: Callable[[dict], None] | None = None,
         previous_source_labels: list[str] | None = None,
+        shown_labels: list[tuple[str, str]] | None = None,  # answer() 의 senior_labels (generator.senior_labels 함수와 이름이 겹쳐서 다르게 부른다)
     ) -> RagAnswer:
         """answer() 의 본체. trace 에는 '어느 길로 끝났는지'와 검색·시간·토큰을 적는다."""
         meta: dict = {}
@@ -878,11 +883,15 @@ class RagPipeline:
             wants_other = bool(is_follow_up and intent and intent.wants_other and seen)
             # 앞 답변의 선배를 가리켜 다시 물었으면("선배 C는 대학에 갔어?") 그 선배의 글로 답한다 (app/rag/pointing.py).
             # 검색만으로는 그 글이 다시 걸린다는 보장이 없어서, 다른 선배가 답으로 나오거나 "여기까지예요"가 나왔다.
+            # 이 대화에서 글마다 이미 보여 준 라벨 (화면이 보낸 것). 같은 글은 뒤의 답에서도 같은 라벨로 부른다
+            known = label_map(shown_labels)
             pointed = (
                 []
                 if intent is not None and intent.wants_other
-                else pointed_seniors(asked, previous_source_ids, previous_source_labels)
+                else pointed_seniors(asked, previous_source_ids, previous_source_labels, known)
             )
+            for senior in pointed:  # 화면이 라벨을 보내지 않았어도(예전 화면) 가리킨 선배는 앞 답변의 라벨 그대로 부른다
+                known.setdefault(senior.source_id, senior.label)
             if pointed and not is_follow_up:  # 앞 답변을 가리켰으니 이어지는 질문이다 (고쳐 쓴 질문이 없어도)
                 is_follow_up = trace.is_follow_up = True
             with timed(trace, "retrieve"):  # 질문 임베딩 + 검색
@@ -902,10 +911,13 @@ class RagPipeline:
                 return no_evidence()
             with timed(trace, "context"):  # 검색된 조각의 앞뒤 조각 붙이기
                 docs = self.build_context(found)
-            if found.pinned_sources:  # 가리킨 선배는 앞 답변의 라벨 그대로 부른다 (학생이 '선배 C'를 물었으면 답도 '선배 C')
-                kept = {p.source_id: p.label for p in pointed}
-                for doc in docs:
-                    doc.label = kept.get(doc.source_id)
+            # 보여 준 적 있는 글은 그때의 라벨로, 새 글은 아직 안 쓴 글자로 답변 모델에 넘긴다
+            # (학생이 '선배 C'를 물었으면 답도 '선배 C'. 앞 답변을 함께 넘길 때 그 안의 라벨과도 어긋나지 않는다)
+            assigned = labels_for_posts([doc.source_id for doc in docs], known) if known else None
+            if assigned is None:
+                known = {}  # 보여 준 라벨이 없거나 남은 글자가 모자란다 → 예전처럼 A 부터 매긴다
+            for doc in docs:
+                doc.label = assigned[doc.source_id] if assigned else None
             trace.retrieval = retrieval_record(found, docs, intent, wants_other)
             report(progress, writing_event(docs))
             # 답변 모델에도 고친 말("자기개발" → "자기계발")로 묻는다. 그대로 두면 '개발' 이야기로 끌려간다
@@ -964,8 +976,8 @@ class RagPipeline:
             structured = lift_sub_headline(structured, output.compare)
         # 별명 대신 '선배 A/B/C' 라벨을 붙인다 (카드 제목·본문·출처가 같은 라벨을 쓴다)
         doc_labels = {d.source_id: d.label or default for d, default in zip(docs, senior_labels(len(docs)))}
-        # 가리킨 선배의 글로 답했으면 라벨을 A 부터 다시 매기지 않는다
-        structured = apply_senior_labels(structured, doc_labels, keep=bool(found.pinned_sources))
+        # 이 대화에서 이미 보여 준 글은 라벨을 다시 매기지 않는다 (같은 글 = 같은 라벨)
+        structured = apply_senior_labels(structured, doc_labels, known=known)
         structured = apply_interview_tense(structured)  # '지금은 ~' → '인터뷰 당시에는 ~' (카드 본문은 1인칭 과거형이라 빼고)
         # 머리말 위 작은 회색 한 줄: "선배 이야기 N개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요" (카드가 있을 때만)
         structured.result_line = result_line_for(structured, is_follow_up, previous_source_ids or [])
