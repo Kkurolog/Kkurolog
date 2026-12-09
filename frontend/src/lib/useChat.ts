@@ -360,10 +360,25 @@ function useChatState() {
     // 이 대화에서 상담 번호 안내를 이미 받았는지 (받았으면 backend 가 같은 긴 안내를 되풀이하지 않는다)
     const safetyNoticeShown = before.some((m) => m.role === "assistant" && m.safetyNotice);
     // 바로 앞 답변에 쓴 글 (보인 순서). "첫 번째 선배 프로필 추천해줘"에서 그 선배와 비슷한 멘토를 고르는 데 쓴다
-    const previousSourceIds = lastReply && !lastReply.isError ? lastReply.sources.map((s) => s.interview_id) : [];
+    const previousSources = lastReply && !lastReply.isError ? lastReply.sources : [];
+    const previousSourceIds = previousSources.map((s) => s.interview_id);
+    // 그 글들의 선배 라벨 ("선배 A"). "선배 C는 대학에 갔어?"처럼 앞 답의 선배를 가리켜 다시 물으면 backend 가 그 선배의 글로 답한다.
+    // 라벨이 없는 글이 하나라도 있으면 보내지 않는다 (backend 는 그때 보인 순서대로 A·B·C 로 본다)
+    const previousSourceLabels = previousSources.every((s) => s.senior_label)
+      ? previousSources.map((s) => s.senior_label as string)
+      : [];
     const moreHintShown = before.some((m) => m.role === "assistant" && m.moreHint);
     const crisisNoticeShown = before.some((m) => m.role === "assistant" && m.crisisNotice);
-    return { previousQuestion, previousAnswer, seenSourceIds, safetyNoticeShown, crisisNoticeShown, moreHintShown, previousSourceIds };
+    return {
+      previousQuestion,
+      previousAnswer,
+      seenSourceIds,
+      safetyNoticeShown,
+      crisisNoticeShown,
+      moreHintShown,
+      previousSourceIds,
+      previousSourceLabels,
+    };
   }
 
   async function ask(question: string) {

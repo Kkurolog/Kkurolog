@@ -256,17 +256,23 @@ def assemble_cards(
 _LABEL = re.compile(r"선배 ([A-Z])(?![A-Za-z])")
 
 
-def apply_senior_labels(structured: RagStructured, doc_labels: dict[str, str]) -> RagStructured:
+def apply_senior_labels(structured: RagStructured, doc_labels: dict[str, str], keep: bool = False) -> RagStructured:
     """
     별명 대신 '선배 A/B/C' 라벨을 붙인다. 화면에 나오는 순서대로 A 부터 다시 매긴다.
     doc_labels: 답변 모델에게 글을 줄 때 붙인 라벨 {글번호: '선배 B'}. 모델은 글에서 이 라벨로 선배를 부른다.
     답변에 실제로 쓰인 글만 남으므로(예: B·C 만 쓰임), 보이는 순서(카드 → 문단 출처)대로 A·B 로 바꿔 붙이고
     본문·머리말·맺음말 속 라벨도 같이 바꾼다. 카드 제목, 출처, 본문의 라벨이 서로 같은 선배를 가리키게 된다.
+    keep: 다시 매기지 않고 doc_labels 의 라벨을 그대로 쓴다. 학생이 앞 답변의 선배를 가리켜 다시 물었을 때
+          ("선배 C는 대학에 갔어?") 답에서도 그 선배가 '선배 C'로 나오게 한다.
     """
     order = [s.source_id for card in structured.cards for s in card.sources[:1]]
     order += [s.source_id for s in structured.summary_sources]
     order = list(dict.fromkeys(order))
-    final = {sid: f"선배 {chr(ord('A') + i)}" for i, sid in enumerate(order)}
+    if keep:
+        doc_labels = {sid: label for sid, label in doc_labels.items() if sid in order}  # 답에 쓰인 글만. 라벨은 그대로
+        final = dict(doc_labels)
+    else:
+        final = {sid: f"선배 {chr(ord('A') + i)}" for i, sid in enumerate(order)}
     # 모델이 쓴 라벨(글 순서 기준) → 화면 라벨. 답변에 안 쓰인 글의 라벨은 뒤쪽 글자로 밀어 겹치지 않게 한다
     mapping = {doc_labels[sid][-1]: final[sid][-1] for sid in order if sid in doc_labels}
     spare = [chr(ord("A") + i) for i in range(len(order), 26)]

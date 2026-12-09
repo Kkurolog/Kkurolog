@@ -88,6 +88,7 @@ from app.rag.messages import (
     looks_like_crisis,  # 위기 신호 판정은 app/services/answer.py 의 함수 하나만 쓴다
 )
 from app.rag.models import AnswerTrace, Chunk, RagAnswer, RagSource, ScoredChunk
+from app.rag.pointing import pointed_seniors
 from app.rag.store import PUBLIC_VISIBILITY, VectorStore
 
 logger = logging.getLogger("uvicorn.error")
@@ -160,6 +161,10 @@ MAX_MENTOR_TARGETS = 4  # 멘토 요청에서 참고할 앞 답변의 글 수 (�
 EXCLUDE_SEARCH_FACTOR = 4  # 이미 본 글을 뺄 때는 이만큼 더 넉넉히 찾는다
 DETAIL_SCAN = 8  # '의대' 같은 분야 상세 값으로 찾은 선배의 글에서 앞쪽 몇 조각을 살펴볼지
 DETAIL_CHUNKS = 2  # 그중 그 말이 나오는 조각을 몇 개까지 쓸지
+# 학생이 앞 답변의 선배를 가리켜 다시 물었을 때 (app/rag/pointing.py): 그 선배의 글만 넘긴다
+PIN_SEARCH_K = 50  # 가리킨 글의 조각을 찾으려고 넓게 찾는 개수 (match_chunks 의 상한)
+PIN_CHUNKS_PER_POST = 3  # 가리킨 글 하나에서 질문과 가까운 조각을 이만큼 (앞뒤 조각은 build_context 가 붙인다)
+PIN_FALLBACK_CHUNKS = 6  # 질문과 가까운 조각이 하나도 안 걸렸으면 글의 앞에서부터 이만큼 넘긴다 (글의 중앙값이 6조각)
 TIME_CHUNKS_PER_POST = 2  # 시간 조건으로 넓게 찾을 때 글 하나에서 남길 조각 수 (넘기는 글이 너무 길어지지 않게)
 
 # 질문 기록에 함께 남기는 설정값 (나중에 "이 답은 어떤 설정에서 나왔나"를 알 수 있게)
@@ -178,6 +183,8 @@ class Retrieval:
     tagged_sources: set[str] = field(default_factory=set)
     by_date: bool = False  # true 면 글을 점수가 아니라 날짜가 늦은 순으로 고른다 (최신순)
     max_posts: int | None = None  # 답변 모델에 넘길 글 수 (None 이면 설정의 max_posts). 정리해 달라는 질문은 더 많이
+    # 학생이 가리킨 앞 답변의 선배 글 (가리킨 순서). 있으면 글을 점수로 고르지 않고 이 글들만 이 순서로 넘긴다
+    pinned_sources: list[str] = field(default_factory=list)
 
 
 def post_year(chunk: Chunk) -> int | None:
@@ -243,6 +250,7 @@ def retrieval_record(found: Retrieval, docs: list[ContextDoc], intent: IntentRes
         "career_paths": list(intent.career_paths) if intent else [],
         "career_fields": list(intent.career_fields) if intent else [],
         "excluded_seen": excluded_seen,
+        "pinned": bool(found.pinned_sources),  # 학생이 앞 답변의 선배를 가리켜서 그 글로 답했는지
         # 시간·정리 조건 (없으면 null·false)
         "years": [intent.year_from, intent.year_to] if intent and (intent.year_from or intent.year_to) else None,
         "recent": bool(intent and intent.recent),
@@ -369,16 +377,54 @@ class RagPipeline:
 
     # ---- 2. 검색 ----
     def retrieve(
-        self, question: str, intent: IntentResult | None = None, exclude_sources: set[str] | None = None
+        self,
+        question: str,
+        intent: IntentResult | None = None,
+        exclude_sources: set[str] | None = None,
+        pin_sources: list[str] | None = None,
     ) -> Retrieval:
-        """검색 (아래 _retrieve). 정리해 달라는 질문이면 답변 모델에 넘길 글 수를 overview_max_posts 로 늘린다."""
-        found = self._retrieve(question, intent, exclude_sources)
+        """
+        검색 (아래 _retrieve). 정리해 달라는 질문이면 답변 모델에 넘길 글 수를 overview_max_posts 로 늘린다.
+        pin_sources: 학생이 가리킨 앞 답변의 선배 글. 있으면 그 글에서만 찾는다 (retrieve_pinned).
+        """
+        found = self._retrieve(question, intent, exclude_sources, pin_sources)
+        if found.pinned_sources:
+            return found
         if intent is not None and intent.overview and found.max_posts is None:
             found.max_posts = self.settings.overview_max_posts
         return found
 
+    def retrieve_pinned(self, vector: list[float], pins: list[str]) -> Retrieval | None:
+        """
+        학생이 가리킨 선배의 글(pins)에서만 질문과 가까운 조각을 찾는다.
+        - 넓게 찾은 결과에서 그 글의 조각만 남긴다. 유사도 하한은 보지 않는다 (학생이 그 선배를 콕 집어 물었다).
+        - 그 글의 조각이 하나도 안 걸렸으면 글의 앞부분을 넘긴다 (누구인지·어떤 길을 갔는지가 보통 앞에 있다).
+        - 그 글을 읽을 수 없으면(공개가 취소된 글 등) None → 평소 검색으로 돌아간다.
+        """
+        wanted = set(pins)
+        hits = [
+            h
+            for h in self.store.search(vector, PIN_SEARCH_K)
+            if h.chunk.source_id in wanted and h.chunk.visibility in PUBLIC_VISIBILITY
+        ]
+        hits = cap_per_post(hits, PIN_CHUNKS_PER_POST)
+        found_posts = {h.chunk.source_id for h in hits}
+        for source_id in pins:
+            if source_id in found_posts:
+                continue
+            head = self.store.get_chunks(source_id, list(range(1, PIN_FALLBACK_CHUNKS + 1)))
+            hits += [ScoredChunk(chunk=c, score=0.0) for c in head if c.visibility in PUBLIC_VISIBILITY]
+        if not hits:
+            return None
+        readable = {h.chunk.source_id for h in hits}
+        return Retrieval(hits=hits, pinned_sources=[s for s in pins if s in readable])
+
     def _retrieve(
-        self, question: str, intent: IntentResult | None = None, exclude_sources: set[str] | None = None
+        self,
+        question: str,
+        intent: IntentResult | None = None,
+        exclude_sources: set[str] | None = None,
+        pin_sources: list[str] | None = None,
     ) -> Retrieval:
         """
         질문과 비슷한 chunk 를 찾는다.
@@ -388,6 +434,10 @@ class RagPipeline:
         s = self.settings
         # "자기개발" → "자기계발": 맞춤법 실수 때문에 IT 개발 글이 걸리지 않게 (app/rag/conditions.py)
         vector = self.embedder.embed([normalize_for_search(question)])[0]
+        if pin_sources:  # "선배 C는 대학에 갔어?" → 앞 답변의 선배 C 글에서만 찾는다
+            pinned = self.retrieve_pinned(vector, pin_sources)
+            if pinned is not None:
+                return pinned
         # exclude_sources: 이미 보여 준 글 ("다른 선배 얘기도 들려줘"). 그 글을 빼도 남는 게 있게 더 넉넉히 찾는다
         exclude = exclude_sources or set()
         # 학생이 뺀 길·분야 ("대학 못 간", "취업 안 하고"). 의도 분석이 없으면 규칙으로만 찾는다
@@ -587,10 +637,13 @@ class RagPipeline:
             hit_indices.setdefault(pid, set()).add(h.chunk.chunk_index)
             first_chunk.setdefault(pid, h.chunk)
 
-        top_posts = pick_posts(
-            hits, found.max_posts or self.settings.max_posts, found.tagged_sources, self.settings.tag_reserved_posts,
-            by_date=found.by_date,
-        )
+        if found.pinned_sources:  # 학생이 가리킨 선배의 글만, 가리킨 순서대로
+            top_posts = [s for s in found.pinned_sources if s in hit_indices]
+        else:
+            top_posts = pick_posts(
+                hits, found.max_posts or self.settings.max_posts, found.tagged_sources,
+                self.settings.tag_reserved_posts, by_date=found.by_date,
+            )
         window = self.settings.neighbor_window
         docs = []
         for pid in top_posts:
@@ -667,6 +720,7 @@ class RagPipeline:
         more_hint_shown: bool = False,
         previous_source_ids: list[str] | None = None,
         progress: Callable[[dict], None] | None = None,
+        previous_source_labels: list[str] | None = None,
     ) -> RagAnswer:
         """
         previous_question: 같은 대화의 바로 앞 질문. "더 자세히 알려줘" 같은 이어지는 질문을 이해하는 데 쓴다.
@@ -676,6 +730,8 @@ class RagPipeline:
         crisis_notice_shown: 이 대화에서 위기 안내 전체 문구를 이미 보여 줬는지. true 일 때만 위기 안내를 짧게 준다.
         more_hint_shown: 이 대화에서 "다른 선배 이야기도 더 있어요"를 이미 보여 줬는지. 대화당 한 번만 붙인다.
         previous_source_ids: 바로 앞 답변에 쓴 글 번호 (화면에 보인 순서). 멘토 요청에서 '그 선배와 비슷한 멘토'를 고르는 데 쓴다.
+        previous_source_labels: 그 글들의 선배 라벨 ("선배 A", 같은 순서). 학생이 앞 답변의 선배를 가리켜 다시 물으면
+          ("선배 C는 대학에 갔어?") 그 선배의 글로 답하고, 답에서도 같은 라벨로 부른다 (app/rag/pointing.py).
         progress: 진행 단계를 받을 함수 (/ask/stream 이 화면에 흘려 보낸다). None 이면 알리지 않는다.
           선배 글을 찾아 답하는 길에서만 두 번 부른다 (고정 문구로 끝나는 길은 금방 끝나서 알리지 않는다):
             {"stage": "searching", "format": 답의 모양 | None, "topic": 질문 주제 | None}  검색 시작 (질문 분석 직후)
@@ -695,6 +751,7 @@ class RagPipeline:
                 more_hint_shown,
                 previous_source_ids,
                 progress,
+                previous_source_labels,
             )
         result.trace = trace
         return result
@@ -711,6 +768,7 @@ class RagPipeline:
         more_hint_shown: bool,
         previous_source_ids: list[str] | None,
         progress: Callable[[dict], None] | None = None,
+        previous_source_labels: list[str] | None = None,
     ) -> RagAnswer:
         """answer() 의 본체. trace 에는 '어느 길로 끝났는지'와 검색·시간·토큰을 적는다."""
         meta: dict = {}
@@ -752,6 +810,7 @@ class RagPipeline:
             return RagAnswer(answer_type="off_topic", answer=LISTEN_MESSAGE)
         if pressed in BUTTON_QUESTIONS:  # "선배들 이야기 들어볼래요" → 정해 둔 질문으로 찾는다
             question, previous_question, previous_answer = BUTTON_QUESTIONS[pressed], None, None
+        asked = question  # 학생이 실제로 한 말 (아래에서 question 은 고쳐 쓴 질문으로 바뀔 수 있다). 가리킨 선배를 찾는 데 쓴다
 
         with timed(trace, "intent"):
             intent = self.analyze_intent(question, previous_question)
@@ -817,8 +876,22 @@ class RagPipeline:
         try:
             # '다른 선배'를 찾는 말이면 이미 보여 준 글은 빼고 찾는다 ("더 자세히"는 같은 글을 다시 써야 하므로 빼지 않는다)
             wants_other = bool(is_follow_up and intent and intent.wants_other and seen)
+            # 앞 답변의 선배를 가리켜 다시 물었으면("선배 C는 대학에 갔어?") 그 선배의 글로 답한다 (app/rag/pointing.py).
+            # 검색만으로는 그 글이 다시 걸린다는 보장이 없어서, 다른 선배가 답으로 나오거나 "여기까지예요"가 나왔다.
+            pointed = (
+                []
+                if intent is not None and intent.wants_other
+                else pointed_seniors(asked, previous_source_ids, previous_source_labels)
+            )
+            if pointed and not is_follow_up:  # 앞 답변을 가리켰으니 이어지는 질문이다 (고쳐 쓴 질문이 없어도)
+                is_follow_up = trace.is_follow_up = True
             with timed(trace, "retrieve"):  # 질문 임베딩 + 검색
-                found = self.retrieve(question, intent, exclude_sources=seen if wants_other else None)
+                found = self.retrieve(
+                    question,
+                    intent,
+                    exclude_sources=seen if wants_other else None,
+                    pin_sources=[p.source_id for p in pointed] or None,
+                )
             if not found.hits and intent is not None and (intent.year_from or intent.year_to):
                 # 그 연도의 글이 하나도 없다 → 답변 모델을 부르지 않고 기간을 바꿔 보라고 안내한다
                 trace.retrieval = retrieval_record(found, [], intent, wants_other)
@@ -829,6 +902,10 @@ class RagPipeline:
                 return no_evidence()
             with timed(trace, "context"):  # 검색된 조각의 앞뒤 조각 붙이기
                 docs = self.build_context(found)
+            if found.pinned_sources:  # 가리킨 선배는 앞 답변의 라벨 그대로 부른다 (학생이 '선배 C'를 물었으면 답도 '선배 C')
+                kept = {p.source_id: p.label for p in pointed}
+                for doc in docs:
+                    doc.label = kept.get(doc.source_id)
             trace.retrieval = retrieval_record(found, docs, intent, wants_other)
             report(progress, writing_event(docs))
             # 답변 모델에도 고친 말("자기개발" → "자기계발")로 묻는다. 그대로 두면 '개발' 이야기로 끌려간다
@@ -882,8 +959,9 @@ class RagPipeline:
         if output.topic_match == "indirect":  # "대신 ~ 이야기가 있어요."를 머리말 아래 작은 제목으로 올린다
             structured = lift_sub_headline(structured, output.compare)
         # 별명 대신 '선배 A/B/C' 라벨을 붙인다 (카드 제목·본문·출처가 같은 라벨을 쓴다)
-        doc_labels = dict(zip([d.source_id for d in docs], senior_labels(len(docs))))
-        structured = apply_senior_labels(structured, doc_labels)
+        doc_labels = {d.source_id: d.label or default for d, default in zip(docs, senior_labels(len(docs)))}
+        # 가리킨 선배의 글로 답했으면 라벨을 A 부터 다시 매기지 않는다
+        structured = apply_senior_labels(structured, doc_labels, keep=bool(found.pinned_sources))
         structured = apply_interview_tense(structured)  # '지금은 ~' → '인터뷰 당시에는 ~' (카드 본문은 1인칭 과거형이라 빼고)
         # 머리말 위 작은 회색 한 줄: "선배 이야기 N개를 찾았어요" / "앞의 선배 이야기를 이어서 가져왔어요" (카드가 있을 때만)
         structured.result_line = result_line_for(structured, is_follow_up, previous_source_ids or [])

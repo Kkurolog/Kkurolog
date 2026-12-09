@@ -50,6 +50,12 @@ class AskRequest(BaseModel):
     previous_source_ids: list[Annotated[str, Field(max_length=40)]] = Field(
         default_factory=list, max_length=10, description="바로 앞 답변에 쓴 글 번호"
     )
+    # [추가] 위 글들의 선배 라벨 ("선배 A"). previous_source_ids 와 같은 순서·같은 개수. "선배 C는 대학에 갔어?"처럼
+    # 앞 답변의 선배를 가리켜 다시 물었을 때 그 선배의 글로 답하는 데 쓴다 (app/rag/pointing.py). 저장하지 않는다.
+    # 보내지 않으면 보인 순서대로 A·B·C 로 본다 (예전 화면도 그대로 동작)
+    previous_source_labels: list[Annotated[str, Field(max_length=10)]] = Field(
+        default_factory=list, max_length=10, description="바로 앞 답변에 쓴 글의 선배 라벨"
+    )
 
 
 class Source(BaseModel):
