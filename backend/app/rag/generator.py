@@ -32,6 +32,9 @@ class ContextDoc:
     display_name: str
     published_at: str | None
     chunks: list[Chunk] = field(default_factory=list)
+    # 이 글의 선배를 부를 라벨 ("선배 C"). 보통은 None → 글 순서대로 A·B·C 를 붙인다.
+    # 학생이 앞 답변의 선배를 가리켜 다시 물었을 때만 앞 답변의 라벨을 그대로 넣는다 (pipeline, app/rag/pointing.py)
+    label: str | None = None
 
 
 class Generator(Protocol):
@@ -347,7 +350,8 @@ def format_documents(docs: list[ContextDoc]) -> str:
     if not docs:
         return "<documents>\n(검색된 근거 없음)\n</documents>"
     parts = ["<documents>"]
-    for label, doc in zip(senior_labels(len(docs)), docs):
+    for default_label, doc in zip(senior_labels(len(docs)), docs):
+        label = doc.label or default_label
         parts.append(
             f'<document source_id="{_escape(doc.source_id)}" '
             # name 은 별명이 아니라 '선배 A' 라벨이다. 답변 모델은 이 라벨로만 선배를 부른다 (별명을 알려 주지 않는다)
