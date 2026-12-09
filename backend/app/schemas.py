@@ -45,6 +45,11 @@ class AskRequest(BaseModel):
     seen_source_ids: list[Annotated[str, Field(max_length=40)]] = Field(
         default_factory=list, max_length=60, description="이 대화에서 이미 보여 준 글 번호"
     )
+    # [추가] 이 대화의 앞 답변들이 근거로 삼은 조각 번호 (AskResponse.used_chunk_ids 를 모은 것). 같은 선배가 다시 나올 때
+    # 이미 보여 준 문장을 되풀이하지 않게 답변 모델에 알린다. 저장하지 않는다
+    seen_chunk_ids: list[Annotated[str, Field(max_length=60)]] = Field(
+        default_factory=list, max_length=200, description="이 대화에서 이미 답변에 쓰인 조각 번호"
+    )
     # [추가] 이 대화에서 상담 번호 안내를 이미 받았는지. true 면 같은 긴 안내를 되풀이하지 않고 짧게 준다
     safety_notice_shown: bool = Field(False, description="상담 번호 안내를 이미 보여 줬는지")
     # [추가] 이 대화에서 '위기 안내 전체 문구'를 이미 받았는지. true 일 때만 위기 안내를 짧은 형태(번호만)로 준다.
@@ -233,6 +238,9 @@ class AskResponse(BaseModel):
         "'학생의 질문 ‖ 백엔드가 덧붙인 말' 모양일 수 있다 (화면에 보여 주지 않는다)",
     )
     no_more: bool = Field(False, description="이어지는 질문에 더 전할 이야기가 없는지")
+    # [추가] 이 답이 근거로 삼은 조각 번호. 화면에 보여 주지 않는다. 화면이 대화 동안 모아 두었다가
+    # 다음 요청의 seen_chunk_ids 로 돌려보낸다 (같은 문장을 되풀이하지 않게)
+    used_chunk_ids: list[str] = Field(default_factory=list, description="이 답이 근거로 삼은 조각 번호")
     temporary_error: bool = Field(
         False,
         description=(

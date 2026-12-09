@@ -251,6 +251,8 @@ def retrieval_record(found: Retrieval, docs: list[ContextDoc], intent: IntentRes
         "career_fields": list(intent.career_fields) if intent else [],
         "excluded_seen": excluded_seen,
         "pinned": bool(found.pinned_sources),  # 학생이 앞 답변의 선배를 가리켜서 그 글로 답했는지
+        # 답변 모델에 넘긴 조각 가운데 이 대화에서 이미 보여 준 것의 수 (되풀이하지 말라고 표시한 조각)
+        "shown_chunks": sum(len(d.shown_chunk_ids) for d in docs),
         # 시간·정리 조건 (없으면 null·false)
         "years": [intent.year_from, intent.year_to] if intent and (intent.year_from or intent.year_to) else None,
         "recent": bool(intent and intent.recent),
@@ -737,6 +739,7 @@ class RagPipeline:
         progress: Callable[[dict], None] | None = None,
         previous_source_labels: list[str] | None = None,
         senior_labels: list[tuple[str, str]] | None = None,
+        seen_chunk_ids: list[str] | None = None,
     ) -> RagAnswer:
         """
         previous_question: 같은 대화의 바로 앞 질문. "더 자세히 알려줘" 같은 이어지는 질문을 이해하는 데 쓴다.
@@ -750,6 +753,8 @@ class RagPipeline:
           ("선배 C는 대학에 갔어?") 그 선배의 글로 답하고, 답에서도 같은 라벨로 부른다 (app/rag/pointing.py).
         senior_labels: 이 대화에서 글마다 보여 준 선배 라벨 [(글 번호, "선배 C")]. 한 대화 안에서는 같은 글에 같은 라벨을 쓴다:
           앞에서 '선배 C'였던 글은 이번 답에서도 '선배 C', 처음 나오는 글은 아직 쓰지 않은 글자 (예: D 부터).
+        seen_chunk_ids: 이 대화의 앞 답변들이 근거로 삼은 조각 번호. 그 조각이 이번에도 넘어가면 답변 모델에
+          '이미 보여 준 내용'이라고 알려서 같은 문장을 되풀이하지 않게 한다 (generator 지시문 23번).
         progress: 진행 단계를 받을 함수 (/ask/stream 이 화면에 흘려 보낸다). None 이면 알리지 않는다.
           선배 글을 찾아 답하는 길에서만 두 번 부른다 (고정 문구로 끝나는 길은 금방 끝나서 알리지 않는다):
             {"stage": "searching", "format": 답의 모양 | None, "topic": 질문 주제 | None}  검색 시작 (질문 분석 직후)
@@ -771,6 +776,7 @@ class RagPipeline:
                 progress,
                 previous_source_labels,
                 senior_labels,
+                seen_chunk_ids,
             )
         result.trace = trace
         return result
@@ -789,6 +795,7 @@ class RagPipeline:
         progress: Callable[[dict], None] | None = None,
         previous_source_labels: list[str] | None = None,
         shown_labels: list[tuple[str, str]] | None = None,  # answer() 의 senior_labels (generator.senior_labels 함수와 이름이 겹쳐서 다르게 부른다)
+        seen_chunk_ids: list[str] | None = None,
     ) -> RagAnswer:
         """answer() 의 본체. trace 에는 '어느 길로 끝났는지'와 검색·시간·토큰을 적는다."""
         meta: dict = {}
@@ -941,6 +948,10 @@ class RagPipeline:
                 known = {}  # 보여 준 라벨이 없거나 남은 글자가 모자란다 → 예전처럼 A 부터 매긴다
             for doc in docs:
                 doc.label = assigned[doc.source_id] if assigned else None
+            # 이 대화의 앞 답변에 이미 쓰인 조각을 표시한다 → 답변 모델이 같은 문장을 되풀이하지 않는다 (지시문 23번)
+            already = frozenset(seen_chunk_ids or [])
+            for doc in docs:
+                doc.shown_chunk_ids = already & {c.chunk_id for c in doc.chunks}
             trace.retrieval = retrieval_record(found, docs, intent, wants_other)
             report(progress, writing_event(docs))
             # 답변 모델에도 고친 말("자기개발" → "자기계발")로 묻는다. 그대로 두면 '개발' 이야기로 끌려간다

@@ -35,6 +35,9 @@ class ContextDoc:
     # 이 글의 선배를 부를 라벨 ("선배 C"). 보통은 None → 글 순서대로 A·B·C 를 붙인다.
     # 학생이 앞 답변의 선배를 가리켜 다시 물었을 때만 앞 답변의 라벨을 그대로 넣는다 (pipeline, app/rag/pointing.py)
     label: str | None = None
+    # 이 글의 조각 가운데 학생이 이 대화의 앞 답변에서 이미 읽은 것 (chunk id). 답변 모델에 shown="true" 로 알려서
+    # 같은 문장을 되풀이하지 않게 한다 (지시문 23번). 화면이 보낸 seen_chunk_ids 로 pipeline 이 채운다
+    shown_chunk_ids: frozenset[str] = frozenset()
 
 
 class Generator(Protocol):
@@ -277,6 +280,17 @@ answer_type 이 "answer" 일 때는 답을 '선배별 카드'로 나눠 쓴다. 
     - 문단형이면 문단마다 한 선배가 아니라 여러 선배에게서 보인 공통점이나 차이를 묶어 쓴다.
     - closing 에 선배들의 길이 어떻게 달랐는지, 또는 무엇이 같았는지를 한 문장으로 짚는다.
 
+[이 대화에서 이미 보여 준 내용]
+23. 이 규칙은 shown="true" 인 chunk 가 있을 때만 쓴다. 그런 chunk 는 학생이 이 대화의 앞 답변에서 이미 읽은 내용이다
+    (그 선배의 카드를 이미 봤다).
+    - 그 chunk 의 내용을 처음 듣는 이야기처럼 다시 길게 풀어 쓰지 않는다.
+      같은 선배의 shown 표시가 없는 chunk 에 질문에 답이 되는 내용이 있으면 그것을 먼저, 더 많이 쓴다.
+    - 질문에 답하려면 이미 보여 준 내용이 꼭 필요할 때는 한 문장으로 짧게만 다시 말하고, 새 내용으로 넘어간다.
+      근거로 삼았으면 chunk_ids 에는 평소처럼 넣는다 (shown 인 chunk 도 근거가 된다).
+    - 그 선배에게 새로 전할 내용이 없으면 카드를 문단 1개로 짧게 쓴다. 질문에 맞는 선배면 카드를 빼지는 않는다.
+    - 새 내용을 채우려고 질문과 관계없는 이야기를 끌어오거나 지어내지 않는다.
+    shown 표시가 없는 글은 평소대로 쓴다.
+
 answer_type 이 "answer" 가 아니면 headline 에 짧은 한 문장만 쓰고 cards 와 summary 는 비운다. compare·closing 은 null.
 (학생에게 보이는 안내 문구는 시스템이 따로 정한다)
 
@@ -366,7 +380,8 @@ def format_documents(docs: list[ContextDoc]) -> str:
         )
         for c in doc.chunks:
             q = f"<question>{_escape(c.question)}</question>\n" if c.question else ""
-            parts.append(f'<chunk id="{c.chunk_id}" visibility="{c.visibility}">\n{q}{_escape(c.content)}\n</chunk>')
+            shown = ' shown="true"' if c.chunk_id in doc.shown_chunk_ids else ""  # 이 대화에서 이미 보여 준 조각
+            parts.append(f'<chunk id="{c.chunk_id}" visibility="{c.visibility}"{shown}>\n{q}{_escape(c.content)}\n</chunk>')
         parts.append("</document>")
     parts.append("</documents>")
     return "\n".join(parts)

@@ -244,6 +244,7 @@ async function buildReply(
       moreHint: result.more_hint ?? false,
       preface: result.preface ?? null,
       temporaryError: result.temporary_error ?? false,
+      usedChunkIds: result.used_chunk_ids ?? [],
       mentors,
       answerType: result.answer_type,
       logId: result.log_id ?? null,
@@ -359,6 +360,11 @@ function useChatState() {
     const seenSourceIds = [
       ...new Set(before.flatMap((m) => (m.role === "assistant" ? m.sources.map((s) => s.interview_id) : []))),
     ];
+    // 이 대화의 앞 답변들이 근거로 삼은 조각 번호. 같은 선배가 다시 나오면 backend 가 답변 모델에
+    // '이미 보여 준 내용'이라고 알려서 같은 문장을 되풀이하지 않게 한다
+    const seenChunkIds = [
+      ...new Set(before.flatMap((m) => (m.role === "assistant" ? (m.usedChunkIds ?? []) : []))),
+    ];
     // 이 대화에서 상담 번호 안내를 이미 받았는지 (받았으면 backend 가 같은 긴 안내를 되풀이하지 않는다)
     const safetyNoticeShown = before.some((m) => m.role === "assistant" && m.safetyNotice);
     // 바로 앞 답변에 쓴 글 (보인 순서). "첫 번째 선배 프로필 추천해줘"에서 그 선배와 비슷한 멘토를 고르는 데 쓴다
@@ -389,6 +395,7 @@ function useChatState() {
       previousQuestion,
       previousAnswer,
       seenSourceIds,
+      seenChunkIds,
       safetyNoticeShown,
       crisisNoticeShown,
       moreHintShown,

@@ -257,6 +257,7 @@ def _rag_answer(
     progress: Callable[[dict], None] | None = None,
     previous_source_labels: list[str] | None = None,
     senior_labels: list[tuple[str, str]] | None = None,
+    seen_chunk_ids: list[str] | None = None,
 ) -> tuple[AskResponse, AnswerTrace]:
     from app.rag.adapter import to_ask_response
 
@@ -281,6 +282,7 @@ def _rag_answer(
         previous_source_ids=previous_source_ids,
         previous_source_labels=previous_source_labels,
         senior_labels=senior_labels,
+        seen_chunk_ids=seen_chunk_ids,
         progress=progress,
     )
     return to_ask_response(result), result.trace or AnswerTrace()
@@ -309,6 +311,7 @@ def make_answer(
         previous_source_ids,
         previous_source_labels=previous_source_labels,
         senior_labels=senior_labels,
+        seen_chunk_ids=seen_chunk_ids,
     )[0]
 
 
@@ -324,6 +327,7 @@ def answer_with_trace(
     progress: Callable[[dict], None] | None = None,
     previous_source_labels: list[str] | None = None,
     senior_labels: list[tuple[str, str]] | None = None,
+    seen_chunk_ids: list[str] | None = None,
 ) -> tuple[AskResponse, AnswerTrace]:
     """
     질문을 받아 (답변, 처리 과정)을 돌려준다. 처리 과정(AnswerTrace)은 질문 기록(app/asklog)에만 쓴다.
@@ -334,6 +338,7 @@ def answer_with_trace(
     previous_source_ids·previous_source_labels: 바로 앞 답변에 쓴 글 번호와 그 글의 선배 라벨 ("선배 A").
       "선배 C는 대학에 갔어?"처럼 앞 답변의 선배를 가리켰을 때 그 선배의 글로 답하는 데 쓴다. 저장하지 않는다.
     senior_labels: 이 대화에서 글마다 보여 준 선배 라벨 [(글 번호, "선배 C")]. 같은 글에 같은 라벨을 다시 붙이는 데 쓴다. 저장하지 않는다.
+    seen_chunk_ids: 이 대화의 앞 답변들이 근거로 삼은 조각 번호. 같은 문장을 되풀이하지 않는 데 쓴다. 저장하지 않는다.
     progress: 진행 단계를 받을 함수 (/ask/stream 이 쓴다). 실제 RAG 일 때만 불린다 (app/rag/pipeline.py RagPipeline.answer).
     """
 
@@ -361,6 +366,7 @@ def answer_with_trace(
             progress,
             previous_source_labels,
             senior_labels,
+            seen_chunk_ids,
         )
 
     # ---- 아래는 demo 답변 ----
