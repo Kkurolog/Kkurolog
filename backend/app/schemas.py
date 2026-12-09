@@ -216,7 +216,8 @@ class AskResponse(BaseModel):
     show_mentors: bool = Field(False, description="멘토 카드를 보여 줄 답인지")
     mentor_query: str | None = Field(
         None,
-        description="멘토 추천(/mentors/recommend)에 그대로 넘길 말. show_mentors 일 때만. "
+        description="멘토 추천(/mentors/recommend)에 그대로 넘길 말. show_mentors 일 때, 그리고 no_more 답에서 "
+        "앞 답변의 선배와 같은 길의 멘토를 고를 때. "
         "'학생의 질문 ‖ 백엔드가 덧붙인 말' 모양일 수 있다 (화면에 보여 주지 않는다)",
     )
     no_more: bool = Field(False, description="이어지는 질문에 더 전할 이야기가 없는지")
