@@ -292,18 +292,32 @@ def pick_posts(
     글의 점수 = 그 글에서 가장 점수 높은 chunk. 태그가 맞는 선배의 글에 reserved 개 자리를 먼저 주고,
     남은 자리는 태그와 상관없이 점수 순으로 채운다.
     by_date: 점수 대신 글 날짜가 늦은 순으로 줄 세운다 (같은 날이면 점수 순). 태그 자리를 먼저 주는 것은 같다.
+
+    한 사람에게는 자리를 하나만 먼저 준다. 글이 여러 편인 선배(홈페이지 글 + 직접 인터뷰 등)의 글 두 편이 함께 뽑히면
+    화면에는 '선배 A'와 '선배 B'로 따로 나와 한 사람이 두 사람처럼 보이고, 태그 자리 두 개를 한 사람이 다 가져간다.
+    그래서 사람마다 순위가 가장 높은 글 하나씩을 먼저 줄 세우고, 같은 사람의 다른 글은 그 뒤로 보낸다.
+    (빼지는 않는다. 다른 선배의 글이 모자라면 같은 사람의 글로 자리를 채운다 → 넘기는 글 수는 줄지 않는다)
     """
     best: dict[str, float] = {}
     dates: dict[str, str] = {}
+    person: dict[str, str] = {}  # 글번호 → 그 글에서 가장 점수 높은 chunk 의 사람 (person_id 가 없으면 글번호)
     for h in hits:
-        best[h.chunk.source_id] = max(best.get(h.chunk.source_id, 0.0), h.score)
-        dates.setdefault(h.chunk.source_id, h.chunk.published_at or "")
+        sid = h.chunk.source_id
+        if sid not in best or h.score > best[sid]:
+            best[sid] = h.score
+            person[sid] = h.chunk.person_id or sid
+        dates.setdefault(sid, h.chunk.published_at or "")
     ranked = sorted(best, key=best.get, reverse=True)
     if by_date:
         ranked = sorted(ranked, key=lambda s: dates[s], reverse=True)  # 안정 정렬: 같은 날짜는 점수 순 그대로
-    first = [s for s in ranked if s in tagged_sources][:reserved]
-    rest = [s for s in ranked if s not in first]
-    return (first + rest)[:max_posts]
+    seen: set[str] = set()
+    lead, repeat = [], []  # lead: 사람마다 순위가 가장 높은 글, repeat: 같은 사람의 다른 글
+    for s in ranked:
+        (repeat if person[s] in seen else lead).append(s)
+        seen.add(person[s])
+    first = [s for s in lead if s in tagged_sources][:reserved]
+    rest = [s for s in lead if s not in first]
+    return (first + rest + repeat)[:max_posts]
 
 
 class RagPipeline:
