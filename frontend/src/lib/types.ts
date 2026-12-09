@@ -41,6 +41,9 @@ export type AssistantMessage = {
   showMentors?: boolean; // 멘토·프로필을 찾는 말에 대한 답인지. true 면 답변 글 아래에 멘토 카드를 그린다
   noMore?: boolean; // 이어지는 질문에 더 전할 이야기가 없는지 ("여기까지예요"로 안내한다)
   temporaryError?: boolean; // 서버 쪽 문제로 답하지 못했는지 (근거 부족과 구분해서 안내한다)
+  // 이 답이 근거로 삼은 조각 번호 (화면에 보이지 않는다). 같은 대화의 다음 질문에 함께 보내서, 같은 선배가 다시 나와도
+  // 이미 보여 준 문장을 되풀이하지 않게 한다. 예전에 저장된 답에는 없다
+  usedChunkIds?: string[];
   mentors: MentorRecommendation[]; // 관련 경험을 가진 추천 멘토 (0~3명)
   isError?: boolean; // backend 호출이 실패했는지
   errorKind?: AskErrorKind; // 실패한 까닭 (lib/api.ts AskErrorKind). 안내 문구를 정한다. 예전에 저장된 오류에는 없다

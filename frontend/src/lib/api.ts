@@ -76,6 +76,8 @@ export type AskResponse = {
   // 멘토 추천에 그대로 넘기는 말. "학생의 질문 ‖ 백엔드가 덧붙인 말" 모양일 수 있다. 화면에 보여 주지 않는다
   mentor_query?: string | null;
   no_more?: boolean;
+  // [추가] 이 답이 근거로 삼은 조각 번호. 화면에 보여 주지 않고, 다음 요청의 seen_chunk_ids 로 돌려보낸다
+  used_chunk_ids?: string[];
   // [추가] 상담 번호가 들어 있는 안내(위기 안내 등)였는지. 받으면 같은 대화의 다음 요청부터 safety_notice_shown 을 보낸다
   safety_notice?: boolean;
   more_hint?: boolean; // [추가] 맺음말에 "다른 선배 이야기도 더 있어요"가 붙었는지. 받으면 다음 요청부터 more_hint_shown 을 보낸다
@@ -152,6 +154,8 @@ export type AskContext = {
   previousQuestion?: string | null; // 바로 앞 질문 ("더 자세히 알려줘" 같은 이어지는 질문을 이해하게)
   previousAnswer?: string | null; // 그 질문에 꾸로록이 한 답 (같은 답을 되풀이하지 않게)
   seenSourceIds?: string[]; // 이미 본 글 번호 ("다른 선배 얘기도 들려줘"일 때 그 글을 빼고 찾게)
+  // [추가] 이 대화의 앞 답변들이 근거로 삼은 조각 번호. 같은 선배가 다시 나올 때 이미 보여 준 문장을 되풀이하지 않게
+  seenChunkIds?: string[];
   safetyNoticeShown?: boolean; // 상담 번호를 이미 받았는지 (가벼운 안내의 번호 줄을 되풀이하지 않게)
   previousSourceIds?: string[]; // 바로 앞 답변에 쓴 글 번호 (보인 순서). 멘토를 찾을 때 그 선배와 비슷한 멘토를 고르게
   // [추가] 위 글들의 선배 라벨 ("선배 A", 같은 순서·같은 개수). "선배 C는 대학에 갔어?"처럼 앞 답의 선배를 가리켜
@@ -197,6 +201,7 @@ function askInit(question: string, context: AskContext): RequestInit {
       previous_question: context.previousQuestion ?? null,
       previous_answer: context.previousAnswer ? context.previousAnswer.slice(0, 6000) : null, // backend 가 받는 최대 길이
       seen_source_ids: (context.seenSourceIds ?? []).slice(-60), // backend 가 받는 최대 개수
+      seen_chunk_ids: (context.seenChunkIds ?? []).slice(-200), // backend 가 받는 최대 개수 (최근 것부터 남긴다)
       safety_notice_shown: context.safetyNoticeShown ?? false,
       crisis_notice_shown: context.crisisNoticeShown ?? false,
       more_hint_shown: context.moreHintShown ?? false,

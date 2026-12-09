@@ -92,4 +92,5 @@ def to_ask_response(result: RagAnswer) -> AskResponse:
         topic_indirect=result.topic_indirect,
         show_mentors=result.mentor_query is not None,
         mentor_query=result.mentor_query,
+        used_chunk_ids=list(dict.fromkeys(s.chunk_id for s in result.sources)) if is_answer else [],
     )
