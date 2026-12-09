@@ -49,6 +49,17 @@ def is_sensitive(response: AskResponse, trace: AnswerTrace) -> bool:
     return trace.route == "emotional" and trace.emotional_state in SENSITIVE_EMOTIONS
 
 
+def retrieval_with_error(trace: AnswerTrace) -> dict | None:
+    """
+    검색 기록(retrieval 칸). 일시 오류로 끝났으면 어느 단계에서 어떤 종류의 오류였는지를 함께 넣는다
+    (error_stage: build·retrieve·context·generate, error_type: 예 "httpx.ConnectError").
+    오류 종류 이름만 넣는다. 오류 메시지는 넣지 않는다.
+    """
+    if trace.error_type is None:
+        return trace.retrieval
+    return {**(trace.retrieval or {}), "error_stage": trace.error_stage, "error_type": trace.error_type}
+
+
 def build_row(log_id: str, question: str, response: AskResponse, trace: AnswerTrace, total_ms: int) -> dict:
     """표(ask_logs) 한 줄. 칸 설명은 supabase/migrations/0005_ask_logs.sql 과 docs/DATA.md 7장."""
     usage = {name: u.model_dump() for name, u in trace.usage.items()}
@@ -73,7 +84,7 @@ def build_row(log_id: str, question: str, response: AskResponse, trace: AnswerTr
         # 고정 문구는 글을 다시 저장하지 않고 '어떤 고정 문구였는지'만 남긴다 (문구는 코드에 있다)
         "answer": None if trace.fixed_reply else response.answer,
         "fixed_reply": trace.fixed_reply,
-        "retrieval": trace.retrieval,
+        "retrieval": retrieval_with_error(trace),
         "used_source_ids": list(dict.fromkeys(s.interview_id for s in response.sources)),
         "used_chunk_ids": trace.used_chunk_ids,
         "total_ms": total_ms,

@@ -10,10 +10,14 @@
 """
 
 import json
+import logging
 import math
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypeVar
+
+import httpx
 
 from app.rag.models import Chunk, ScoredChunk
 
@@ -97,6 +101,29 @@ def _flatten_row(row: dict) -> dict:
     return {**row, **source, "nickname": person.get("nickname", ""), "path_label": person.get("path_label")}
 
 
+logger = logging.getLogger("uvicorn.error")
+T = TypeVar("T")
+
+
+def run_with_retry(call: Callable[[], T], retries: int = 1) -> T:
+    """
+    DB 요청 하나를 실행한다. 연결 문제로 바로 실패했으면 retries 번까지 다시 시도한다.
+    - 다시 시도하는 것: 연결이 끊김·연결 실패 (한동안 쓰지 않은 연결을 다시 쓸 때 서버가 이미 닫았을 수 있다)
+    - 다시 시도하지 않는 것: 시간 초과 (또 기다리면 학생이 두 배로 기다린다), DB 가 돌려준 오류 (다시 해도 같다)
+    읽기만 하는 요청에만 쓴다 (두 번 실행돼도 결과가 같다).
+    """
+    for attempt in range(retries + 1):
+        try:
+            return call()
+        except httpx.TimeoutException:
+            raise
+        except httpx.TransportError as err:
+            if attempt >= retries:
+                raise
+            logger.warning("DB 요청 실패 → 다시 시도 (%s)", type(err).__name__)
+    raise AssertionError("여기에 오지 않는다")  # pragma: no cover
+
+
 class SupabaseVectorStore:
     """SUPABASE_URL, SUPABASE_KEY(서버 전용 service_role 키) 환경변수가 필요하다. 읽기만 한다."""
 
@@ -108,10 +135,22 @@ class SupabaseVectorStore:
     # 0011_status_path_label.sql 을 실행한 DB: 택한 길(people.path_label)도 함께 읽는다
     NEIGHBOR_COLUMNS_WITH_LABEL = NEIGHBOR_COLUMNS.replace("people(nickname)", "people(nickname, path_label)")
 
-    def __init__(self) -> None:
-        from supabase import create_client  # requirements-rag.txt 를 설치해야 import 된다
+    def __init__(self, timeout: float = 10.0, max_retries: int = 1) -> None:
+        """timeout: 요청 하나의 상한(초). max_retries: 연결 문제일 때 다시 시도할 횟수 (RagSettings.store_*)."""
+        from supabase import ClientOptions, create_client  # requirements-rag.txt 를 설치해야 import 된다
 
-        self._client = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+        self._max_retries = max_retries
+        # 요청 상한은 연결(httpx)에 준다. 정하지 않으면 라이브러리 기본값 120초다
+        # (ClientOptions 의 postgrest_client_timeout 은 곧 없어진다는 경고가 나와서 쓰지 않는다)
+        self._client = create_client(
+            os.environ["SUPABASE_URL"],
+            os.environ["SUPABASE_KEY"],
+            options=ClientOptions(httpx_client=httpx.Client(timeout=timeout)),
+        )
+
+    def _run(self, query):
+        """요청 하나를 실행하고 결과 줄을 돌려준다 (연결 문제면 다시 시도, run_with_retry)."""
+        return run_with_retry(lambda: query.execute().data, self._max_retries)
 
     def search(
         self,
@@ -125,7 +164,7 @@ class SupabaseVectorStore:
             params["filter_career_paths"] = career_paths
         if career_fields:
             params["filter_career_fields"] = career_fields
-        rows = self._client.rpc(MATCH_FUNCTION, params).execute().data
+        rows = self._run(self._client.rpc(MATCH_FUNCTION, params))
         return [ScoredChunk(chunk=Chunk.model_validate(row), score=row["similarity"]) for row in rows or []]
 
     def sources_with_field_detail(self, detail: str) -> list[str]:
@@ -133,7 +172,7 @@ class SupabaseVectorStore:
         분야 상세 값(people.field_detail, 예: "의학")을 가진 선배의 글 번호. 읽기만 한다.
         정식 태그가 없는 분야(etc)를 찾을 때 쓴다 (app/rag/conditions.py 의 FIELD_DETAIL_TERMS).
         """
-        rows = self._client.table("people").select("source_ids").contains("field_detail", [detail]).execute().data
+        rows = self._run(self._client.table("people").select("source_ids").contains("field_detail", [detail]))
         return list(dict.fromkeys(sid for row in rows or [] for sid in row.get("source_ids") or []))
 
     def sources_in_period(self, year_from: int | None, year_to: int | None, limit: int) -> list[str]:
@@ -147,7 +186,7 @@ class SupabaseVectorStore:
             query = query.gte("published_at", f"{year_from}-01-01")
         if year_to is not None:
             query = query.lte("published_at", f"{year_to}-12-31")
-        rows = query.order("published_at", desc=True).limit(limit).execute().data
+        rows = self._run(query.order("published_at", desc=True).limit(limit))
         return [row["id"] for row in rows or []]
 
     def get_chunks(self, source_id: str, indices: list[int]) -> list[Chunk]:
@@ -156,20 +195,20 @@ class SupabaseVectorStore:
             return []
 
         def read(columns: str) -> list[dict]:
-            return (
+            return self._run(
                 self._client.table("chunks")
                 .select(columns)
                 .eq("source_id", source_id)
                 .in_("chunk_index", indices)
                 .in_("visibility", PUBLIC_VISIBILITY)
-                .execute()
-                .data
             ) or []
 
         statuses: dict[str, str] = {}
         try:
             rows = read(self.NEIGHBOR_COLUMNS_WITH_LABEL)
-            found = self._client.table("interview_status").select("person_id, status_at_interview").eq("source_id", source_id).execute().data
+            found = self._run(
+                self._client.table("interview_status").select("person_id, status_at_interview").eq("source_id", source_id)
+            )
             statuses = {r["person_id"]: r["status_at_interview"] for r in found or []}
         except Exception:
             # 0011 을 아직 실행하지 않은 DB(칸·표가 없음): 예전처럼 읽는다 → 근황·택한 길은 답변 모델이 쓴 값

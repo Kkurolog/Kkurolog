@@ -87,7 +87,7 @@ from app.rag.messages import (
     is_crisis_followup,
     looks_like_crisis,  # 위기 신호 판정은 app/services/answer.py 의 함수 하나만 쓴다
 )
-from app.rag.models import AnswerTrace, Chunk, RagAnswer, RagSource, ScoredChunk
+from app.rag.models import AnswerTrace, Chunk, RagAnswer, RagSource, ScoredChunk, error_name
 from app.rag.store import PUBLIC_VISIBILITY, VectorStore
 
 logger = logging.getLogger("uvicorn.error")
@@ -842,10 +842,14 @@ class RagPipeline:
                     output = self.generator.generate(question, docs, intent=intent)
             if output.usage is not None:
                 trace.usage["answer"] = output.usage
-        except Exception:
+        except Exception as err:
             # 학생에게는 안내 문구만, 원인(전체 오류 내용)은 서버 로그에
             logger.exception("RAG 답변 실패 → 임시 안내로 대신 답함")
             trace.route, trace.fixed_reply = "error", "temporary_error"
+            # 질문 기록에는 어느 단계에서 어떤 종류의 오류였는지만 남긴다 (서버 로그는 오래 보관되지 않는다).
+            # timed 는 실패한 단계의 시간도 적으므로, 시간이 적힌 단계 중 가장 뒤의 것이 실패한 단계다
+            trace.error_stage = next((s for s in ("generate", "context", "retrieve") if s in trace.timings), "retrieve")
+            trace.error_type = error_name(err)
             return RagAnswer(answer_type="no_evidence", answer=TEMPORARY_ERROR_MESSAGE, failed=True, **meta)
 
         if output.answer_type == "safety":
@@ -939,7 +943,11 @@ def build_pipeline_from_env(settings: RagSettings | None = None, local_chunks_pa
     from app.rag.store import InMemoryVectorStore, SupabaseVectorStore
 
     s = settings or RagSettings.from_env()
-    store = InMemoryVectorStore.from_jsonl(local_chunks_path) if local_chunks_path else SupabaseVectorStore()
+    store = (
+        InMemoryVectorStore.from_jsonl(local_chunks_path)
+        if local_chunks_path
+        else SupabaseVectorStore(timeout=s.store_timeout_seconds, max_retries=s.store_max_retries)
+    )
     analyzer = ClaudeIntentAnalyzer(s.intent_model, timeout=s.intent_timeout_seconds) if s.intent_enabled else None
     writer = ClaudeAboutWriter(s.about_model, timeout=s.about_timeout_seconds) if s.about_generation else None
     return RagPipeline(
