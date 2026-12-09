@@ -207,19 +207,19 @@ async function buildReply(
   onProgress?: (progress: AskProgress) => void, // 기다리는 동안 backend 가 알려 주는 진행 단계 (components/LoadingStatus.tsx 가 그린다)
 ): Promise<AssistantMessage> {
   try {
-    // 답변과 멘토 추천을 동시에 요청한다.
-    // 멘토 추천이 실패해도 답변은 보여줄 수 있게, 추천 실패는 빈 목록으로 처리한다.
-    const [result, recommend] = await Promise.all([
-      askQuestionStream(question, context, onProgress),
-      recommendMentors(question).catch(() => ({ recommendations: [], is_fallback: true })),
-    ]);
-    // 멘토·프로필을 찾는 말이면, backend 가 정리해 준 말(mentor_query)로 멘토를 다시 추천받는다.
-    // ("프로필 추천해줘"처럼 이어지는 말에는 주제가 없어서, 처음 받은 추천은 '다양한 멘토'일 수 있다)
-    let mentors = recommend.recommendations;
-    if (result.show_mentors && result.mentor_query && result.mentor_query !== question) {
-      mentors = await recommendMentors(result.mentor_query)
+    const result = await askQuestionStream(question, context, onProgress);
+    // 멘토 카드는 근거 부족 답변과, 멘토를 찾는 답(show_mentors)에서만 그린다 (components/ChatMessageView.tsx).
+    // 그래서 그런 답일 때만 멘토를 추천받는다. 예전에는 질문마다 답변과 함께 요청하고 둘 다 오기를 기다려서,
+    // 멘토 카드를 그리지 않는 답변도 추천이 늦으면 같이 늦게 떴다.
+    // 멘토·프로필을 찾는 말이면 backend 가 정리해 준 말(mentor_query)로 추천받는다
+    // ("프로필 추천해줘"처럼 이어지는 말에는 주제가 없어서, 질문 글로 추천받으면 '다양한 멘토'가 나올 수 있다).
+    // 추천이 실패해도 답변은 보여 준다 (빈 목록).
+    let mentors: AssistantMessage["mentors"] = [];
+    if (!result.has_enough_evidence || result.show_mentors) {
+      const query = result.show_mentors && result.mentor_query ? result.mentor_query : question;
+      mentors = await recommendMentors(query)
         .then((r) => r.recommendations)
-        .catch(() => mentors);
+        .catch(() => []);
     }
     return {
       id: newId(),

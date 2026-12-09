@@ -65,7 +65,7 @@ export type AskResponse = {
   temporary_error?: boolean;
   // [추가] 이어지는 질문("다른 선배 얘기도 들려줘")에 더 전할 이야기가 없는지. true 면 "여기까지예요"로 안내한다
   // [추가] 학생이 멘토·프로필·연락할 선배를 찾았을 때 true. 답변 글 아래에 멘토 카드를 그린다.
-  // 멘토는 mentor_query 로 recommendMentors 를 한 번 더 불러서 받는다 (이어지는 말이면 앞 질문의 주제가 들어 있다)
+  // 멘토는 mentor_query 로 recommendMentors 를 불러서 받는다 (이어지는 말이면 앞 질문의 주제가 들어 있다)
   // [추가] 답의 모양. 선배 이야기로 답했을 때만 온다
   //   paragraph: 문단형 (방법·팁 질문) / cards: 선배별 카드 / mixed: 위에 공통 방법 문단 + 아래 선배별 카드
   answer_format?: "paragraph" | "cards" | "mixed" | null;
@@ -424,12 +424,16 @@ export type RecommendResponse = {
   is_fallback: boolean; // 질문과 맞는 멘토가 없어 진로 경로가 서로 다른 멘토를 대신 보여주는지 (matched_tags 는 빈 목록)
 };
 
-// 질문에 맞는 멘토를 추천받는다 (/ask 와 따로 부른다).
+// 멘토 추천을 기다리는 최대 시간. 답변은 이미 받은 뒤에 부르므로, 추천이 멈춰도 이 시간 뒤에는 답변을 멘토 카드 없이 보여 준다
+const RECOMMEND_TIMEOUT_MS = 10_000;
+
+// 질문에 맞는 멘토를 추천받는다 (/ask 와 따로 부른다. 멘토 카드를 그리는 답변에서만: lib/useChat.ts buildReply).
 export async function recommendMentors(question: string): Promise<RecommendResponse> {
   const res = await fetch(`${API_URL}/mentors/recommend`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question }),
+    signal: AbortSignal.timeout(RECOMMEND_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(`서버 오류 (${res.status})`);
