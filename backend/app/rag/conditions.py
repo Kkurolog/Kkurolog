@@ -202,6 +202,19 @@ def _add(target: list[str], codes: tuple[str, ...]) -> None:
             target.append(c)
 
 
+# "자동차 말고", "요리 분야 빼고": 태그 목록에 없는 주제도 학생이 빼 달라고 한 낱말로 잡는다
+_PUT_ASIDE = re.compile(r"([가-힣A-Za-z0-9]{2,12})(?:\s*(?:분야|쪽|관련|계열|전공))?\s*(?:말고|빼고|제외하고)")
+# 주제가 아니라 앞 내용을 가리키는 말 ("그거 말고", "그 선배 말고")
+_NOT_A_TOPIC = {"그거", "이거", "저거", "그것", "이것", "그건", "이건", "그런거", "이런거", "선배", "사람", "이야기", "얘기", "그분", "이분", "방금", "아까"}
+PUT_ASIDE_MAX = 3
+
+
+def put_aside_words(text: str) -> list[str]:
+    """학생이 "~말고 / ~빼고 / ~제외하고"로 빼 달라고 한 낱말. 예: "자동차 말고 그냥 휴학한 선배" → ["자동차"]"""
+    words = [m.group(1) for m in _PUT_ASIDE.finditer(text) if m.group(1) not in _NOT_A_TOPIC]
+    return list(dict.fromkeys(words))[:PUT_ASIDE_MAX]
+
+
 def parse_conditions(text: str) -> Conditions:
     """
     질문(또는 멘토 키워드)을 포함 조건과 제외 조건으로 나눈다.

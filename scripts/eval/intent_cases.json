@@ -233,5 +233,22 @@
   {"text": "시간관리 팁 있어?", "intent": ["career_question"], "recent": false, "overview": false},
   {"text": "그 선배는 요즘 어떻게 지내?", "previous": "창업한 선배 있어?", "intent": ["career_question"], "recent": false},
   {"text": "독후감 대신 정리해줘", "intent": ["out_of_scope"], "kind": "task", "overview": false},
-  {"text": "요즘 선배들은 공부 어떻게 했어?", "intent": ["career_question"], "recent": true, "topic_free": false}
+  {"text": "요즘 선배들은 공부 어떻게 했어?", "intent": ["career_question"], "recent": true, "topic_free": false},
+  {"text": "휴학한 선배가 있나?", "previous": "요리 분야 선배 추천해줘", "intent": ["career_question"], "standalone": false, "note": "새 질문: 앞 질문의 분야(요리)를 붙이지 않는다"},
+  {"text": "엑시트 시기는 어떻게 정했어?", "previous": "디자인 하는 선배 있어?", "intent": ["career_question"], "standalone": false},
+  {"text": "대학 안 가고 바로 취업한 선배 이야기 들려줘", "previous": "창업한 선배 있어?", "intent": ["career_question"], "standalone": false},
+  {"text": "갭이어를 보낸 선배는 뭐 하면서 지냈어?", "previous": "개발자로 일하는 선배 있어?", "intent": ["career_question"], "standalone": false},
+  {"text": "진로를 못 정해서 불안할 때 선배들은 어떻게 했어?", "previous": "음악 쪽으로 진로 정한 선배 있어?", "intent": ["career_question"], "standalone": false},
+  {"text": "그럼 해외 대학 간 선배 이야기 들려줘", "previous": "창업한 선배 있어?", "intent": ["career_question"], "standalone": false, "note": "'그럼'이 붙어도 찾을 대상을 갖춘 온전한 질문이면 새 질문"},
+  {"text": "거캠에서 한 프로젝트가 진로에 도움이 됐어?", "previous": "간호학과 간 선배 있어?", "intent": ["career_question"], "standalone": false},
+  {"text": "디자인 분야 멘토 추천해줘", "previous": "창업 멘토 추천해줘", "intent": ["mentor_request"], "standalone": false},
+  {"text": "창업하게 된 계기가 궁금해", "previous": "요리 분야 선배 추천해줘", "intent": ["career_question"], "standalone": false},
+  {"text": "자퇴하고 다시 입시 준비한 선배도 있어?", "previous": "체육 쪽 진로를 택한 선배 이야기 알려줘", "intent": ["career_question"], "standalone": false},
+  {"text": "그럼 대학은?", "previous": "창업한 선배 있어?", "intent": ["career_question"], "standalone": true},
+  {"text": "왜 그렇게 정했대?", "previous": "유학 간 선배 있어?", "intent": ["career_question"], "standalone": true},
+  {"text": "그중에 대학 안 간 선배는?", "previous": "디자인 하는 선배 있어?", "intent": ["career_question"], "standalone": true},
+  {"text": "힘든 점은 없었대?", "previous": "창업한 선배 있어?", "intent": ["career_question"], "standalone": true},
+  {"text": "후회는 안 한대?", "previous": "대학 안 가고 바로 취업한 선배 있어?", "intent": ["career_question"], "standalone": true},
+  {"text": "요리 말고 그냥 휴학한 선배", "previous": "요리 분야에서 휴학한 선배 있어?", "intent": ["career_question"], "standalone": true, "standalone_lacks": ["요리"]},
+  {"text": "디자인 말고 개발 쪽 선배는?", "previous": "디자인 하는 선배 있어?", "intent": ["career_question"], "standalone": true, "standalone_lacks": ["디자인"]}
 ]
