@@ -53,6 +53,7 @@ export default function GuidePage() {
   const dragging = useRef(false);
   const moved = useRef(false); // 끌었는지(=클릭이 아닌지)
   const start = useRef({ x: 0, y: 0 }); // 누르기 시작한 손가락(마우스) 위치. 이만큼 움직여야 '끌기'로 본다
+  const opening = useRef(false); // 넘기는 중 (이때는 마우스 올림·나감으로 귀퉁이 크기를 바꾸지 않는다)
   const narrow = useMediaQuery("(max-width: 639px)");
   const { rest: REST, hover: HOVER } = narrow ? SIZES.narrow : SIZES.wide;
   // 넘김 크기. null 이면 '평소 접힌 크기(REST)' — 화면 크기가 바뀌면 그에 맞는 크기로 자동으로 따라간다
@@ -132,9 +133,14 @@ export default function GuidePage() {
   }, [peel]);
 
   function openGuide() {
+    if (opening.current) return; // 누르기(pointerup)와 클릭(click)이 둘 다 와도 한 번만 넘긴다
+    opening.current = true;
     dismissHint(); // 가이드를 한 번 열었으면 말풍선은 더 필요 없다
     const { w, h } = size();
-    animateTo(w + h, 650, () => setOpen(true));
+    animateTo(w + h, 650, () => {
+      opening.current = false;
+      setOpen(true);
+    });
   }
 
   // 가이드 닫기. startTyping 이면 다 덮인 뒤 질문 입력창으로 커서를 옮긴다 ('시작하기')
@@ -206,8 +212,8 @@ export default function GuidePage() {
     dragging.current = true;
     moved.current = false;
     start.current = { x: e.clientX, y: e.clientY };
-    if (frame.current) cancelAnimationFrame(frame.current);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    // 여기서는 아직 붙잡지(setPointerCapture) 않는다. 그냥 클릭이면 붙잡을 필요가 없고,
+    // 맥 사파리에서 누르자마자 붙잡으면 클릭으로 귀퉁이가 안 넘어가는 일이 있었다. 끌기 시작할 때 붙잡는다
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
@@ -215,7 +221,12 @@ export default function GuidePage() {
     // 누른 자리에서 조금 움직인 건 무시한다. 전에는 손가락 위치와 지금 넘김 크기를 비교해서,
     // 휴대폰에서 귀퉁이를 톡 눌러도 '조금 끌다 놓음'으로 보고 제자리로 돌아가는 일이 잦았다
     if (!moved.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) < TAP_SLOP) return;
-    moved.current = true;
+    if (!moved.current) {
+      // 끌기 시작: 이제부터 귀퉁이 밖으로 나가도 계속 따라오게 붙잡고, 들림 애니메이션은 멈춘다
+      moved.current = true;
+      if (frame.current) cancelAnimationFrame(frame.current);
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
     const { w, h, left, top } = size();
     // 꼭짓점이 손가락(마우스) 위치까지 접혀 올라간다고 보고, 가로·세로 거리의 평균으로 넘김 크기를 정한다
     const next = ((left + w - e.clientX) + (top + h - e.clientY)) / 2;
@@ -407,9 +418,11 @@ export default function GuidePage() {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            // 클릭으로도 넘긴다. 브라우저마다 pointerup 이 빠지거나 늦게 오는 경우가 있어서 (맥 사파리) 한 번 더 받는다
+            onClick={() => !moved.current && openGuide()}
             // 마우스를 올렸을 때만 살짝 들린다 (터치는 누르기 직전에 enter 가 와서 넘김과 엉킨다)
-            onPointerEnter={(e) => e.pointerType === "mouse" && !dragging.current && peelRef.current <= HOVER && animateTo(HOVER, 250)}
-            onPointerLeave={(e) => e.pointerType === "mouse" && !dragging.current && peelRef.current <= HOVER && animateTo(REST, 250, undefined, true)}
+            onPointerEnter={(e) => e.pointerType === "mouse" && !dragging.current && !opening.current && peelRef.current <= HOVER && animateTo(HOVER, 250)}
+            onPointerLeave={(e) => e.pointerType === "mouse" && !dragging.current && !opening.current && peelRef.current <= HOVER && animateTo(REST, 250, undefined, true)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
