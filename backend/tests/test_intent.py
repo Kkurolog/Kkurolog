@@ -384,6 +384,32 @@ def test_previous_question_goes_into_prompt_escaped_and_schema_has_new_fields():
     assert {"emotional_state", "feeling", "standalone_question"} <= set(schema["required"])
 
 
+def test_standalone_question_that_only_repeats_the_message_is_a_new_question():
+    """분류 모델이 새 질문을 그대로 옮겨 적어 오면 이어지는 질문으로 보지 않는다 (앞 대화를 끌고 가지 않게)."""
+    payload = {"intent": "career_question", "standalone_question": "유학 간 선배  있어 ?", "wants_other": True}
+    analyzer, _ = analyzer_with(json_response(payload))
+    result = analyzer.analyze("유학 간 선배 있어?", "창업한 선배 있어?")
+    assert result.standalone_question is None
+    assert result.wants_other is False  # 이어지는 질문이 아니면 '다른 선배 찾기'도 아니다
+
+
+def test_standalone_question_that_adds_the_previous_topic_is_kept():
+    payload = {"intent": "career_question", "standalone_question": "창업한 선배는 힘든 점이 없었대?"}
+    analyzer, _ = analyzer_with(json_response(payload))
+    result = analyzer.analyze("힘든 점은 없었대?", "창업한 선배 있어?")
+    assert result.standalone_question == "창업한 선배는 힘든 점이 없었대?"
+
+
+def test_prompt_treats_a_message_as_a_new_question_by_default():
+    from app.rag.intent import INTENT_SYSTEM_PROMPT
+
+    assert "기본은 새 질문이다" in INTENT_SYSTEM_PROMPT
+    assert "앞 질문의 분야·길·주제를 <message> 에 덧붙이지 않는다" in INTENT_SYSTEM_PROMPT
+    assert "헷갈리면 새 질문(null)으로 둔다" in INTENT_SYSTEM_PROMPT
+    # 진짜 이어지는 말의 기준(가리키는 말·대상이 빠진 말)은 남아 있다
+    assert '"그 선배"' in INTENT_SYSTEM_PROMPT and '"더 자세히 알려줘"' in INTENT_SYSTEM_PROMPT
+
+
 def test_standalone_question_is_dropped_without_previous_question():
     payload = {"intent": "unclear", "standalone_question": "지어낸 질문"}
     analyzer, messages = analyzer_with(json_response(payload))

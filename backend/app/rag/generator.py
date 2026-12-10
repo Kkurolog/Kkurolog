@@ -412,6 +412,8 @@ def format_excluded(intent: IntentResult | None) -> str:
         return ""
     names = [CAREER_PATH_TAGS[t] for t in intent.exclude_career_paths if t in CAREER_PATH_TAGS]
     names += [CAREER_FIELD_TAGS[t] for t in intent.exclude_career_fields if t in CAREER_FIELD_TAGS]
+    # 이어지는 질문에서 "자동차 말고"처럼 뺀 낱말 (고쳐 쓴 질문에는 이 낱말이 없다). 학생이 쓴 글자라 escape 한다
+    names += [_escape(w) for w in intent.exclude_words if not any(w in n or n in w for n in names)]
     return f"<excluded>{', '.join(names)}</excluded>\n\n" if names else ""
 
 

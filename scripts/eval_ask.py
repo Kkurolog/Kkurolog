@@ -393,6 +393,13 @@ def run_intent(args, settings: RagSettings) -> None:
             problems.append(f"답 모양 {r.answer_format} (기대 {case['format']})")
         if "other" in case and r.wants_other != case["other"]:
             problems.append(f"다른 선배 찾기 {r.wants_other} (기대 {case['other']})")
+        # standalone: 앞 질문에 이어 붙여 고쳐 썼어야 하는지 (true) / 새 질문으로 그대로 뒀어야 하는지 (false)
+        if "standalone" in case and bool(r.standalone_question) != case["standalone"]:
+            problems.append("새 질문인데 앞 질문에 이어 붙임" if r.standalone_question else "이어지는 말인데 새 질문으로 봄")
+        # standalone_lacks: 고쳐 쓴 질문에 들어가면 안 되는 낱말 ("요리 말고 …"의 '요리')
+        dragged = [w for w in case.get("standalone_lacks", []) if w in (r.standalone_question or "")]
+        if dragged:
+            problems.append(f"빼 달라는 주제가 고쳐 쓴 질문에 남음 {dragged}")
         if wanted and r.emotional_state != "none" and r.emotional_state != "T4":
             pass  # 감정 안내(고정 문구)로 가므로 갈래는 따지지 않는다
         elif r.intent not in case["intent"]:
@@ -426,7 +433,7 @@ def run_intent(args, settings: RagSettings) -> None:
             print(f"✗ {' / '.join(problems)} | {text}")
     analyzer.cache.save()
     path = save("intent", {"model": settings.intent_model, "ok": ok, "total": len(cases), "rows": rows})
-    print(f"\n{ok}/{len(cases)} 일치 | 새로 부른 분류 호출 {analyzer.cache.new}건 | 저장: {path}")
+    print(f"\n{ok}/{len(cases)} 일치 | 새로 부른 분류 호출 {analyzer.cache.new}건 (입력 {analyzer.tokens['input']:,} · 출력 {analyzer.tokens['output']:,} 토큰) | 저장: {path}")
 
 
 # ---------------------------------------------------------------------------

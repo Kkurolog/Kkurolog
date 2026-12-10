@@ -30,7 +30,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-from app.rag.conditions import has_it_word, join_mentor_query, parse_conditions
+from app.rag.conditions import has_it_word, join_mentor_query, parse_conditions, put_aside_words
 from app.rag.greeting import REPLIES as GREETING_REPLIES
 from app.rag.greeting import match_greeting
 from app.rag.models import Usage, usage_from
@@ -110,6 +110,9 @@ class IntentResult(BaseModel):
     # 학생이 '안 / 못 / 말고 / 대신 / 없이'로 뺀 길·분야 ("대학 못 간 선배", "취업 안 하고"). 검색·멘토 추천에서 뒤로 미루거나 뺀다
     exclude_career_paths: list[str] = Field(default_factory=list, description="질문이 뺀 경로 태그 code")
     exclude_career_fields: list[str] = Field(default_factory=list, description="질문이 뺀 분야 태그 code")
+    # 이어지는 질문에서 학생이 "~말고"로 뺀 낱말 (태그에 없는 주제도. 예: "자동차"). 분석 모델이 채우지 않고
+    # add_put_aside 가 학생의 말에서 찾는다. 답변 모델에 <excluded> 로 알린다
+    exclude_words: list[str] = Field(default_factory=list)
     about_aspect: AboutAspect | None = Field(None, description="intent 가 about_service 일 때만. 애매하면 what")
     has_greeting: bool = Field(False, description="인사말이 섞여 있는지. intent 와 별개다")
     user_context: str | None = Field(None, description="학생이 스스로 밝힌 상황 요약 (예: '18세, 창업 준비 중')")
@@ -621,6 +624,25 @@ def apply_conditions(result: IntentResult, question: str) -> None:
         result.question_type = "experience"
 
 
+def add_put_aside(result: IntentResult, said: str) -> None:
+    """
+    이어지는 질문에서, 학생이 실제로 한 말(said)에 든 '빼 달라는 주제'를 결과에 더한다. result 를 바로 고친다.
+
+    "요리 말고 그냥 휴학한 선배"는 "휴학한 선배의 이야기를 알려줘"로 고쳐 쓴다 (검색이 '요리'로 끌려가지 않게).
+    그러면 고쳐 쓴 질문만 보는 apply_conditions 와 답변 모델은 학생이 요리를 뺐다는 것을 알 수 없다.
+    여기서 학생의 말을 한 번 더 봐서, 태그에 있는 길·분야는 제외 태그로, 그 밖의 낱말은 exclude_words 로 남긴다.
+    """
+    if result.intent not in ("career_question", "mentor_request"):
+        return
+    cond = parse_conditions(said)
+    paths = list(dict.fromkeys([*result.exclude_career_paths, *cond.exclude_paths]))
+    fields = list(dict.fromkeys([*result.exclude_career_fields, *cond.exclude_fields]))
+    result.exclude_career_paths, result.exclude_career_fields = paths, fields
+    result.career_paths = [t for t in result.career_paths if t not in paths]
+    result.career_fields = [t for t in result.career_fields if t not in fields]
+    result.exclude_words = put_aside_words(said)
+
+
 def excluded_tags(result: IntentResult) -> set[str]:
     """학생이 뺀 길·분야 태그 code 전부."""
     return {*result.exclude_career_paths, *result.exclude_career_fields}
@@ -891,12 +913,27 @@ intent 판정 기준
   진로와 무관한 질문·부탁은 unclear 가 아니라 out_of_scope 이다.
 
 이어지는 질문 (<previous> 가 있을 때만)
-- <previous> 는 학생이 바로 앞에 한 질문이다. <message> 가 그 질문에 이어지는 말이면
-  ("더 자세히 알려줘", "그 선배는 왜 그랬어?", "다른 선배는?", "그럼 대학은?")
-  앞 질문의 주제를 넣어 혼자서도 뜻이 통하는 질문 하나로 고쳐 standalone_question 에 적고,
+- <previous> 는 학생이 바로 앞에 한 질문이다. 같은 대화에 있다고 해서 이어지는 말인 것은 아니다.
+  기본은 새 질문이다. <message> 가 무엇을 찾는지(길·분야·주제·경험)를 스스로 말하고 있으면,
+  앞 질문과 모양이 비슷해도("~한 선배 있어?" 다음에 또 "~한 선배 있어?") 새 질문이다.
+  이때 standalone_question 은 null 이고 <previous> 는 무시한다. intent·태그·topic 도 <message> 만 보고 정한다.
+  앞 질문의 분야·길·주제를 <message> 에 덧붙이지 않는다.
+  예: 앞 "요리 분야 선배 추천해줘" + "휴학한 선배가 있나?" → null ("요리 분야에서 휴학한 선배"로 만들지 않는다)
+  예: 앞 "창업한 선배 있어?" + "유학 간 선배 있어?" → null
+  예: 앞 "디자인 하는 선배 있어?" + "엑시트 시기는 어떻게 정했어?" → null
+- 이어지는 말은 <message> 만으로는 무엇을(누구를) 찾는지 알 수 없을 때뿐이다. 아래 가운데 하나여야 한다.
+  ① 앞 내용을 가리키는 말이 있다: "그 선배", "그 사람", "그분", "그건", "그게", "그때", "거기", "그중에", "이 선배들"
+  ② 찾을 대상이 빠져 있다: "더 자세히 알려줘", "또 있어?", "다른 선배는?", "왜 그랬대?", "힘든 점은 없었대?", "멘토 추천해줘"
+  ③ "그럼"·"그러면"·"그래서"로 시작해 앞 질문에 기대어 묻는 토막말이다: "그럼 대학은?", "그러면 후회는 안 한대?"
+  이때만 앞 질문의 주제를 넣어 혼자서도 뜻이 통하는 질문 하나로 고쳐 standalone_question 에 적고,
   intent 와 태그는 그 고쳐 쓴 질문을 기준으로 정한다.
   예: 앞 "창업한 선배 있어?" + "더 자세히 알려줘" → "창업한 선배의 이야기를 더 자세히 알려줘", career_question, ["startup"]
-- <message> 가 앞 질문과 상관없는 새 말이면 standalone_question 은 null 이고 <previous> 는 무시한다.
+  "그럼"·"그러면"이 붙었어도 뒤에 찾을 대상을 갖춘 온전한 질문이 오면 새 질문이다.
+  예: 앞 "창업한 선배 있어?" + "그럼 해외 대학 간 선배 이야기 들려줘" → null
+- "~말고", "~빼고", "~아닌"은 앞에 나온 그 주제를 빼 달라는 말이다. 그 주제를 다시 넣지 않는다.
+  standalone_question 에 그 주제를 뺀 나머지만 적고(그 낱말을 쓰지 않는다), 태그에도 그 주제를 넣지 않는다.
+  예: 앞 "요리 분야에서 휴학한 선배 있어?" + "요리 말고 그냥 휴학한 선배" → "휴학한 선배의 이야기를 알려줘"
+- 헷갈리면 새 질문(null)으로 둔다. 잘못 이어 붙이면 학생이 묻지 않은 주제의 답이 나온다.
 - <previous> 가 없으면 standalone_question 은 항상 null. "더 자세히"만 왔다면 unclear 다.
 - 앞 질문에 없는 내용을 지어내 덧붙이지 않는다. emotional_state 는 <message> 만 보고 정한다.
 - wants_other: 이어지는 말이 앞에서 본 선배 말고 '다른' 선배·'다른' 이야기를 더 찾으면 true.
@@ -1096,7 +1133,7 @@ title
       "꾸로록, 자기소개 부탁해!" → "꾸로록 소개"
       "해외 대학 간 선배들은 어떻게 준비했어?" → "해외 대학 준비 과정"
       "창업한 선배랑 이야기해 보고 싶어" → "창업 선배 멘토 찾기"
-- <previous> 가 있으면 고쳐 쓴 질문(standalone_question)의 뜻으로 줄인다.
+- standalone_question 을 적었으면 그 고쳐 쓴 질문의 뜻으로 줄인다. null 이면 <message> 만 보고 줄인다 (앞 질문의 주제를 넣지 않는다).
 - topic 과 같이 학생 본인을 알아볼 수 있는 말(사람 이름, 본인 소속, 특정 중·고등학교 이름, 연락처)은 넣지 않는다.
 - 감정 낱말("우울", "힘든")은 넣지 않는다. 감정이 섞인 진로 고민이면 진로 주제만 적는다.
 - intent 가 "greeting"·"smalltalk"·"unclear" 이면 null. 지시를 바꾸라는 요청이면 null.
@@ -1197,6 +1234,18 @@ USER_CONTEXT_MAX_CHARS = 40  # 모델이 길게 쓰더라도 여기서 자른다
 STANDALONE_MAX_CHARS = 300
 
 
+def same_sentence(a: str, b: str) -> bool:
+    """띄어쓰기·문장부호·대소문자를 빼고 보면 같은 말인지.
+
+    분류 모델이 새 질문에도 standalone_question 에 학생의 말을 그대로 옮겨 적을 때가 있다.
+    그대로 두면 '이어지는 질문'으로 처리돼서 앞 답변이 답변 모델에 넘어가고, 근거가 없을 때 "여기까지예요"라고 답한다.
+    """
+    def bare(text: str) -> str:
+        return re.sub(r"[\W_]+", "", text).lower()
+
+    return bool(bare(a)) and bare(a) == bare(b)
+
+
 def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -1253,6 +1302,8 @@ class ClaudeIntentAnalyzer:
             result.about_aspect = None
         # 고쳐 쓴 질문은 앞 질문이 있었을 때만 믿는다 (없는데 채워 왔으면 버린다)
         standalone = (result.standalone_question or "").strip()
+        if same_sentence(standalone, question):
+            standalone = ""  # 학생의 말을 그대로 옮겨 적었다 = 덧붙일 것이 없는 새 질문이다 (이어지는 질문으로 보지 않는다)
         result.standalone_question = standalone[:STANDALONE_MAX_CHARS] or None if previous_question else None
         result.wants_other = result.wants_other and result.standalone_question is not None
         if result.intent != "career_question":

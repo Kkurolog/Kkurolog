@@ -62,6 +62,7 @@ from app.rag.intent import (
     IntentAnalyzer,
     IntentResult,
     about_message_from,
+    add_put_aside,
     apply_conditions,
     emotional_reply_for,
     excluded_tags,
@@ -880,6 +881,8 @@ class RagPipeline:
             trace.is_follow_up, trace.standalone_question = True, question
         if intent is not None:  # 부정 표현("대학 못 간")·동음이의어("자기개발")를 규칙으로 한 번 더 본다
             apply_conditions(intent, question)
+            if is_follow_up:  # 고쳐 쓴 질문에서 빠진 "~말고"의 주제를 학생이 실제로 한 말에서 찾는다
+                add_put_aside(intent, asked)
         # 멘토·프로필·연락할 선배를 찾는 말: 인터뷰 검색·답변 모델을 건너뛰고 멘토 카드를 보여 준다
         if intent is not None and intent.intent == "mentor_request":
             result = self.mentor_answer(intent, question, previous_source_ids or [], meta)
