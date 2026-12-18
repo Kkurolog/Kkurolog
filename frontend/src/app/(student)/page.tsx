@@ -15,6 +15,7 @@ import GuidePage from "@/components/GuidePage";
 import { KkuroEyes } from "@/components/Kkuro";
 import LoadingStatus from "@/components/LoadingStatus";
 import QuestionForm from "@/components/QuestionForm";
+import RollingHeading from "@/components/RollingHeading";
 import SourcePanel from "@/components/SourcePanel";
 import { SparkleIcon } from "@/components/icons";
 import type { Mentor, Source } from "@/lib/api";
@@ -206,28 +207,10 @@ export default function Home() {
           <p className="relative z-20 rounded-full border-2 border-brand bg-surface px-3 py-1 text-xs font-medium text-brand sm:px-4 sm:text-sm lg:hidden">
             거꾸로캠퍼스 선배들의 이야기로 답하는 챗봇
           </p>
-          {/* 휴대폰에서는 '무엇을 함께 / 고민해볼까요?' 두 줄로 나눈다. 물결 밑줄은 '고민해볼까요' 아래 (물음표 앞까지, Figma 233×15) */}
+          {/* 세 문구가 5초씩 번갈아 나온다 (글자가 하나씩 뒤집히며 바뀜, components/RollingHeading.tsx). 휴대폰에서는 두 줄로 나눈다 */}
           <h1 className="relative z-20 font-display text-[30px] leading-[44px] text-brand sm:text-[44px] sm:leading-[48px]">
             <SparkleIcon className="absolute top-1 -left-14 hidden size-4 text-brand motion-safe:animate-twinkle sm:block" />
-            무엇을 함께{" "}
-            <br className="sm:hidden" />
-            <span className="relative inline-block">
-              고민해볼까요
-              <svg
-                viewBox="0 0 233 15"
-                aria-hidden="true"
-                className="absolute -bottom-1 left-[-2%] w-[109%] text-accent sm:-bottom-3"
-              >
-                <path
-                  d="M2 7.5c9-6 18-6 27 0s18 6 27 0 18-6 27 0 18 6 27 0 18-6 27 0 18 6 27 0 18-6 27 0 18 6 27 0 9 4 13 2"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            ?
+            <RollingHeading />
             <SparkleIcon className="absolute -top-8 -right-16 hidden size-9 text-brand motion-safe:animate-twinkle sm:block [animation-delay:-1.2s]" />
           </h1>
           <div className="relative mt-4 w-full lg:mt-7">
