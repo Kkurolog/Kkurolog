@@ -214,6 +214,26 @@
   }
 }
 
+/* 메인 제목 문구가 바뀔 때 글자가 하나씩 위아래로 뒤집히기 (components/RollingHeading.tsx).
+   @theme 안에 두면 --animate-* 로 쓰지 않는 keyframes 는 빠지므로 밖에 둔다 */
+@keyframes char-flip-in {
+  from {
+    opacity: 0;
+    transform: rotateX(-90deg);
+  }
+}
+@keyframes char-flip-out {
+  to {
+    opacity: 0;
+    transform: rotateX(90deg);
+  }
+}
+@keyframes char-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /*
   한국어 줄바꿈: 단어 중간에서 끊지 않고 띄어쓰기에서 줄을 바꾼다 (word-break: keep-all).
   띄어쓰기 없이 아주 긴 글자(링크 등)는 칸을 넘치지 않게 그 안에서 끊는다 (overflow-wrap: break-word).
