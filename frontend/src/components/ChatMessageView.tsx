@@ -1,5 +1,5 @@
 // 채팅 메시지 하나를 그린다. (와이어프레임 02-1, 02-2)
-// - 학생 질문: 오른쪽 정렬, 연한 블루(sky) 말풍선
+// - 학생 질문: 오른쪽 정렬, 진한 스카이(sky-strong) 말풍선
 // - 꾸로록 답변은 세 가지 모양 중 하나로 그린다:
 //     1) 선배 이야기(structured 에 카드가 있음) → 선배별 카드 (AnswerCards). 출처는 카드 안에만
 //     2) 꾸로록 자신에 대한 설명(aboutAspect 가 있음) → 설명 블록 + "꾸로록이 직접 알려드리는 내용이에요."
@@ -118,7 +118,7 @@ export default function ChatMessageView({
   if (message.role === "user") {
     return (
       <div className="flex justify-end motion-safe:animate-rise-in">
-        <p className="max-w-[85%] rounded-[20px] bg-sky px-5 py-3 text-[15px] leading-[26px] whitespace-pre-wrap text-ink">
+        <p className="max-w-[85%] rounded-[20px] bg-sky-strong px-5 py-3 text-[15px] leading-[26px] whitespace-pre-wrap text-ink">
           {message.content}
         </p>
       </div>

@@ -73,7 +73,7 @@ export default function LoadingStatus({ progress = null }: { progress?: PendingP
         </span>
         {/* key 를 바꿔서 문구가 바뀔 때마다 살짝 떠오르게 한다 */}
         <p key={text} className="pb-0.5 text-[15px] break-keep text-muted motion-safe:animate-fade-in">
-          {text}...
+          {text}
         </p>
       </div>
       <AnswerSkeleton progress={progress} />
