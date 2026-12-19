@@ -1,4 +1,4 @@
-// 왼쪽 사이드바. 본문(크림)과 구분되게 연한 블루(sky) 바탕, 선택·hover 는 흰색. 두 가지 모양이 있다.
+// 왼쪽 사이드바. 본문(크림)과 구분되게 진한 스카이(sky-strong) 바탕 (회색 글자는 잘 안 읽혀서 보조 글자도 ink), 선택·hover 는 흰색. 두 가지 모양이 있다.
 // - 닫힘(기본, 와이어프레임 01): 72px 레일. 로고 + 아이콘(새 채팅 / 멘토 리스트). 마우스를 올리면 툴팁.
 //   로고에 마우스를 올리면 '사이드바 열기' 아이콘으로 바뀌고, 누르면 사이드바가 열린다. (01-1)
 // - 열림(01-4): 280px. 아이콘 + 메뉴 이름. 지금 위치한 메뉴는 연한 블루 배경. 오른쪽 위 버튼으로 닫는다.
@@ -132,7 +132,7 @@ export default function NavBar() {
       </header>
 
       {/* 닫힌 레일 (넓은 화면에서 항상 자리를 차지한다) */}
-      <header data-intro="fade" className="sticky top-0 z-20 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-7 border-r-2 border-brand bg-sky pt-5 sm:flex">
+      <header data-intro="fade" className="sticky top-0 z-20 hidden h-screen w-[72px] shrink-0 flex-col items-center gap-7 border-r-2 border-brand bg-sky-strong pt-5 sm:flex">
         <button type="button" onClick={() => setOpen(true)} aria-label="사이드바 열기" className={iconButton}>
           <span className="group-hover:hidden group-focus-visible:hidden">
             <Logo />
@@ -184,7 +184,7 @@ export default function NavBar() {
             data-intro="fade"
             data-tour="sidebar"
             aria-label="사이드바"
-            className="fixed inset-y-0 left-0 z-40 flex w-[280px] max-w-[85vw] flex-col border-r-2 border-brand bg-sky sm:pt-[env(safe-area-inset-top)] lg:sticky lg:top-0 lg:z-20 lg:-ml-[72px] lg:h-screen lg:shrink-0 motion-safe:animate-slide-left"
+            className="fixed inset-y-0 left-0 z-40 flex w-[280px] max-w-[85vw] flex-col border-r-2 border-brand bg-sky-strong sm:pt-[env(safe-area-inset-top)] lg:sticky lg:top-0 lg:z-20 lg:-ml-[72px] lg:h-screen lg:shrink-0 motion-safe:animate-slide-left"
           >
             {/* 머리. 휴대폰에서는 위쪽 막대와 같은 진한 파랑·높이(56px + 선 2px)·로고 크기로 맞춘다 */}
             <div className="max-sm:border-b-2 max-sm:border-brand-dark max-sm:bg-brand max-sm:pt-[env(safe-area-inset-top)]">
@@ -229,7 +229,7 @@ export default function NavBar() {
                 최근 대화
               </h2>
               {shownConversations.length === 0 ? (
-                <p className="px-[18px] text-[13px] leading-relaxed text-muted">
+                <p className="px-[18px] text-[13px] leading-relaxed text-ink">
                   아직 대화가 없어요. 질문을 보내면 여기에 남아요.
                 </p>
               ) : (
@@ -250,7 +250,7 @@ export default function NavBar() {
                           <span className={`truncate text-sm ${active ? "font-bold text-brand" : "text-ink"}`}>
                             {c.title}
                           </span>
-                          <span className="text-xs text-muted">
+                          <span className="text-xs text-ink">
                             {new Date(c.updatedAt).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })}
                           </span>
                         </button>
@@ -260,7 +260,7 @@ export default function NavBar() {
                           aria-label={`'${c.title}' 대화 지우기`}
                           // 마우스가 있는 기기에서는 올렸을 때만 보이고, 터치 기기에서는 항상 보인다 (누를 영역 40px).
                           // X 에 직접 마우스를 올리면 '지우기'라는 걸 알 수 있게 토마토색 동그라미로 강조한다
-                          className="absolute top-1/2 right-1 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-danger/15 hover:text-danger-dark focus-visible:bg-danger/15 focus-visible:text-danger-dark focus-visible:opacity-100 focus-visible:outline-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/item:opacity-100"
+                          className="absolute top-1/2 right-1 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-ink transition-colors hover:bg-danger/15 hover:text-danger-dark focus-visible:bg-danger/15 focus-visible:text-danger-dark focus-visible:opacity-100 focus-visible:outline-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/item:opacity-100"
                         >
                           <CloseIcon className="size-[18px]" />
                         </button>
