@@ -12,7 +12,7 @@ import { CloseIcon } from "../icons";
 // backend/app/mail/mail_settings.py 의 DEFAULTS 와 같게 (글 칸만)
 export const MAIL_DEFAULTS: Record<string, string> = {
   mentorSubjectPrefix: "[꾸로록 문의]",
-  mentorFooter: "답장을 보내실 때, 반드시 해당 메일 주소로 '답장' 기능을 활용해 보내주세요!",
+  mentorFooter: "답장을 보내실 때, 해당 메일 주소로 '답장' 기능을 활용해 보내주세요.",
   studentSubjectPrefix: "[꾸로록 답장]",
   studentForwardIntro: "멘토님이 보내주신 답장을 전달해 드려요.",
   studentForwardFooter: "이 메일에 답장하면 멘토님께 전달돼요.",
@@ -20,7 +20,7 @@ export const MAIL_DEFAULTS: Record<string, string> = {
   studentCopyIntro: "멘토님께 아래 문의를 보냈어요. 답장이 오면 이 메일 주소로 전달해 드려요.",
   studentCopyFooter: "이 메일은 보낸 문의의 사본이에요. 이 메일에 답장해도 멘토에게 전달되지 않아요.",
   mentorReminderSubjectPrefix: "[꾸로록 리마인드]",
-  mentorReminderIntro: "열흘 전 꾸로록에 들어온 문의가 멘토님을 기다리고 있어요. 해당 메일의 '답장' 버튼으로 회신해 주세요!",
+  mentorReminderIntro: "꾸로록으로 들어온 학생 문의에 아직 답장이 없어서 한 번 더 보내 드려요. 이 메일의 '답장' 버튼으로 회신해 주세요.",
   mentorFollowupSubjectPrefix: "[꾸로록 추가 질문]",
   mentorFollowupIntro: "학생이 멘토님의 답장에 이어서 메시지를 보냈어요.",
 };
@@ -207,7 +207,8 @@ const MAIL = {
   wrap: { fontFamily: "sans-serif", fontSize: 14, lineHeight: 1.6, color: "#222" },
   label: { padding: "2px 12px 2px 0", color: "#666" },
   quote: { borderLeft: "3px solid #ccc", padding: "8px 12px", margin: "12px 0", background: "#fafafa" },
-  idLine: { marginTop: 16, fontSize: 11, color: "#999" },
+  notice: { marginTop: 16, fontSize: 12, color: "#666" },
+  idLine: { marginTop: 8, fontSize: 12, color: "#666" },
 } satisfies Record<string, React.CSSProperties>;
 
 function Rows({ rows }: { rows: [string, string][] }) {
@@ -228,7 +229,16 @@ function Rows({ rows }: { rows: [string, string][] }) {
 function MailBody({ kind, text }: { kind: MailKind; text: (key: string) => React.ReactNode }) {
   const pre = { whiteSpace: "pre-wrap" } as const;
   const idLine = <p style={MAIL.idLine}>문의번호: {EX.inquiryId}</p>;
-  const mentorFooter = <p style={{ ...pre, marginTop: 24, fontWeight: "bold" }}>{text("mentorFooter")}</p>;
+  // 멘토 메일 맨 아래: 안내 문구 + 고정 안내 한 줄 (templates.py 의 mentor_notice_line)
+  const mentorFooter = (
+    <>
+      <p style={{ ...pre, marginTop: 24, fontWeight: "bold" }}>{text("mentorFooter")}</p>
+      <p style={MAIL.notice}>
+        꾸로록에 멘토로 참여해 주셔서 받으신 메일입니다. 학생에게 멘토님의 메일 주소는 보이지 않아요. 더 이상 문의를 받고 싶지 않으시면 꾸로록
+        운영진에게 알려주세요.
+      </p>
+    </>
+  );
 
   switch (kind) {
     case "mentor":

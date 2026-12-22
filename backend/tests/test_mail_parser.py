@@ -12,6 +12,7 @@ from app.mail.templates import (
     mentor_followup_mail,
     mentor_inquiry_mail,
     mentor_intro_line,
+    mentor_notice_line,
     student_copy_mail,
     student_forward_mail,
 )
@@ -38,6 +39,7 @@ ANSWER = "좋은 질문이에요.\n제 경험을 말씀드리면 이래요."
         ("인용 표시 없음", [ANSWER, "", *ORIGINAL]),
         ("> 인용만", [ANSWER, "", *QUOTED]),
         ("안내 문구·번호만 남음", [ANSWER, "", FOOTER, inquiry_id_line(ID)]),
+        ("맨 아래 안내 줄도 남음", [ANSWER, "", FOOTER, "", mentor_notice_line(SETTINGS["serviceName"]), inquiry_id_line(ID)]),
         ("리마인드 메일, 인용 표시 없음", [ANSWER, "", REMINDER, "", *ORIGINAL]),
         ("리마인드 메일, Gmail 한국어", [ANSWER, "", "2026년 11월 18일 (수) 오전 10:03, 꾸로록 <relay>님이 작성:", "> " + REMINDER, ">", *QUOTED]),
         ("윈도우 줄바꿈", ["\r\n".join([ANSWER, "", *QUOTED])]),
@@ -72,6 +74,20 @@ def test_mentor_mail_has_id_line_and_escapes_html():
     assert mail.text_body.splitlines()[-1] == inquiry_id_line(ID)
     assert "<script>" not in mail.html_body and "&lt;script&gt;" in mail.html_body
     assert REMINDER not in mail.text_body
+
+
+def test_mentor_mails_say_why_and_avoid_spammy_style():
+    """스팸함에 덜 들어가게: 왜 받는지 안내 줄이 있고, 재촉하는 말·숨긴 글처럼 작은 글씨가 없다."""
+    notice = mentor_notice_line(SETTINGS["serviceName"])
+    mails = [
+        mentor_inquiry_mail(SETTINGS, "멘토", ID, "학생", "제목", "내용"),
+        mentor_inquiry_mail(SETTINGS, "멘토", ID, "학생", "제목", "내용", reminder=True),
+        mentor_followup_mail(SETTINGS, ID, "멘토", "학생", "제목", "내용"),
+    ]
+    for mail in mails:
+        assert notice in mail.text_body
+        assert "반드시" not in mail.text_body and "!" not in mail.text_body
+        assert "font-size:11px" not in mail.html_body
 
 
 def test_reminder_mail():
