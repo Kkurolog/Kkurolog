@@ -9,6 +9,8 @@
 - 학생에게 전달하는 답장과 멘토에게 전달하는 학생 메시지(추가 질문)에는 Reply-To(중계계정+문의번호)와 문의번호 줄을 넣는다.
   그래서 양쪽이 '답장'으로 계속 주고받을 수 있다 (여러 번 왕복).
 - 사용자가 쓴 글은 HTML 로 해석되지 않게 escape 한다.
+- 스팸함에 덜 들어가게 (2026-12): 멘토 메일 맨 아래에 "왜 이 메일을 받는지 + 그만두는 방법" 한 줄(mentor_notice_line)을 넣고,
+  문의번호 줄을 너무 작고 흐린 글씨(숨긴 글처럼 보임)로 쓰지 않는다.
 """
 
 from __future__ import annotations
@@ -38,6 +40,15 @@ def mentor_intro_line(service_name: str) -> str:
     return f"{service_name}에서 학생 문의가 도착했어요."
 
 
+def mentor_notice_line(service_name: str) -> str:
+    """멘토에게 가는 메일(문의·리마인드·추가 질문) 맨 아래 안내. 누가 왜 보내는지, 그만두려면 어떻게 하는지.
+    처음 보는 주소에서 온 자동 메일이 스팸으로 분류되지 않게 돕는다. 답장에 붙어 오면 reply_parser 가 지운다."""
+    return (
+        f"{service_name}에 멘토로 참여해 주셔서 받으신 메일입니다. 학생에게 멘토님의 메일 주소는 보이지 않아요. "
+        f"더 이상 문의를 받고 싶지 않으시면 {service_name} 운영진에게 알려주세요."
+    )
+
+
 def _e(text: str) -> str:
     return escape(str(text), quote=True)
 
@@ -48,6 +59,8 @@ def _br(html_text: str) -> str:
 
 _WRAP = '<div style="font-family:sans-serif;font-size:14px;line-height:1.6;color:#222">'
 _ROW = '<tr><td style="padding:2px 12px 2px 0;color:#666">{label}</td><td>{value}</td></tr>'
+_NOTICE = '<p style="margin-top:16px;font-size:12px;color:#666">{text}</p>'
+_ID = '<p style="margin-top:8px;font-size:12px;color:#666">{text}</p>'
 _QUOTE = '<div style="border-left:3px solid #ccc;padding:8px 12px;margin:12px 0;background:#fafafa">{body}</div>'
 
 
@@ -75,6 +88,7 @@ def mentor_inquiry_mail(
         "",
         footer,
         "",
+        mentor_notice_line(service_name),
         id_line,
     ]
     html = "".join([
@@ -88,7 +102,8 @@ def mentor_inquiry_mail(
         "</table>",
         _QUOTE.format(body=_br(_e(body))),
         f'<p style="margin-top:24px;font-weight:bold">{_br(_e(footer))}</p>',
-        f'<p style="margin-top:16px;font-size:11px;color:#999">{_e(id_line)}</p>',
+        _NOTICE.format(text=_e(mentor_notice_line(service_name))),
+        _ID.format(text=_e(id_line)),
         "</div>",
     ])
     return Mail(subject=f"{prefix} {title}", text_body="\n".join(text_lines), html_body=html)
@@ -162,7 +177,7 @@ def student_forward_mail(
         "</table>",
         _QUOTE.format(body=_br(_e(reply_text))),
         f'<p style="margin-top:24px;font-size:12px;color:#666">{_br(_e(footer))}</p>',
-        f'<p style="margin-top:16px;font-size:11px;color:#999">{_e(id_line)}</p>',
+        _ID.format(text=_e(id_line)),
         "</div>",
     ])
     return Mail(subject=f"{settings['studentSubjectPrefix']} {title}", text_body=text, html_body=html)
@@ -172,6 +187,7 @@ def mentor_followup_mail(
     settings: dict[str, str], inquiry_id: str, mentor_name: str, student_name: str, title: str, message_text: str
 ) -> Mail:
     """학생이 멘토 답장에 다시 답장했을 때 멘토에게 전달할 메일 (추가 질문). 학생 이메일 없음."""
+    service_name = settings["serviceName"]
     intro = settings["mentorFollowupIntro"]
     footer = settings["mentorFooter"]
     id_line = inquiry_id_line(inquiry_id)
@@ -188,6 +204,7 @@ def mentor_followup_mail(
         "",
         footer,
         "",
+        mentor_notice_line(service_name),
         id_line,
     ])
     html = "".join([
@@ -199,7 +216,8 @@ def mentor_followup_mail(
         "</table>",
         _QUOTE.format(body=_br(_e(message_text))),
         f'<p style="margin-top:24px;font-weight:bold">{_br(_e(footer))}</p>',
-        f'<p style="margin-top:16px;font-size:11px;color:#999">{_e(id_line)}</p>',
+        _NOTICE.format(text=_e(mentor_notice_line(service_name))),
+        _ID.format(text=_e(id_line)),
         "</div>",
     ])
     return Mail(subject=f"{settings['mentorFollowupSubjectPrefix']} {title}", text_body=text, html_body=html)

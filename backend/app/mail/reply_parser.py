@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from app.mail.templates import INQUIRY_ID_LINE_LABEL, mentor_intro_line
+from app.mail.templates import INQUIRY_ID_LINE_LABEL, mentor_intro_line, mentor_notice_line
 
 INQUIRY_ID_PATTERN = r"q\d{8}-\d{4,}"
 _PLUS = re.compile(rf"\+({INQUIRY_ID_PATTERN})@", re.IGNORECASE)
@@ -80,6 +80,7 @@ def extract_reply_text(plain_body: str, settings: dict[str, str]) -> str:
     """답장 원문에서 상대에게 보낼 부분만. 비어 있을 수 있다."""
     intro_lines = _intro_lines(settings)
     footers = [settings.get(key, "").strip() for key in ("mentorFooter", "studentForwardFooter")]
+    footers.append(mentor_notice_line(settings["serviceName"]))
 
     lines = re.sub(r"\r\n?", "\n", str(plain_body)).split("\n")
     end = next((i for i in range(len(lines)) if _is_quote_start(lines, i, intro_lines)), len(lines))

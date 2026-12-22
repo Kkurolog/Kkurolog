@@ -129,7 +129,8 @@
 | mentorReminderSubjectPrefix / mentorReminderIntro | 리마인드 말머리 / 맨 위 문구 | [꾸로록 리마인드] |
 
 - 숫자 칸은 `"5"`처럼 **따옴표 안에 0 이상의 정수**로 씁니다. `0`이면 그 제한이 꺼집니다.
-- `reminderDays`를 바꾸면 `mentorReminderIntro`의 "열흘 전"도 같이 고칩니다.
+- `mentorReminderIntro`에 날짜("열흘 전" 등)를 넣었다면 `reminderDays`를 바꿀 때 같이 고칩니다. (기본 문구에는 날짜가 없습니다)
+- 문구에 '반드시', 느낌표, 재촉하는 말을 많이 쓰면 스팸함에 들어가기 쉽습니다. 차분한 안내 문장으로 씁니다.
 - `key`(왼쪽 이름)는 바꾸지 않습니다. 없는 키를 넣으면 `422`.
 
 ## 1-6. 알아 둘 동작
